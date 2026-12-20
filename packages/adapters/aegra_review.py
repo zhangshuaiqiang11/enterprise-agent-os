@@ -33,6 +33,14 @@ class ReviewInput(BaseModel):
 
 class AegraReviewAdapter(AgentAdapter):
 
+    def __init__(
+        self,
+        *,
+        console_entry: bool = False,
+    ):
+
+        self.console_entry = console_entry
+
     async def invoke(
         self,
         *,
@@ -50,11 +58,16 @@ class AegraReviewAdapter(AgentAdapter):
         headers = {
             "Authorization": f"Bearer {runtime_token}",
         }
+        metadata = {
+            "business_type": "ip_review",
+            "review_id": payload.review_id,
+            "entry": ("secure-review" if self.console_entry else "configured-review"),
+        }
 
         thread_response = await client.post(
             f"{base_url}/threads",
             headers=headers,
-            json={},
+            json={"metadata": metadata},
         )
 
         thread_response.raise_for_status()

@@ -1,0 +1,84 @@
+:root {
+    font-family:
+      Inter, "PingFang SC", "Microsoft YaHei",
+      sans-serif;
+  
+    color: #1e293b;
+  
+    background: #f5f7fb;
+  
+    --primary: #315de9;
+    --border: #e5e9f0;
+    --muted: #64748b;
+  }
+  
+  * {
+    box-sizing: border-box;
+  }
+  
+  body {
+    margin: 0;
+  }
+  
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  
+  button,
+  input {
+    font: inherit;
+  }
+  
+  .page {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 28px;
+  }
+  
+  .page-title {
+    font-size: 24px;
+    font-weight: 650;
+    margin-bottom: 8px;
+  }
+  
+  .page-description {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.7;
+  }
+  
+  .panel {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 22px;
+  }
+  
+  .toolbar {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 24px;
+  }
+  
+  .result {
+    padding: 18px;
+    margin-top: 20px;
+    border-radius: 10px;
+    background: #f6f8fc;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    line-height: 1.8;
+  }
+  
+  @media (max-width: 768px) {
+    .page {
+      padding: 16px;
+    }
+  }

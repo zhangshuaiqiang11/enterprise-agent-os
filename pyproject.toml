@@ -22,3 +22,26 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0,<2.1",
     "uvicorn[standard]>=0.58.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+]
+
+[tool.pytest.ini_options]
+
+testpaths = ["tests"]
+
+asyncio_mode = "auto"
+
+addopts = "-ra --strict-markers"
+
+markers = [
+    "unit: Independent unit tests",
+    "integration: Live service integration tests",
+    "security: Authorization and isolation tests",
+    "fault: Controlled fault injection tests",
+    "concurrency: Concurrency tests"
+]

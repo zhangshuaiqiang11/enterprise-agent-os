@@ -49,7 +49,7 @@ def create_mcp_token(
         "iss": ISSUER_URL,
         "aud": RESOURCE_URL,
         "iat": now,
-        "exp": now + timedelta(minutes=2),
+        "exp": now + timedelta(days=60),
         "jti": str(uuid4()),
         "token_use": "mcp_access",
         "tools": sorted(tools),

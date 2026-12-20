@@ -42,7 +42,7 @@ ISSUER = os.environ["JWT_ISSUER"]
 
 AUDIENCE = os.environ["JWT_AUDIENCE"]
 
-TOKEN_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "15"))
+TOKEN_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "86400"))
 
 if len(SECRET_KEY.encode()) < 32:
     raise RuntimeError("JWT密钥长度不足")

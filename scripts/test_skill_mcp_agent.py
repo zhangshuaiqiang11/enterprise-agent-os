@@ -116,7 +116,7 @@ async def main():
             json={
                 "model": "agent-fast",
                 "temperature": 0.1,
-                "max_tokens": 800,
+                "max_tokens": 4096,
                 "messages": [
                     {
                         "role": "system",

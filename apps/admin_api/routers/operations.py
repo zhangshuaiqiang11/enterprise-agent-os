@@ -1,0 +1,339 @@
+import os
+
+from typing import Literal
+from uuid import UUID
+
+import httpx
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Request,
+)
+
+from pydantic import BaseModel, ConfigDict
+
+from sqlalchemy import select
+
+from packages.database.models import ReviewTask
+from packages.database.session import SessionLocal
+
+from packages.security.auth import get_current_user
+from packages.security.runtime_token import create_runtime_token
+
+from packages.services.agent_service import AgentService
+from packages.services.user_service import Principal
+
+router = APIRouter(
+    prefix="/api/v1/ops",
+    tags=["Agent Operations"],
+)
+
+
+class DecisionRequest(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "reject"]
+
+
+def runtime_url() -> str:
+
+    return os.environ["AGENT_SERVER_URL"].rstrip("/")
+
+
+async def get_reviewer(
+    user: Principal = Depends(get_current_user),
+) -> Principal:
+
+    required = {
+        "agent:invoke",
+        "review:read",
+        "review:approve",
+    }
+
+    if not required.issubset(user.permissions):
+
+        raise HTTPException(
+            status_code=403,
+            detail="无审批权限",
+        )
+
+    agents = await AgentService().discover(user=user)
+
+    if not any(item["id"] == "secure-review" for item in agents):
+
+        raise HTTPException(
+            status_code=403,
+            detail="审批助手未授权或已停用",
+        )
+
+    return user
+
+
+async def runtime_request(
+    client: httpx.AsyncClient,
+    user: Principal,
+    method: str,
+    path: str,
+    body: dict | None = None,
+):
+
+    token = create_runtime_token(user)
+
+    try:
+
+        response = await client.request(
+            method=method,
+            url=f"{runtime_url()}{path}",
+            headers={
+                "Authorization": f"Bearer {token}",
+            },
+            json=body,
+            timeout=30,
+        )
+
+        if response.status_code == 404:
+
+            raise HTTPException(
+                status_code=404,
+                detail="任务不存在或无权访问",
+            )
+
+        if response.status_code == 403:
+
+            raise HTTPException(
+                status_code=403,
+                detail="运行权限不足",
+            )
+
+        response.raise_for_status()
+
+        data = response.json()
+
+        if isinstance(data, dict) and "__error__" in data:
+
+            raise HTTPException(
+                status_code=502,
+                detail="工作流执行失败",
+            )
+
+        return data
+
+    except httpx.TimeoutException:
+
+        raise HTTPException(
+            status_code=504,
+            detail="Agent Runtime 响应超时",
+        ) from None
+
+    except (
+        httpx.HTTPError,
+        ValueError,
+    ):
+
+        raise HTTPException(
+            status_code=502,
+            detail="Agent Runtime 服务异常",
+        ) from None
+
+
+@router.get("/reviews")
+async def list_pending_reviews(
+    request: Request,
+    user: Principal = Depends(get_reviewer),
+):
+
+    client = request.app.state.agent_http
+
+    threads = await runtime_request(
+        client,
+        user,
+        "POST",
+        "/threads/search",
+        {
+            "status": "interrupted",
+            "metadata": {
+                "business_type": "ip_review",
+                "entry": "secure-review",
+            },
+            "limit": 50,
+        },
+    )
+
+    if not isinstance(threads, list):
+
+        raise HTTPException(
+            status_code=502,
+            detail="工作流列表格式异常",
+        )
+
+    candidates = []
+
+    for thread in threads:
+
+        metadata = thread.get("metadata") or {}
+
+        review_id = metadata.get("review_id")
+
+        if (
+            metadata.get("business_type") != "ip_review"
+            or metadata.get("entry") != "secure-review"
+            or not isinstance(review_id, str)
+        ):
+            continue
+
+        candidates.append(
+            {
+                "thread_id": thread["thread_id"],
+                "review_id": review_id,
+                "created_at": thread.get("created_at"),
+            }
+        )
+
+    review_ids = {item["review_id"] for item in candidates}
+
+    if not review_ids:
+
+        return {
+            "total": 0,
+            "items": [],
+        }
+
+    async with SessionLocal() as db:
+
+        statement = select(
+            ReviewTask.id,
+            ReviewTask.title,
+        ).where(
+            ReviewTask.tenant_id == user.tenant_id,
+            ReviewTask.id.in_(review_ids),
+        )
+
+        rows = (await db.execute(statement)).all()
+
+        titles = {row.id: row.title for row in rows}
+
+    items = [
+        {
+            **item,
+            "title": titles[item["review_id"]],
+            "status": "waiting_approval",
+        }
+        for item in candidates
+        if item["review_id"] in titles
+    ]
+
+    return {
+        "total": len(items),
+        "items": items,
+    }
+
+
+@router.post("/reviews/{thread_id}/decision")
+async def submit_decision(
+    thread_id: UUID,
+    body: DecisionRequest,
+    request: Request,
+    user: Principal = Depends(get_reviewer),
+):
+
+    client = request.app.state.agent_http
+
+    thread = await runtime_request(
+        client,
+        user,
+        "GET",
+        f"/threads/{thread_id}",
+    )
+
+    metadata = thread.get("metadata") or {}
+
+    if (
+        metadata.get("business_type") != "ip_review"
+        or metadata.get("entry") != "secure-review"
+    ):
+
+        raise HTTPException(
+            status_code=404,
+            detail="审批任务不存在",
+        )
+
+    state = await runtime_request(
+        client,
+        user,
+        "GET",
+        f"/threads/{thread_id}/state",
+    )
+
+    values = state.get("values") or {}
+
+    if (
+        "human_review" not in (state.get("next") or [])
+        or values.get("phase") != "waiting_approval"
+    ):
+
+        raise HTTPException(
+            status_code=409,
+            detail="任务已处理或状态已变化",
+        )
+
+    review_id = values.get("review_id")
+
+    if not review_id or review_id != metadata.get("review_id"):
+
+        raise HTTPException(
+            status_code=409,
+            detail="业务任务与工作流状态不一致",
+        )
+
+    async with SessionLocal() as db:
+
+        statement = select(ReviewTask.id).where(
+            ReviewTask.id == review_id,
+            ReviewTask.tenant_id == user.tenant_id,
+        )
+
+        record = (await db.execute(statement)).scalar_one_or_none()
+
+        if record is None:
+
+            raise HTTPException(
+                status_code=404,
+                detail="审批资源不存在",
+            )
+
+    result = await runtime_request(
+        client,
+        user,
+        "POST",
+        f"/threads/{thread_id}/runs/wait",
+        {
+            "assistant_id": "secure-review",
+            "command": {
+                "resume": body.decision,
+            },
+            "if_not_exists": "reject",
+        },
+    )
+
+    if (
+        result.get("phase") != "completed"
+        or result.get("decision") != body.decision
+        or result.get("reviewed_by") != user.user_id
+        or result.get("review_id") != review_id
+    ):
+
+        raise HTTPException(
+            status_code=502,
+            detail="审批结果未通过校验",
+        )
+
+    return {
+        "review_id": review_id,
+        "thread_id": str(thread_id),
+        "decision": result["decision"],
+        "reviewed_by": result["reviewed_by"],
+        "status": "completed",
+    }

@@ -1,0 +1,87 @@
+import {
+    createRouter,
+    createWebHistory,
+  } from 'vue-router'
+  
+  import { useAuthStore } from '../stores/auth'
+
+  function safeRedirect(value: unknown) {
+    return typeof value === 'string' &&
+      value.startsWith('/') &&
+      !value.startsWith('//')
+      ? value
+      : '/agents'
+  }
+  
+  const router = createRouter({
+    history: createWebHistory(),
+  
+    routes: [
+      {
+        path: '/login',
+        component: () =>
+          import('../views/LoginView.vue'),
+      },
+  
+      {
+        path: '/',
+        component: () =>
+          import('../layouts/AdminLayout.vue'),
+  
+        redirect: '/agents',
+  
+        children: [
+          {
+            path: 'agents',
+            component: () =>
+              import('../views/AgentCenter.vue'),
+          },
+  
+          {
+            path: 'reviews',
+            component: () =>
+              import('../views/ReviewCenter.vue'),
+  
+            meta: {
+              requiresReview: true,
+            },
+          },
+        ],
+      },
+  
+      {
+        path: '/:pathMatch(.*)*',
+        redirect: '/agents',
+      },
+    ],
+  })
+  
+  router.beforeEach(async (to) => {
+    const auth = useAuthStore()
+
+    await auth.restoreSession()
+  
+    if (to.path === '/login') {
+      return auth.isLoggedIn
+        ? safeRedirect(to.query.redirect)
+        : true
+    }
+  
+    if (!auth.isLoggedIn) {
+      return {
+        path: '/login',
+        query: { redirect: to.fullPath },
+      }
+    }
+  
+    if (
+      to.meta.requiresReview &&
+      !auth.canReview
+    ) {
+      return '/agents'
+    }
+  
+    return true
+  })
+  
+  export default router

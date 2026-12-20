@@ -1,0 +1,126 @@
+import axios from 'axios'
+
+import { ElMessage } from 'element-plus'
+
+const TOKEN_KEY = 'admin_access_token'
+
+function readStoredToken() {
+  return localStorage.getItem(TOKEN_KEY) ?? ''
+}
+
+let accessToken = readStoredToken()
+
+export function getAccessToken() {
+  return accessToken
+}
+
+export function setAccessToken(token: string) {
+  accessToken = token
+
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token)
+  } else {
+    localStorage.removeItem(TOKEN_KEY)
+  }
+}
+
+const http = axios.create({
+  baseURL: '/api/v1',
+
+  timeout: 70000,
+
+  headers: {
+    'Content-Type': 'application/json',
+  },
+})
+
+http.interceptors.request.use((config) => {
+  if (accessToken) {
+    config.headers.Authorization =
+      `Bearer ${accessToken}`
+  }
+
+  return config
+})
+
+http.interceptors.response.use(
+  (response) => {
+    const requestId =
+      response.headers['x-request-id']
+
+    const elapsed =
+      response.headers['x-process-time-ms']
+
+    if (import.meta.env.DEV) {
+      console.info('[Agent API]', {
+        url: response.config.url,
+        status: response.status,
+        requestId,
+        elapsed,
+      })
+    }
+
+    return response
+  },
+
+  (error) => {
+    const status = error.response?.status
+
+    const requestId =
+      error.response?.headers?.['x-request-id']
+
+    const detail =
+      error.response?.data?.detail
+
+    const isLogin =
+      error.config?.url === '/auth/login'
+
+    let message = '请求失败，请稍后重试'
+
+    if (status === 401) {
+      if (isLogin) {
+        message = '账号或密码错误'
+      } else {
+        message = '登录已过期，请重新登录'
+
+        setAccessToken('')
+
+        window.dispatchEvent(
+          new Event('auth-expired'),
+        )
+      }
+    } else if (status === 403) {
+      message = '当前账号没有操作权限'
+    } else if (status === 404) {
+      message = '资源不存在或不可访问'
+    } else if (status === 409) {
+      message = '任务状态已变化，请刷新'
+    } else if (status === 422) {
+      message = '请求参数不正确'
+    } else if (status === 502) {
+      message = 'Agent 上游服务异常'
+    } else if (status === 503) {
+      message = 'Agent 暂时不可用'
+    } else if (status === 504) {
+      message = 'Agent 执行超时'
+    } else if (error.code === 'ECONNABORTED') {
+      message = '请求超时，请先检查任务状态'
+    } else if (!error.response) {
+      message = '无法连接后台服务'
+    } else if (typeof detail === 'string') {
+      message = detail
+    }
+
+    if (requestId) {
+      message += `（请求编号 ${requestId}）`
+    }
+
+    ElMessage.error(message)
+
+    return Promise.reject(
+      new Error(message),
+    )
+  },
+)
+
+export default http

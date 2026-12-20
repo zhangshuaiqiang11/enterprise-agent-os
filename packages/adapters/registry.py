@@ -37,7 +37,7 @@ BINDINGS = {
     "aegra-secure-review": AdapterBinding(
         agent_id="secure-review",
         protocol="aegra",
-        adapter=AegraReviewAdapter(),
+        adapter=AegraReviewAdapter(console_entry=True),
         required_permissions=frozenset(
             {
                 "agent:invoke",

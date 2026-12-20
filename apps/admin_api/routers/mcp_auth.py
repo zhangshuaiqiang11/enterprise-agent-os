@@ -71,7 +71,7 @@ async def issue_mcp_token(
         content={
             "access_token": token,
             "token_type": "bearer",
-            "expires_in": 120,
+            "expires_in": 60 * 24 * 60 * 60,
         },
         headers={
             "Cache-Control": "no-store",

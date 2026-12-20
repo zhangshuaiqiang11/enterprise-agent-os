@@ -19,7 +19,7 @@ RUNTIME_AUDIENCE = os.getenv(
 
 JWT_ISSUER = os.environ["JWT_ISSUER"]
 
-RUNTIME_TOKEN_MINUTES = int(os.getenv("RUNTIME_JWT_EXPIRE_MINUTES", "5"))
+RUNTIME_TOKEN_MINUTES = int(os.getenv("RUNTIME_JWT_EXPIRE_MINUTES", "86400"))
 
 ALGORITHM = "HS256"
 
@@ -27,7 +27,7 @@ ALGORITHM = "HS256"
 if len(RUNTIME_SECRET_KEY.encode()) < 32:
     raise RuntimeError("Runtime JWT secret must contain at least 32 bytes")
 
-if not 1 <= RUNTIME_TOKEN_MINUTES <= 15:
+if not 1 <= RUNTIME_TOKEN_MINUTES <= 86400:
     raise RuntimeError("Invalid runtime token lifetime")
 
 
