@@ -1,0 +1,132 @@
+from apps.admin_api.routers.quotes import router as quote_router
+from contextlib import asynccontextmanager
+
+from fastapi import (
+    FastAPI,
+    Depends,
+    HTTPException,
+    Request,
+)
+
+from pydantic import BaseModel, Field, SecretStr
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from packages.database.session import (
+    engine,
+    get_db,
+)
+
+from packages.security.auth import (
+    create_access_token,
+    get_current_user,
+)
+
+from packages.services.user_service import (
+    Principal,
+    UserService,
+)
+
+from packages.repositories.user_repository import UserRepository
+
+from packages.middlewares.request_context import register_request_middleware
+from apps.admin_api.routers.runtime_auth import (
+    router as runtime_auth_router,
+)
+
+from apps.admin_api.routers.agents import (
+    router as agents_router,
+)
+
+from apps.admin_api.routers.mcp_auth import (
+    router as mcp_auth_router,
+)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    yield
+
+    await engine.dispose()
+
+
+app = FastAPI(title="Enterprise Agent OS", version="0.2.0", lifespan=lifespan)
+
+app.include_router(agents_router)
+app.include_router(quote_router)
+app.include_router(runtime_auth_router)
+app.include_router(mcp_auth_router)
+register_request_middleware(app)
+
+
+class LoginRequest(BaseModel):
+
+    username: str = Field(min_length=1, max_length=100)
+
+    password: SecretStr
+
+
+@app.get("/health")
+async def health():
+
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+async def ready(db: AsyncSession = Depends(get_db)):
+
+    try:
+
+        await db.execute(text("SELECT 1"))
+
+    except Exception:
+
+        raise HTTPException(status_code=503, detail="Database unavailable")
+
+    return {"status": "ready", "database": "connected"}
+
+
+@app.post("/api/v1/auth/login")
+async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
+
+    service = UserService(db)
+
+    user = await service.authenticate(body.username, body.password.get_secret_value())
+
+    return {"access_token": create_access_token(user), "token_type": "bearer"}
+
+
+@app.get("/api/v1/auth/me")
+async def me(request: Request, user: Principal = Depends(get_current_user)):
+
+    return {"request_id": request.state.request_id, "user": user}
+
+
+@app.get("/api/v1/reviews/{review_id}")
+async def get_review(
+    review_id: str,
+    user: Principal = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+
+    repository = UserRepository(db)
+
+    task = await repository.get_review(review_id, user.tenant_id)
+
+    if not task:
+
+        raise HTTPException(status_code=404, detail="审批任务不存在")
+
+    if "review:read" not in user.permissions:
+
+        raise HTTPException(status_code=403, detail="无权查看审批任务")
+
+    return {
+        "review_id": task.id,
+        "title": task.title,
+        "tenant_id": task.tenant_id,
+        "reviewer": user.username,
+        "can_approve": ("review:approve" in user.permissions),
+    }

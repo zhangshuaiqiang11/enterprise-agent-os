@@ -1,0 +1,12 @@
+{
+    "dependencies": [
+      "."
+    ],
+    "graphs": {
+      "secure-review": "./packages/agents/secure_review/graph.py:graph"
+    },
+    "auth": {
+      "path": "./packages/security/aegra_auth.py:auth",
+      "disable_studio_auth": false
+    }
+  }

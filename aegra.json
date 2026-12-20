@@ -1,0 +1,6 @@
+{ 
+    "graphs": {
+        "customer-service": "./packages/agents/customer_service/graph.py:graph",
+        "review-agent": "./packages/agents/review/graph.py:graph"
+    } 
+}

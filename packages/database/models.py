@@ -1,0 +1,245 @@
+from datetime import datetime
+from sqlalchemy import Integer, CheckConstraint
+
+from sqlalchemy import (
+    String,
+    Boolean,
+    ForeignKey,
+    DateTime,
+    func,
+    true,
+    Text,
+)
+
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import (
+    CheckConstraint,
+    Integer,
+    text,
+)
+from packages.database.session import Base
+
+
+# 1. 租户表
+class Tenant(Base):
+
+    __tablename__ = "tenants"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
+
+
+# 2. 用户表
+class User(Base):
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    username: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+
+    password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
+
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id"), index=True)
+
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+# 3. 角色表
+class Role(Base):
+
+    __tablename__ = "roles"
+
+    code: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    name: Mapped[str] = mapped_column(String(128))
+
+
+# 4. 权限表
+class Permission(Base):
+
+    __tablename__ = "permissions"
+
+    code: Mapped[str] = mapped_column(String(128), primary_key=True)
+
+    name: Mapped[str] = mapped_column(String(128))
+
+
+# 5. 用户角色关联表
+class UserRole(Base):
+
+    __tablename__ = "user_roles"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.users.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    role_code: Mapped[str] = mapped_column(
+        ForeignKey("iam.roles.code"), primary_key=True
+    )
+
+
+# 6. 角色权限关联表
+class RolePermission(Base):
+
+    __tablename__ = "role_permissions"
+
+    role_code: Mapped[str] = mapped_column(
+        ForeignKey("iam.roles.code", ondelete="CASCADE"), primary_key=True
+    )
+
+    permission_code: Mapped[str] = mapped_column(
+        ForeignKey("iam.permissions.code"), primary_key=True
+    )
+
+
+# 7. 审批任务表
+class ReviewTask(Base):
+
+    __tablename__ = "review_tasks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id"), index=True)
+
+    title: Mapped[str] = mapped_column(String(255))
+
+
+# 8. 报价业务资源表
+class Quote(Base):
+
+    __tablename__ = "quotes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id"), index=True)
+
+    title: Mapped[str] = mapped_column(String(255))
+
+    price_cents: Mapped[int] = mapped_column(Integer)
+
+    cost_cents: Mapped[int] = mapped_column(Integer)
+
+    status: Mapped[str] = mapped_column(String(32))
+
+    __table_args__ = (
+        CheckConstraint("price_cents >= 0 AND cost_cents >= 0", name="ck_quote_amount"),
+        CheckConstraint("status IN ('published', 'archived')", name="ck_quote_status"),
+    )
+
+
+# 9. 报价资源 ACL 授权表
+class QuoteGrant(Base):
+
+    __tablename__ = "quote_grants"
+
+    quote_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.quotes.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.users.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    action: Mapped[str] = mapped_column(
+        ForeignKey("iam.permissions.code"), primary_key=True
+    )
+
+
+class Agent(Base):
+
+    __tablename__ = "agents"
+    __table_args__ = (
+        CheckConstraint(
+            "canary_percent >= 0 " "AND canary_percent <= 100",
+            name="ck_agents_canary_percent",
+        ),
+        CheckConstraint(
+            "canary_percent = 0 OR "
+            "(candidate_version IS NOT NULL "
+            "AND candidate_version <> version)",
+            name="ck_agents_canary_version",
+        ),
+    )
+
+    candidate_version: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
+    )
+
+    canary_percent: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    
+    id: Mapped[str] = mapped_column(
+        String(100),
+        primary_key=True,
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    description: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    protocol: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    capability: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+        index=True,
+    )
+
+    binding: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    version: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+
+class TenantAgent(Base):
+
+    __tablename__ = "tenant_agents"
+
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.tenants.id"),
+        primary_key=True,
+    )
+
+    agent_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.agents.id"),
+        primary_key=True,
+    )
+
+    enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
