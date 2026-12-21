@@ -14,7 +14,7 @@ from fastapi import (
 
 from pydantic import BaseModel, ConfigDict
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from packages.database.models import ReviewTask
 from packages.database.session import SessionLocal
@@ -108,6 +108,11 @@ async def runtime_request(
                 detail="运行权限不足",
             )
 
+        if response.status_code == 409:
+            raise HTTPException(
+                status_code=409,
+                detail="工作流状态冲突，请刷新后查看",
+            )
         response.raise_for_status()
 
         data = response.json()
@@ -238,9 +243,9 @@ async def submit_decision(
     request: Request,
     user: Principal = Depends(get_reviewer),
 ):
-
     client = request.app.state.agent_http
 
+    # 1. 查询 Thread，同时由 Runtime 执行访问权限校验
     thread = await runtime_request(
         client,
         user,
@@ -250,90 +255,114 @@ async def submit_decision(
 
     metadata = thread.get("metadata") or {}
 
+    # 2. 校验业务类型和 Agent 来源
     if (
         metadata.get("business_type") != "ip_review"
         or metadata.get("entry") != "secure-review"
     ):
-
         raise HTTPException(
             status_code=404,
             detail="审批任务不存在",
         )
 
-    state = await runtime_request(
-        client,
-        user,
-        "GET",
-        f"/threads/{thread_id}/state",
-    )
+    # 3. 开启数据库事务
+    async with SessionLocal.begin() as db:
 
-    values = state.get("values") or {}
+        # 4. 构建租户级工作流锁
+        lock_key = f"review:{user.tenant_id}:{thread_id}"
 
-    if (
-        "human_review" not in (state.get("next") or [])
-        or values.get("phase") != "waiting_approval"
-    ):
-
-        raise HTTPException(
-            status_code=409,
-            detail="任务已处理或状态已变化",
+        # 5. 尝试获取事务级咨询锁
+        acquired = await db.scalar(
+            text("""
+                SELECT pg_try_advisory_xact_lock(
+                    hashtextextended(:key, 0)
+                )
+                """),
+            {"key": lock_key},
         )
 
-    review_id = values.get("review_id")
+        # 6. 同一工作流已有请求正在处理
+        if not acquired:
+            raise HTTPException(
+                status_code=409,
+                detail="审批正在处理中",
+            )
 
-    if not review_id or review_id != metadata.get("review_id"):
-
-        raise HTTPException(
-            status_code=409,
-            detail="业务任务与工作流状态不一致",
+        # 7. 获取锁之后，重新读取最新工作流状态
+        state = await runtime_request(
+            client,
+            user,
+            "GET",
+            f"/threads/{thread_id}/state",
         )
 
-    async with SessionLocal() as db:
+        values = state.get("values") or {}
 
-        statement = select(ReviewTask.id).where(
-            ReviewTask.id == review_id,
-            ReviewTask.tenant_id == user.tenant_id,
+        # 8. 校验工作流是否仍然处于待审批状态
+        if (
+            "human_review" not in (state.get("next") or [])
+            or values.get("phase") != "waiting_approval"
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="任务已处理或状态已变化",
+            )
+
+        review_id = values.get("review_id")
+
+        # 9. 校验业务数据与工作流数据的一致性
+        if not review_id or review_id != metadata.get("review_id"):
+            raise HTTPException(
+                status_code=409,
+                detail="业务任务与工作流状态不一致",
+            )
+
+        # 10. 校验业务资源与租户归属
+        record = await db.scalar(
+            select(ReviewTask.id).where(
+                ReviewTask.id == review_id,
+                ReviewTask.tenant_id == user.tenant_id,
+            )
         )
-
-        record = (await db.execute(statement)).scalar_one_or_none()
 
         if record is None:
-
             raise HTTPException(
                 status_code=404,
                 detail="审批资源不存在",
             )
 
-    result = await runtime_request(
-        client,
-        user,
-        "POST",
-        f"/threads/{thread_id}/runs/wait",
-        {
-            "assistant_id": "secure-review",
-            "command": {
-                "resume": body.decision,
+        # 11. 持有锁的状态下恢复工作流
+        result = await runtime_request(
+            client,
+            user,
+            "POST",
+            f"/threads/{thread_id}/runs/wait",
+            {
+                "assistant_id": "secure-review",
+                "command": {
+                    "resume": body.decision,
+                },
+                "if_not_exists": "reject",
             },
-            "if_not_exists": "reject",
-        },
-    )
-
-    if (
-        result.get("phase") != "completed"
-        or result.get("decision") != body.decision
-        or result.get("reviewed_by") != user.user_id
-        or result.get("review_id") != review_id
-    ):
-
-        raise HTTPException(
-            status_code=502,
-            detail="审批结果未通过校验",
         )
 
-    return {
-        "review_id": review_id,
-        "thread_id": str(thread_id),
-        "decision": result["decision"],
-        "reviewed_by": result["reviewed_by"],
-        "status": "completed",
-    }
+        # 12. 校验最终执行结果
+        if (
+            result.get("phase") != "completed"
+            or result.get("decision") != body.decision
+            or result.get("reviewed_by") != user.user_id
+            or result.get("review_id") != review_id
+        ):
+            raise HTTPException(
+                status_code=502,
+                detail="审批结果未通过校验",
+            )
+
+        # 13. 返回结果，退出事务时自动释放锁
+        return {
+            "review_id": review_id,
+            "thread_id": str(thread_id),
+            "decision": result["decision"],
+            "reviewed_by": result["reviewed_by"],
+            "status": "completed",
+        }
