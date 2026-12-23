@@ -4,6 +4,9 @@ from typing import Literal
 from uuid import UUID
 
 import httpx
+from fastapi import BackgroundTasks
+
+from apps.admin_api.routers.studio import reviewed
 
 from fastapi import (
     APIRouter,
@@ -241,6 +244,7 @@ async def submit_decision(
     thread_id: UUID,
     body: DecisionRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     user: Principal = Depends(get_reviewer),
 ):
     client = request.app.state.agent_http
@@ -357,6 +361,13 @@ async def submit_decision(
                 status_code=502,
                 detail="审批结果未通过校验",
             )
+
+        background_tasks.add_task(
+            reviewed,
+            user,
+            thread_id,
+            result["decision"],
+        )
 
         # 13. 返回结果，退出事务时自动释放锁
         return {

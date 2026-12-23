@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+
 import { useRoute, useRouter } from 'vue-router'
 
 import {
   Grid,
   Checked,
   SwitchButton,
+  Fold,
+  Expand,
 } from '@element-plus/icons-vue'
 
 import { useAuthStore } from '../stores/auth'
@@ -15,6 +19,8 @@ const router = useRouter()
 
 const route = useRoute()
 
+const collapsed = ref(false)
+
 function logout() {
   auth.logout()
   void router.replace('/login')
@@ -23,18 +29,41 @@ function logout() {
 
 <template>
   <div class="admin-layout">
-    <aside class="sidebar">
+    <aside
+      class="sidebar"
+      :class="{ collapsed }"
+    >
       <div class="logo">
         <span class="logo-icon">A</span>
-        Enterprise Agent OS
+        <span
+          v-if="!collapsed"
+          class="logo-text"
+        >
+          Enterprise Agent OS
+        </span>
+        <button
+          class="fold-btn"
+          type="button"
+          :title="collapsed ? '展开菜单' : '折叠菜单'"
+          @click="collapsed = !collapsed"
+        >
+          <el-icon>
+            <Expand v-if="collapsed" />
+            <Fold v-else />
+          </el-icon>
+        </button>
       </div>
 
-      <div class="menu-caption">
+      <div
+        v-if="!collapsed"
+        class="menu-caption"
+      >
         工作空间
       </div>
 
       <el-menu
         router
+        :collapse="collapsed"
         :default-active="route.path"
         style="border-right: none"
       >
@@ -49,6 +78,10 @@ function logout() {
         >
           <el-icon><Checked /></el-icon>
           审批中心
+        </el-menu-item>
+        <el-menu-item index="/studio">
+          <el-icon><Grid /></el-icon>
+          运行观测中心
         </el-menu-item>
       </el-menu>
     </aside>
@@ -100,15 +133,55 @@ function logout() {
   background: white;
   border-right: 1px solid var(--border);
   flex-shrink: 0;
+  transition: width 0.2s ease;
+}
+
+.sidebar.collapsed {
+  width: 72px;
 }
 
 .logo {
-  padding: 24px 16px;
+  padding: 24px 12px 24px 16px;
   display: flex;
   gap: 10px;
   align-items: center;
   font-weight: 700;
   font-size: 15px;
+}
+
+.logo-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.fold-btn {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+
+.fold-btn:hover {
+  background: #f1f5f9;
+  color: #111827;
+}
+
+.sidebar.collapsed .logo {
+  padding: 20px 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.sidebar.collapsed .fold-btn {
+  margin-left: 0;
 }
 
 .logo-icon {
@@ -155,6 +228,10 @@ function logout() {
 
   .sidebar {
     width: 100%;
+  }
+
+  .sidebar.collapsed {
+    width: 72px;
   }
 
   .menu-caption {

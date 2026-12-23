@@ -1,3 +1,4 @@
+from apps.admin_api.routers.studio import observed
 from contextlib import asynccontextmanager
 
 import httpx
@@ -88,15 +89,26 @@ async def invoke_agent(
 
     service = AgentService()
 
-    return await service.invoke(
-        client=request.app.state.agent_http,
-        registry=request.app.state.ai_registry,
+    async def execute():
+
+        return await service.invoke(
+            client=request.app.state.agent_http,
+            registry=request.app.state.ai_registry,
+            user=user,
+            agent_id=agent_id,
+            request=body,
+            request_id=getattr(
+                request.state,
+                "request_id",
+                "unknown",
+            ),
+        )
+
+    return await observed(
+        request=request,
         user=user,
-        agent_id=agent_id,
-        request=body,
-        request_id=getattr(
-            request.state,
-            "request_id",
-            "unknown",
-        ),
+        agent=agent_id,
+        invoke=execute,
+        payload=body.input,
+        language=body.language,
     )

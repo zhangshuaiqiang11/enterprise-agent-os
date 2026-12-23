@@ -32,16 +32,22 @@ import {
   
         children: [
           {
+            path: 'studio',
+        
+            component: () =>
+              import('../views/TraceStudio.vue'),
+          },
+        
+          {
             path: 'agents',
             component: () =>
               import('../views/AgentCenter.vue'),
           },
-  
+        
           {
             path: 'reviews',
             component: () =>
               import('../views/ReviewCenter.vue'),
-  
             meta: {
               requiresReview: true,
             },

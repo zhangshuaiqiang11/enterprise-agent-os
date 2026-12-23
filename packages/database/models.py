@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Integer, CheckConstraint
+from sqlalchemy import Integer, CheckConstraint, JSON
 
 from sqlalchemy import (
     String,
@@ -180,7 +180,7 @@ class Agent(Base):
         default=0,
         server_default=text("0"),
     )
-    
+
     id: Mapped[str] = mapped_column(
         String(100),
         primary_key=True,
@@ -242,4 +242,37 @@ class TenantAgent(Base):
         Boolean,
         nullable=False,
         default=False,
+    )
+
+
+class StudioRun(Base):
+
+    __tablename__ = "studio_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+    )
+
+    tenant: Mapped[str] = mapped_column(
+        String(64),
+        index=True,
+    )
+
+    owner: Mapped[str] = mapped_column(
+        String(64),
+    )
+
+    thread: Mapped[str | None] = mapped_column(
+        String(128),
+        index=True,
+    )
+
+    updated: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        index=True,
+    )
+
+    doc: Mapped[dict] = mapped_column(
+        JSON,
     )
