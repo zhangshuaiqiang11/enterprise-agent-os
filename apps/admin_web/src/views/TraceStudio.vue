@@ -243,7 +243,7 @@ type Interrupt = {
 const interrupt = computed<Interrupt | null>(() => {
   const r = run.value;
 
-  if (!r || final.includes(r.status)) {
+  if (!r || r.mode === "handoff" || final.includes(r.status)) {
     return null;
   }
 
@@ -913,65 +913,80 @@ const planEdges = computed(() => {
 
 // Day04/06 · Read only the audited projection, never infer missing usage.
 type Audit = {
-  fields: string[]
-  filtered: string[]
-  options: string[]
-  memory: string
+  fields: string[];
+  filtered: string[];
+  options: string[];
+  memory: string;
   tokens: {
-    limit: number
-    estimate?: number
-    cap?: number
-    mode: string
-    input?: number
-    output?: number
-  }
-}
-type AuditFrame = { audit?: Audit; error?: string; blocked_by?: string[] }
-const auditOpen = ref(false)
-const auditNode = ref("")
+    limit: number;
+    estimate?: number;
+    cap?: number;
+    mode: string;
+    input?: number;
+    output?: number;
+  };
+};
+type AuditFrame = { audit?: Audit; error?: string; blocked_by?: string[] };
+const auditOpen = ref(false);
+const auditNode = ref("");
 const auditEvents = computed(() => {
-  const latest = new Map<string, Point>()
+  const latest = new Map<string, Point>();
   if (run.value?.mode === "plan") {
     for (const e of run.value.events) {
-      const f = e.snapshot.frame as AuditFrame | undefined
-      if (f?.audit || e.kind === "agent.skip") latest.set(e.node, e)
+      const f = e.snapshot.frame as AuditFrame | undefined;
+      if (f?.audit || e.kind === "agent.skip") latest.set(e.node, e);
     }
   }
-  return Array.from(latest.values())
-})
-const auditRows = computed(() => auditEvents.value.map(e => {
-  const frame = e.snapshot.frame as AuditFrame
-  return { e, frame, a: frame?.audit, t: frame?.audit?.tokens }
-}))
-const focusedAudit = computed(() =>
-  auditRows.value.find(row => row.e.node === auditNode.value) ?? auditRows.value.at(-1)
-)
+  return Array.from(latest.values());
+});
+const auditRows = computed(() =>
+  auditEvents.value.map((e) => {
+    const frame = e.snapshot.frame as AuditFrame;
+    return { e, frame, a: frame?.audit, t: frame?.audit?.tokens };
+  })
+);
+const focusedAudit = computed(
+  () =>
+    auditRows.value.find((row) => row.e.node === auditNode.value) ??
+    auditRows.value.at(-1)
+);
 const auditTotal = computed(() => {
-  let used = 0, estimated = 0, missing = 0, blocked = 0
+  let used = 0,
+    estimated = 0,
+    missing = 0,
+    blocked = 0;
   for (const { t } of auditRows.value) {
-    if (!t) continue
-    if (t.mode === "actual") used += (t.input ?? 0) + (t.output ?? 0)
-    else if (t.mode === "unknown") missing++
-    else if (t.mode === "blocked") blocked++
-    estimated += t.estimate ?? 0
+    if (!t) continue;
+    if (t.mode === "actual") used += (t.input ?? 0) + (t.output ?? 0);
+    else if (t.mode === "unknown") missing++;
+    else if (t.mode === "blocked") blocked++;
+    estimated += t.estimate ?? 0;
   }
-  return { used, estimated, missing, blocked }
-})
+  return { used, estimated, missing, blocked };
+});
 const auditLabel: Record<string, string> = {
-  actual: "网关实报", unknown: "用量未知", offline: "离线推演", blocked: "预算拦截",
-  pending: "等待回执", hit: "命中偏好", miss: "无有效记忆", override: "本次指定",
-  clear: "请求清除", none: "不读取", skipped: "依赖未满足",
-}
+  actual: "网关实报",
+  unknown: "用量未知",
+  offline: "离线推演",
+  blocked: "预算拦截",
+  pending: "等待回执",
+  hit: "命中偏好",
+  miss: "无有效记忆",
+  override: "本次指定",
+  clear: "请求清除",
+  none: "不读取",
+  skipped: "依赖未满足",
+};
 function showAudit(node = "") {
-  view.value = "graph"
-  pane.value = "trace"
-  auditOpen.value = true
-  auditNode.value = node
+  view.value = "graph";
+  pane.value = "trace";
+  auditOpen.value = true;
+  auditNode.value = node;
 }
 watch(active, () => {
-  auditOpen.value = false
-  auditNode.value = ""
-})
+  auditOpen.value = false;
+  auditNode.value = "";
+});
 
 function inspectPlan(id: string) {
   pane.value = "trace";
@@ -985,8 +1000,8 @@ function inspectPlan(id: string) {
   }
 
   selected.value = hit.seq;
-  if (auditRows.value.some(row => row.e.node === id)) showAudit(id)
-  else auditOpen.value = false
+  if (auditRows.value.some((row) => row.e.node === id)) showAudit(id);
+  else auditOpen.value = false;
 }
 
 // =====================================================
@@ -1601,9 +1616,15 @@ async function open(id: string) {
       return;
     }
 
-    applyGraph(
-      data.mode === "plan" ? "plan" : data.mode === "live" ? data.name : "lab"
-    );
+    step07.value = null;
+
+    if (data.mode === "handoff") {
+      clearChatLocal();
+    } else {
+      applyGraph(
+        data.mode === "plan" ? "plan" : data.mode === "live" ? data.name : "lab"
+      );
+    }
 
     if (data.mode === "plan") {
       clearChatLocal();
@@ -1619,7 +1640,9 @@ async function open(id: string) {
           concurrency: data.state.concurrency ?? 2,
 
           scenario: data.state.scenario ?? "normal",
-          ...(data.state.token_budget != null ? { token_budget: data.state.token_budget } : {}),
+          ...(data.state.token_budget != null
+            ? { token_budget: data.state.token_budget }
+            : {}),
         },
 
         null,
@@ -2213,6 +2236,63 @@ onUnmounted(() => {
 
   abort?.abort();
 });
+// =====================================================
+// Day04-07 Handoff
+// =====================================================
+
+const is07 = computed(() => run.value?.mode === "handoff");
+
+// 当前选中的观测事件
+const step07 = ref<number | null>(null);
+
+// 默认展示最新事件
+const point07 = computed(() => {
+  const events = run.value?.events ?? [];
+
+  return events.find((e) => e.seq === step07.value) ?? events.at(-1);
+});
+
+// 发起任务或恢复任务
+async function send07(role: string, choice?: string) {
+  if (busy.value) return;
+
+  const r = run.value;
+
+  busy.value = true;
+
+  try {
+    const { data } =
+      choice && r
+        ? await http.post("/studio/" + r.id + "/handoff", {
+            choice,
+            rev: r.rev,
+          })
+        : await http.post("/studio/handoff/start", {
+            role,
+          });
+
+    // 更新历史任务列表
+    await history();
+
+    // 使用已有 SSE 实时观测
+    void open(data.id);
+  } finally {
+    busy.value = false;
+  }
+}
+
+// 获取当前节点的远程调用记录
+function rpc07(e: Point) {
+  return (e.snapshot.rpc ?? []) as {
+    op: string;
+
+    task: string;
+
+    http: number | string;
+
+    replay: boolean;
+  }[];
+}
 </script>
 
 
@@ -2226,14 +2306,33 @@ onUnmounted(() => {
 
         <span class="slash">/</span>
 
-        <select :value="graphId" :disabled="busy" @change="onGraphChange">
+        <select
+          v-if="!is07"
+          :value="graphId"
+          :disabled="busy"
+          @change="onGraphChange"
+        >
           <option value="secure-review">secure-review</option>
           <option value="patent-planner">patent-planner</option>
           <option value="plan">入职规划 DAG</option>
           <option value="lab">设备申请演练</option>
         </select>
 
-        <div class="tabs">
+        <button
+          v-for="(label, role) in {
+            frontend: '前端',
+            design: '设计',
+            test: '全量验收',
+          }"
+          :key="role"
+          class="ghost"
+          :disabled="busy"
+          @click="send07(String(role))"
+        >
+          07 · {{ label }}
+        </button>
+
+        <div v-if="!is07" class="tabs">
           <button :class="{ on: view === 'graph' }" @click="view = 'graph'">
             Graph
           </button>
@@ -2243,7 +2342,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-if="view === 'graph'" class="thread-box">
+      <div v-if="view === 'graph' || is07" class="thread-box">
         <span>Thread</span>
 
         <select :value="active" :disabled="busy" @change="onThreadChange">
@@ -2271,7 +2370,172 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <div class="studio-body" :class="{ 'is-chat': view === 'chat' }">
+    <!-- ================================================= -->
+    <!-- Day04-07 Handoff 运行观测 -->
+    <!-- ================================================= -->
+
+    <section v-if="is07 && run" style="overflow: auto; padding: 20px">
+      <h2>多 Agent 协作与控制权移交</h2>
+
+      <p>第 07 课 · {{ run.name }} · {{ run.status }} · rev {{ run.rev }}</p>
+
+      <p>Trace {{ run.id }} · Request {{ run.request }}</p>
+
+      <!-- 当前业务状态 -->
+
+      <div
+        style="
+          display: flex;
+          gap: 24px;
+          flex-wrap: wrap;
+          background: white;
+          padding: 18px;
+          border-radius: 12px;
+          margin: 16px 0;
+        "
+      >
+        <div>
+          <small>当前负责人</small>
+          <h3>{{ run.state.owner || "—" }}</h3>
+        </div>
+
+        <div>
+          <small>申请内存</small>
+          <h3>{{ run.state.ram || "—" }} GB</h3>
+        </div>
+
+        <div>
+          <small>员工选择</small>
+          <h3>{{ run.state.choice || "—" }}</h3>
+        </div>
+
+        <div>
+          <small>最终方案</small>
+          <h3>{{ run.state.plan || "—" }}</h3>
+        </div>
+      </div>
+
+      <!-- 人工干预 -->
+
+      <div
+        v-if="run.status === 'waiting_input'"
+        style="
+          background: #fff7ed;
+          border: 1px solid #fdba74;
+          border-radius: 12px;
+          padding: 18px;
+          margin-bottom: 16px;
+        "
+      >
+        <h3>等待人工回复</h3>
+
+        <p>{{ run.state.question }}</p>
+
+        <button
+          v-for="(label, code) in {
+            bad: '填写无效选项',
+            loan: '先借 16G',
+            wait: '等待 32G',
+          }"
+          :key="code"
+          class="ghost"
+          :disabled="busy"
+          style="margin-right: 12px"
+          @click="send07('design', String(code))"
+        >
+          {{ label }}
+        </button>
+      </div>
+
+      <!-- 最终答案 -->
+
+      <h3>{{ run.state.answer }}</h3>
+
+      <!-- 节点时间线 -->
+
+      <div style="background: white; padding: 18px; border-radius: 12px">
+        <h3>执行时间线</h3>
+
+        <button class="ghost" @click="step07 = null">跟随最新事件</button>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0">
+          <button
+            v-for="e in run.events"
+            :key="e.seq"
+            class="ghost"
+            :style="{
+              background: point07?.seq === e.seq ? '#bfdbfe' : 'white',
+            }"
+            @click="step07 = e.seq"
+          >
+            {{ e.seq }}
+            · {{ e.node }} · {{ e.kind }} · {{ e.snapshot.owner }}
+          </button>
+        </div>
+      </div>
+
+      <!-- 当前选中节点 -->
+
+      <div
+        v-if="point07"
+        style="
+          margin-top: 16px;
+          background: white;
+          padding: 18px;
+          border-radius: 12px;
+        "
+      >
+        <h3>节点详情</h3>
+
+        <p>
+          第 {{ point07.seq }} 步 · {{ point07.status }} · 负责人
+          {{ point07.snapshot.owner || "—" }}
+        </p>
+
+        <p>工单 {{ point07.snapshot.ticket || "—" }}</p>
+
+        <h3>远程 Agent 调用</h3>
+
+        <p v-if="!rpc07(point07).length">本事件没有远程调用记录</p>
+
+        <div
+          v-for="(x, i) in rpc07(point07)"
+          :key="i"
+          style="
+            background: #f1f5f9;
+            padding: 12px;
+            margin: 8px 0;
+            border-radius: 8px;
+          "
+        >
+          <strong> {{ x.op }} → HTTP {{ x.http }} </strong>
+
+          <span v-if="x.replay" style="color: #059669; margin-left: 12px">
+            命中幂等记录
+          </span>
+
+          <p>Task ID · {{ x.task }}</p>
+        </div>
+
+        <h3>完整状态快照</h3>
+
+        <pre
+          style="
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            background: #0f172a;
+            color: #e2e8f0;
+            padding: 18px;
+            border-radius: 10px;
+          "
+          >{{ JSON.stringify(point07, null, 2) }}</pre
+        >
+      </div>
+    </section>
+
+    <!-- 保留原有 Studio 页面 -->
+
+    <div v-else class="studio-body" :class="{ 'is-chat': view === 'chat' }">
       <aside v-if="view === 'chat'" class="chat-side">
         <button class="new-chat" :disabled="busy" @click="fresh">新对话</button>
 
@@ -2481,8 +2745,13 @@ onUnmounted(() => {
               </button>
             </div>
           </div>
-          <button v-if="run?.mode === 'plan' && auditRows.length" class="audit-link"
-                  @click="showAudit()">查看上下文与 Token ↗</button>
+          <button
+            v-if="run?.mode === 'plan' && auditRows.length"
+            class="audit-link"
+            @click="showAudit()"
+          >
+            查看上下文与 Token ↗
+          </button>
           <button
             v-if="run?.mode === 'plan' && run.status === 'running'"
             class="ghost"
@@ -2552,8 +2821,20 @@ onUnmounted(() => {
             >
               Interact
             </button>
-            <button v-if="graphId === 'plan'" :class="{ on: auditOpen }" @click="showAudit()">上下文</button>
-            <button :class="{ on: pane === 'trace' && !auditOpen }" @click="pane = 'trace'; auditOpen = false">
+            <button
+              v-if="graphId === 'plan'"
+              :class="{ on: auditOpen }"
+              @click="showAudit()"
+            >
+              上下文
+            </button>
+            <button
+              :class="{ on: pane === 'trace' && !auditOpen }"
+              @click="
+                pane = 'trace';
+                auditOpen = false;
+              "
+            >
               Trace
             </button>
           </div>
@@ -2566,54 +2847,116 @@ onUnmounted(() => {
           </span>
         </div>
 
-        <div v-if="graphId === 'plan' && auditOpen" class="right-body governance">
+        <div
+          v-if="graphId === 'plan' && auditOpen"
+          class="right-body governance"
+        >
           <p v-if="!auditRows.length" class="empty">
-            {{ run ? "这条记录暂无上下文审计数据。请检查后端版本或等待规划完成。" : "提交入职规划后，在这里检查各节点的输入和预算。" }}
+            {{
+              run
+                ? "这条记录暂无上下文审计数据。请检查后端版本或等待规划完成。"
+                : "提交入职规划后，在这里检查各节点的输入和预算。"
+            }}
           </p>
           <template v-else-if="focusedAudit">
             <header class="gov-head">
-              <div>{{ run?.state.live ? "已报告用量" : "离线模拟 · 无模型调用" }}
-                <b>{{ run?.state.live ? auditTotal.used : 0 }} <small>/ {{ run?.state.token_budget ?? "—" }} Token</small></b>
+              <div>
+                {{ run?.state.live ? "已报告用量" : "离线模拟 · 无模型调用" }}
+                <b
+                  >{{ run?.state.live ? auditTotal.used : 0 }}
+                  <small>/ {{ run?.state.token_budget ?? "—" }} Token</small></b
+                >
               </div>
               <span>输入估算合计 {{ auditTotal.estimated }}</span>
             </header>
-            <div class="gov-meter"><i :style="{width: Math.min(100, 100*auditTotal.used/Math.max(1, Number(run?.state.token_budget ?? 1))) + '%'}" /></div>
+            <div class="gov-meter">
+              <i
+                :style="{
+                  width:
+                    Math.min(
+                      100,
+                      (100 * auditTotal.used) /
+                        Math.max(1, Number(run?.state.token_budget ?? 1))
+                    ) + '%',
+                }"
+              />
+            </div>
             <p v-if="auditTotal.missing || auditTotal.blocked" class="gov-warn">
-              {{ auditTotal.blocked }} 个预算拦截 · {{ auditTotal.missing }} 个用量未知，未计入实报
+              {{ auditTotal.blocked }} 个预算拦截 ·
+              {{ auditTotal.missing }} 个用量未知，未计入实报
             </p>
             <nav aria-label="选择审计节点">
-              <button v-for="r in auditRows" :key="r.e.node"
+              <button
+                v-for="r in auditRows"
+                :key="r.e.node"
                 :aria-pressed="focusedAudit.e.node === r.e.node"
-                @click="auditNode = r.e.node">{{ r.e.node }}</button>
+                @click="auditNode = r.e.node"
+              >
+                {{ r.e.node }}
+              </button>
             </nav>
             <div class="gov-title">
               <strong>{{ focusedAudit.e.node }}</strong>
-              <button @click="selected = focusedAudit.e.seq; auditOpen = false">事件 #{{ focusedAudit.e.seq }} ↗</button>
+              <button
+                @click="
+                  selected = focusedAudit.e.seq;
+                  auditOpen = false;
+                "
+              >
+                事件 #{{ focusedAudit.e.seq }} ↗
+              </button>
             </div>
-            <p v-if="focusedAudit.frame?.error" class="gov-warn">{{ focusedAudit.frame.error }}</p>
-            <p v-if="focusedAudit.frame?.blocked_by">上游未完成 · {{ focusedAudit.frame.blocked_by.join("、") }}</p>
+            <p v-if="focusedAudit.frame?.error" class="gov-warn">
+              {{ focusedAudit.frame.error }}
+            </p>
+            <p v-if="focusedAudit.frame?.blocked_by">
+              上游未完成 · {{ focusedAudit.frame.blocked_by.join("、") }}
+            </p>
             <template v-if="focusedAudit.a && focusedAudit.t">
-              <section v-for="group in [
-                {label:'已准入字段', data:focusedAudit.a.fields},
-                {label:'已过滤字段', data:focusedAudit.a.filtered},
-                {label:'可选目录项', data:focusedAudit.a.options}
-              ]" :key="group.label">
+              <section
+                v-for="group in [
+                  { label: '已准入字段', data: focusedAudit.a.fields },
+                  { label: '已过滤字段', data: focusedAudit.a.filtered },
+                  { label: '可选目录项', data: focusedAudit.a.options },
+                ]"
+                :key="group.label"
+              >
                 <b>{{ group.label }}</b>
-                <div><span v-for="key in group.data" :key="key">{{ key }}</span>
-                  <small v-if="!group.data.length">无</small></div>
+                <div>
+                  <span v-for="key in group.data" :key="key">{{ key }}</span>
+                  <small v-if="!group.data.length">无</small>
+                </div>
               </section>
               <section>
                 <b>独立记忆</b>
-                <p>{{ auditLabel[focusedAudit.a.memory] ?? focusedAudit.a.memory }}</p>
-                <small v-if="focusedAudit.a.memory !== 'none'">租户 / 用户 / 环境 / 岗位 / {{ focusedAudit.e.node }}</small>
+                <p>
+                  {{
+                    auditLabel[focusedAudit.a.memory] ?? focusedAudit.a.memory
+                  }}
+                </p>
+                <small v-if="focusedAudit.a.memory !== 'none'"
+                  >租户 / 用户 / 环境 / 岗位 / {{ focusedAudit.e.node }}</small
+                >
               </section>
               <section>
-                <b>Token 配额 · {{ auditLabel[focusedAudit.t.mode] ?? focusedAudit.t.mode }}</b>
+                <b
+                  >Token 配额 ·
+                  {{
+                    auditLabel[focusedAudit.t.mode] ?? focusedAudit.t.mode
+                  }}</b
+                >
                 <dl>
-                  <dt>节点限额</dt><dd>{{ focusedAudit.t.limit }}</dd>
-                  <dt>输入估算</dt><dd>{{ focusedAudit.t.estimate ?? "—" }}</dd>
-                  <dt>输出上限</dt><dd>{{ focusedAudit.t.cap ?? "—" }}</dd>
-                  <dt>实报输入 / 输出</dt><dd>{{ focusedAudit.t.input ?? "—" }} / {{ focusedAudit.t.output ?? "—" }}</dd>
+                  <dt>节点限额</dt>
+                  <dd>{{ focusedAudit.t.limit }}</dd>
+                  <dt>输入估算</dt>
+                  <dd>{{ focusedAudit.t.estimate ?? "—" }}</dd>
+                  <dt>输出上限</dt>
+                  <dd>{{ focusedAudit.t.cap ?? "—" }}</dd>
+                  <dt>实报输入 / 输出</dt>
+                  <dd>
+                    {{ focusedAudit.t.input ?? "—" }} /
+                    {{ focusedAudit.t.output ?? "—" }}
+                  </dd>
                 </dl>
               </section>
             </template>
@@ -2789,24 +3132,103 @@ onUnmounted(() => {
 
 
 <style scoped>
-.governance { font-size: 13px; color: #30435c; background: white; overflow-wrap: anywhere; }
-.gov-head,.gov-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.gov-head b { display: block; font-size: 23px; margin: 5px 0; }
-.governance small,.gov-head span,.governance dt { font-size: 12px; color: #526781; font-weight: 400; }
-.gov-meter,.gov-meter i { height: 6px; border-radius: 3px; background: #e9eef5; }
-.gov-meter i { display:block; background: #0f766e; }
-.governance nav { display:flex; flex-wrap:wrap; gap:5px; margin:18px 0; }
-.governance button,.audit-link { cursor:pointer; color:#1d4ed8; background:#eff6ff; border:none; padding:6px 9px; border-radius:6px; }
-.governance button[aria-pressed="true"] { background:#1d4ed8; color:white; }
-.gov-title strong { font-size:17px; }
-.governance section { padding:12px 0; border-top:1px solid #e5eaf2; margin-top:10px; }
-.governance section b { display:block; margin-bottom:6px; }
-.governance section span { display:inline-block; padding:4px 7px; margin:3px 5px 0 0; background:#f1f5f9; border-radius:5px; font-family:monospace; }
-.governance dl { display:grid; grid-template-columns: 1fr auto; gap:6px; font-variant-numeric:tabular-nums; }
-.governance dd { margin:0; text-align:right; }
-.governance p { margin:5px 0; }
-.gov-warn { color:#92400e; background:#fffbeb; padding:8px; }
-.audit-link { align-self:center; margin:6px 0; }
+.governance {
+  font-size: 13px;
+  color: #30435c;
+  background: white;
+  overflow-wrap: anywhere;
+}
+.gov-head,
+.gov-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gov-head b {
+  display: block;
+  font-size: 23px;
+  margin: 5px 0;
+}
+.governance small,
+.gov-head span,
+.governance dt {
+  font-size: 12px;
+  color: #526781;
+  font-weight: 400;
+}
+.gov-meter,
+.gov-meter i {
+  height: 6px;
+  border-radius: 3px;
+  background: #e9eef5;
+}
+.gov-meter i {
+  display: block;
+  background: #0f766e;
+}
+.governance nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 18px 0;
+}
+.governance button,
+.audit-link {
+  cursor: pointer;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: none;
+  padding: 6px 9px;
+  border-radius: 6px;
+}
+.governance button[aria-pressed="true"] {
+  background: #1d4ed8;
+  color: white;
+}
+.gov-title strong {
+  font-size: 17px;
+}
+.governance section {
+  padding: 12px 0;
+  border-top: 1px solid #e5eaf2;
+  margin-top: 10px;
+}
+.governance section b {
+  display: block;
+  margin-bottom: 6px;
+}
+.governance section span {
+  display: inline-block;
+  padding: 4px 7px;
+  margin: 3px 5px 0 0;
+  background: #f1f5f9;
+  border-radius: 5px;
+  font-family: monospace;
+}
+.governance dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.governance dd {
+  margin: 0;
+  text-align: right;
+}
+.governance p {
+  margin: 5px 0;
+}
+.gov-warn {
+  color: #92400e;
+  background: #fffbeb;
+  padding: 8px;
+}
+.audit-link {
+  align-self: center;
+  margin: 6px 0;
+}
 
 .studio-shell {
   height: calc(100vh - 68px);

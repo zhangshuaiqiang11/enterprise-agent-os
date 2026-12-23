@@ -866,7 +866,12 @@ async def control(
             raise HTTPException(status_code=404)
 
         d = r.doc
+        if d["mode"] == "handoff":
 
+            raise HTTPException(
+                409,
+                "请使用 Handoff 专用恢复接口",
+            )
         action = body.action
 
         status = d["status"]
@@ -1748,6 +1753,332 @@ async def start_plan(
         user,
         request.state.request_id,
         body,
+    )
+
+    return {
+        "id": key,
+    }
+
+
+# =====================================================
+# 22. Day04-07 Handoff 观测
+# =====================================================
+
+from langgraph.checkpoint.memory import InMemorySaver
+
+from langgraph.types import Command as Resume07
+
+from scripts.labs import day04_07 as lab07
+
+# 为后台运行的 Graph 提供检查点
+graph07 = lab07.builder.compile(
+    checkpointer=InMemorySaver(),
+)
+
+
+# 发起任务
+class Start07(BaseModel):
+
+    role: Literal[
+        "frontend",
+        "design",
+        "test",
+    ]
+
+
+# 恢复任务
+class Reply07(BaseModel):
+
+    choice: Literal[
+        "loan",
+        "wait",
+        "bad",
+    ]
+
+    rev: int
+
+
+# =====================================================
+# 23. Handoff 后台执行器
+# =====================================================
+
+
+async def drive07(
+    key,
+    user,
+    role,
+    choice=None,
+):
+
+    # Trace ID 同时作为本次 Graph 的 thread_id
+    cfg = {
+        "configurable": {
+            "thread_id": key,
+        }
+    }
+
+    # 当前运行独立的 RPC 记录
+    calls = []
+
+    token = lab07.calls07.set(calls)
+
+    # ---------------------------------------------
+    # 保存节点事件与状态快照
+    # ---------------------------------------------
+
+    async def emit(
+        node,
+        kind,
+        status="running",
+        **data,
+    ):
+
+        async with SessionLocal.begin() as db:
+
+            row = await db.scalar(scope(user).where(Run.id == key).with_for_update())
+
+            if not row or row.doc["status"] != "running":
+
+                raise RuntimeError("RUN_CHANGED")
+
+            event(
+                row,
+                node,
+                kind,
+                status,
+                rpc=list(calls),
+                **data,
+            )
+
+        # 当前节点的 RPC 已保存
+        calls.clear()
+
+    try:
+
+        # -----------------------------------------
+        # 一键执行上一课自动化验收
+        # -----------------------------------------
+
+        if role == "test":
+
+            if not __debug__:
+
+                raise RuntimeError("需要启用 assert")
+
+            await lab07.test()
+
+            await emit(
+                "test",
+                "全部断言通过",
+                "completed",
+            )
+
+            return
+
+        # -----------------------------------------
+        # 判断是新任务还是恢复任务
+        # -----------------------------------------
+
+        value = (
+            {"role": role}
+            if choice is None
+            else Resume07(
+                resume={
+                    "choice": choice,
+                }
+            )
+        )
+
+        # -----------------------------------------
+        # 逐节点监听真实 Graph 执行结果
+        # -----------------------------------------
+
+        async for chunk in graph07.astream(
+            value,
+            cfg,
+            stream_mode="updates",
+        ):
+
+            for node, patch in chunk.items():
+
+                if node != "__interrupt__":
+
+                    await emit(
+                        node,
+                        "节点完成",
+                        **(patch or {}),
+                    )
+
+        # -----------------------------------------
+        # 获取实际检查点状态
+        # -----------------------------------------
+
+        snap = await graph07.aget_state(cfg)
+
+        s = snap.values
+
+        # IT 正在等待员工回答
+        if snap.next == ("ask",) and s.get("ticket") and s.get("owner") == "it":
+
+            await emit(
+                "ask",
+                "等待员工选择",
+                "waiting_input",
+                **s,
+            )
+
+        # HR 已经完成业务
+        elif (
+            not snap.next
+            and s.get("answer")
+            and not s.get("ticket")
+            and s.get("owner") == "hr"
+        ):
+
+            await emit(
+                "HR",
+                "已归档",
+                "completed",
+                **s,
+            )
+
+        else:
+
+            raise RuntimeError(
+                "UNEXPECTED_STATE",
+            )
+
+    except Exception as exc:
+
+        await emit(
+            "runtime",
+            type(exc).__name__,
+            "failed",
+        )
+
+    finally:
+
+        # 清理请求上下文
+        lab07.calls07.reset(token)
+
+
+# =====================================================
+# 24. 发起 Handoff 任务
+# =====================================================
+
+
+@router.post(
+    "/handoff/start",
+    status_code=202,
+)
+async def start07(
+    body: Start07,
+    request: Request,
+    bg: BackgroundTasks,
+    user=Depends(viewer),
+):
+
+    if not lab07.KEY:
+
+        raise HTTPException(
+            403,
+            "未开启第 07 课",
+        )
+
+    # 创建观测记录
+    key = await create(
+        user,
+        request,
+        "07 · " + body.role,
+        "handoff",
+        role=body.role,
+    )
+
+    # 后台异步执行
+    bg.add_task(
+        drive07,
+        key,
+        user,
+        body.role,
+    )
+
+    # 立即返回 Trace ID
+    return {
+        "id": key,
+    }
+
+
+# =====================================================
+# 25. 恢复 Handoff 任务
+# =====================================================
+
+
+@router.post(
+    "/{key}/handoff",
+    status_code=202,
+)
+async def reply07(
+    key: str,
+    body: Reply07,
+    bg: BackgroundTasks,
+    user=Depends(viewer),
+):
+
+    async with SessionLocal.begin() as db:
+
+        # 租户隔离 + 用户隔离 + 数据库行锁
+        row = await db.scalar(scope(user).where(Run.id == key).with_for_update())
+
+        if not row or row.doc["mode"] != "handoff":
+
+            raise HTTPException(404)
+
+        d = row.doc
+
+        # 防止重复提交
+        if d["status"] != "waiting_input" or d["rev"] != body.rev:
+
+            raise HTTPException(
+                409,
+                "请刷新后重试",
+            )
+
+        # 校验真实 Graph 检查点
+        snap = await graph07.aget_state(
+            {
+                "configurable": {
+                    "thread_id": key,
+                }
+            }
+        )
+
+        if snap.next != ("ask",) or snap.values.get("ticket") != d["state"].get(
+            "ticket"
+        ):
+
+            raise HTTPException(
+                409,
+                "检查点已失效，请重新发起",
+            )
+
+        # 记录用户恢复操作
+        event(
+            row,
+            "员工",
+            "resume",
+            "running",
+            user.user_id,
+            submitted=body.choice,
+            rpc=[],
+        )
+
+    # 事务提交以后恢复执行
+    bg.add_task(
+        drive07,
+        key,
+        user,
+        "design",
+        body.choice,
     )
 
     return {

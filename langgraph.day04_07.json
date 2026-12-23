@@ -1,0 +1,8 @@
+{
+    "dependencies": [
+      "."
+    ],
+    "graphs": {
+      "day04-handoff": "./scripts/labs/day04_07.py:graph"
+    }
+  }
