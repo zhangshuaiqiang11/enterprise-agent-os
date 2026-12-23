@@ -1,1295 +1,1234 @@
 <script setup lang="ts">
-import {
-  ref,
-  computed,
-  onMounted,
-  onUnmounted,
-  nextTick,
-  watch,
-} from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 
-import {
-  ElMessage,
-  ElMessageBox,
-} from 'element-plus'
+import { ElMessage, ElMessageBox } from "element-plus";
 
-import http, {
-  getAccessToken,
-} from '../api/http'
+import http, { getAccessToken } from "../api/http";
 
-import {
-  invokeAgentApi,
-} from '../api/agents'
+import { invokeAgentApi } from "../api/agents";
 
-import {
-  getReviewsApi,
-  submitDecisionApi,
-} from '../api/reviews'
+import { getReviewsApi, submitDecisionApi } from "../api/reviews";
 
-import {
-  useAuthStore,
-} from '../stores/auth'
-
+import { useAuthStore } from "../stores/auth";
 
 type Row = {
-  id: string
-  name: string
-  status: string
-}
+  id: string;
+  name: string;
+  status: string;
+};
 
 type Point = {
-  seq: number
-  node: string
-  kind: string
-  actor: string
-  at: string
-  begin: string
-  status: string
-  span: string
-  parent: string
-  snapshot: Record<string, unknown>
-}
+  seq: number;
+  node: string;
+  kind: string;
+  actor: string;
+  at: string;
+  begin: string;
+  status: string;
+  span: string;
+  parent: string;
+  snapshot: Record<string, unknown>;
+};
 
 type Run = Row & {
-  mode: string
-  request: string
-  rev: number
-  events: Point[]
+  mode: string;
+  request: string;
+  rev: number;
+  events: Point[];
 
   state: {
-    thread?: string
-    pos: number
-    skipped?: string[]
-    [key: string]: unknown
-  }
-}
+    thread?: string;
+    pos: number;
+    skipped?: string[];
+    [key: string]: unknown;
+  };
+};
 
-type GraphKind = 'start' | 'node' | 'end'
+type GraphKind = "start" | "node" | "end";
 
 type GraphNode = {
-  id: string
-  label: string
-  kind: GraphKind
-}
+  id: string;
+  label: string;
+  kind: GraphKind;
+};
 
 type Field = {
-  key: string
-  value: string
-}
+  key: string;
+  value: string;
+};
 
 type Step = {
-  id: string
-  at: string
-  fields: Field[]
-  status: string
-}
+  id: string;
+  at: string;
+  fields: Field[];
+  status: string;
+};
 
+const auth = useAuthStore();
 
-const auth = useAuthStore()
+const list = ref<Row[]>([]);
 
-const list = ref<Row[]>([])
+const run = ref<Run>();
 
-const run = ref<Run>()
+const selected = ref(0);
 
-const selected = ref(0)
+const active = ref("");
 
-const active = ref('')
+const busy = ref(false);
 
-const busy = ref(false)
+const link = ref("");
 
-const link = ref('')
+const graphId = ref("secure-review");
 
-const graphId = ref('secure-review')
+const view = ref<"graph" | "chat">("chat");
 
-const view = ref<'graph' | 'chat'>('chat')
+const chatQuery = ref("");
 
-const chatQuery = ref('')
+const threadIndex = ref<Record<string, string>>({});
 
-const threadIndex = ref<Record<string, string>>({})
+const pane = ref<"interact" | "trace">("interact");
 
-const pane = ref<'interact' | 'trace'>('interact')
+const picked = ref("prepare_review");
 
-const picked = ref('prepare_review')
+const raw = ref(true);
 
-const raw = ref(true)
+const draft = ref('{\n  "review_id": "review-001"\n}');
 
-const draft = ref('{\n  "review_id": "review-001"\n}')
+const language = ref<"zh-CN" | "en-US">("zh-CN");
 
-const language = ref<'zh-CN' | 'en-US'>('zh-CN')
+const humanDraft = ref("");
 
-const humanDraft = ref('')
+const chatDraft = ref("");
 
-const chatDraft = ref('')
-
-const localTurns = ref<ChatMessage[]>([])
+const localTurns = ref<ChatMessage[]>([]);
 
 const chatAsk = ref<{
-  body: string
-  options: InterruptOption[]
-} | null>(null)
+  body: string;
+  options: InterruptOption[];
+} | null>(null);
 
-const pendingRole = ref('')
+const pendingRole = ref("");
 
-const applyingRole = ref(false)
+const applyingRole = ref(false);
 
 const autoRoleRuns = ref<Record<string, true>>(
-  JSON.parse(
-    sessionStorage.getItem('studio_auto_role') || '{}',
-  ),
-)
+  JSON.parse(sessionStorage.getItem("studio_auto_role") || "{}")
+);
 
-const chatNote = ref(0)
+const chatNote = ref(0);
 
-const chatStream = ref<HTMLElement>()
+const chatStream = ref<HTMLElement>();
 
 const labNodes = [
-  '岗位确认',
-  '设备选型 Skill',
-  '库存工具',
-  '采购审批',
-  '生成建议',
-]
+  "岗位确认",
+  "设备选型 Skill",
+  "库存工具",
+  "采购审批",
+  "生成建议",
+];
 
 const graphs: Record<string, GraphNode[]> = {
-
-  'secure-review': [
-    { id: '__start__', label: '__start__', kind: 'start' },
-    { id: 'prepare_review', label: 'prepare_review', kind: 'node' },
-    { id: 'human_review', label: 'human_review', kind: 'node' },
-    { id: '__end__', label: '__end__', kind: 'end' },
+  plan: [],
+  "secure-review": [
+    { id: "__start__", label: "__start__", kind: "start" },
+    { id: "prepare_review", label: "prepare_review", kind: "node" },
+    { id: "human_review", label: "human_review", kind: "node" },
+    { id: "__end__", label: "__end__", kind: "end" },
   ],
 
-  'patent-planner': [
-    { id: '__start__', label: '__start__', kind: 'start' },
-    { id: 'patent-planner', label: 'patent-planner', kind: 'node' },
-    { id: '__end__', label: '__end__', kind: 'end' },
+  "patent-planner": [
+    { id: "__start__", label: "__start__", kind: "start" },
+    { id: "patent-planner", label: "patent-planner", kind: "node" },
+    { id: "__end__", label: "__end__", kind: "end" },
   ],
 
   lab: [
-    { id: '__start__', label: '__start__', kind: 'start' },
-    ...labNodes.map(name => ({
+    { id: "__start__", label: "__start__", kind: "start" },
+    ...labNodes.map((name) => ({
       id: name,
       label: name,
-      kind: 'node' as const,
+      kind: "node" as const,
     })),
-    { id: '__end__', label: '__end__', kind: 'end' },
+    { id: "__end__", label: "__end__", kind: "end" },
   ],
-}
+};
 
 const samples: Record<string, string> = {
+  plan: JSON.stringify(
+    {
+      text: "前端新人入职，给出设备、账号和知识库建议",
+      live: false,
+    },
+    null,
+    2
+  ),
+  "secure-review": '{\n  "review_id": "review-001"\n}',
 
-  'secure-review': '{\n  "review_id": "review-001"\n}',
-
-  'patent-planner': '{\n  "topic": "固态电池电解质"\n}',
+  "patent-planner": '{\n  "topic": "固态电池电解质"\n}',
 
   lab: '{\n  "mode": "normal"\n}',
-}
+};
 
-const final = [
-  'completed',
-  'failed',
-  'rejected',
-  'denied',
-  'cancelled',
-]
+const final = ["completed", "failed", "rejected", "denied", "cancelled"];
 
 const labels: Record<string, string> = {
+  frontend: "前端 · 16GB",
 
-  frontend: '前端 · 16GB',
+  design: "设计 · 32GB",
 
-  design: '设计 · 32GB',
+  approve: "批准",
 
-  approve: '批准',
+  reject: "驳回",
 
-  reject: '驳回',
+  pause: "暂停",
 
-  pause: '暂停',
+  resume: "继续",
 
-  resume: '继续',
+  step: "立即推进",
 
-  step: '立即推进',
+  cancel: "取消任务",
+};
 
-  cancel: '取消任务',
-}
+const nodes = computed(() => graphs[graphId.value] || graphs["secure-review"]);
 
+const point = computed(
+  () => run.value?.events[(selected.value || run.value.rev) - 1]
+);
 
-const nodes = computed(() =>
-  graphs[graphId.value] || graphs['secure-review'],
-)
-
-const point = computed(() =>
-  run.value?.events[
-    (selected.value || run.value.rev) - 1
-  ]
-)
-
-const currentNode = computed(() =>
-  nodes.value.find(item => item.id === picked.value)
-  || nodes.value[1]
-  || nodes.value[0],
-)
+const currentNode = computed(
+  () =>
+    nodes.value.find((item) => item.id === picked.value) ||
+    nodes.value[1] ||
+    nodes.value[0]
+);
 
 const sourceNode = computed(() => {
-
   const index = nodes.value.findIndex(
-    item => item.id === currentNode.value?.id,
-  )
+    (item) => item.id === currentNode.value?.id
+  );
 
-  return index > 0
-    ? nodes.value[index - 1]
-    : undefined
-})
+  return index > 0 ? nodes.value[index - 1] : undefined;
+});
 
 const targetNode = computed(() => {
-
   const index = nodes.value.findIndex(
-    item => item.id === currentNode.value?.id,
-  )
+    (item) => item.id === currentNode.value?.id
+  );
 
-  return index >= 0
-    ? nodes.value[index + 1]
-    : undefined
-})
+  return index >= 0 ? nodes.value[index + 1] : undefined;
+});
 
-const threadLabel = computed(() =>
-  run.value?.id || '未开始',
-)
+const threadLabel = computed(() => run.value?.id || "未开始");
 
 const parsedDraft = computed(() => {
-
   try {
-    return JSON.stringify(
-      JSON.parse(draft.value),
-      null,
-      2,
-    )
+    return JSON.stringify(JSON.parse(draft.value), null, 2);
   } catch {
-    return draft.value
+    return draft.value;
   }
-})
+});
 
 type InterruptOption = {
-  label: string
-  value: string
-}
+  label: string;
+  value: string;
+};
 
 type Interrupt = {
-  node: string
-  message: string
-  options: InterruptOption[]
-}
+  node: string;
+  message: string;
+  options: InterruptOption[];
+};
 
 const interrupt = computed<Interrupt | null>(() => {
-
-  const r = run.value
+  const r = run.value;
 
   if (!r || final.includes(r.status)) {
-    return null
+    return null;
   }
 
-  const stored = r.state.interrupt
+  const stored = r.state.interrupt;
 
-  if (
-    stored &&
-    typeof stored === 'object' &&
-    !Array.isArray(stored)
-  ) {
-
-    const item = stored as Record<string, unknown>
+  if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+    const item = stored as Record<string, unknown>;
 
     const options = Array.isArray(item.options)
-      ? item.options.map(option => {
-
-        if (
-          option &&
-          typeof option === 'object' &&
-          'value' in option
-        ) {
-          const row = option as Record<string, unknown>
-          return {
-            label: String(row.label || row.value),
-            value: String(row.value),
+      ? item.options.map((option) => {
+          if (option && typeof option === "object" && "value" in option) {
+            const row = option as Record<string, unknown>;
+            return {
+              label: String(row.label || row.value),
+              value: String(row.value),
+            };
           }
-        }
 
-        return {
-          label: String(option),
-          value: String(option),
-        }
-      })
-      : []
+          return {
+            label: String(option),
+            value: String(option),
+          };
+        })
+      : [];
 
     return {
-      node: String(item.node || ''),
-      message: String(item.message || '需要人工介入'),
+      node: String(item.node || ""),
+      message: String(item.message || "需要人工介入"),
       options,
-    }
+    };
   }
 
   if (
-    r.mode === 'live' &&
-    r.status === 'waiting_approval' &&
+    r.mode === "live" &&
+    r.status === "waiting_approval" &&
     auth.canReview &&
-    r.name === 'secure-review' &&
+    r.name === "secure-review" &&
     r.state.thread
   ) {
     return {
-      node: 'human_review',
-      message: '请确认是否批准。可选择建议项，也可以直接输入批准、驳回或补充说明。',
+      node: "human_review",
+      message:
+        "请确认是否批准。可选择建议项，也可以直接输入批准、驳回或补充说明。",
       options: [
-        { label: '批准', value: 'approve' },
-        { label: '驳回', value: 'reject' },
+        { label: "批准", value: "approve" },
+        { label: "驳回", value: "reject" },
       ],
-    }
+    };
   }
 
-  if (r.mode !== 'live' && r.status === 'waiting_input') {
+  if (r.mode !== "live" && r.status === "waiting_input") {
     return {
-      node: '岗位确认',
-      message: '请确认岗位。可选择建议项，也可以直接输入。',
+      node: "岗位确认",
+      message: "请确认岗位。可选择建议项，也可以直接输入。",
       options: [
-        { label: '前端 · 16GB', value: 'frontend' },
-        { label: '设计 · 32GB', value: 'design' },
-        { label: 'HR', value: 'HR' },
-        { label: 'HRBP', value: 'HRBP' },
+        { label: "前端 · 16GB", value: "frontend" },
+        { label: "设计 · 32GB", value: "design" },
+        { label: "HR", value: "HR" },
+        { label: "HRBP", value: "HRBP" },
       ],
-    }
+    };
   }
 
-  if (
-    r.mode !== 'live' &&
-    r.status === 'waiting_approval' &&
-    auth.canReview
-  ) {
+  if (r.mode !== "live" && r.status === "waiting_approval" && auth.canReview) {
     return {
-      node: '采购审批',
-      message: '请确认是否批准。可选择建议项，也可以直接输入批准、驳回或补充说明。',
+      node: "采购审批",
+      message:
+        "请确认是否批准。可选择建议项，也可以直接输入批准、驳回或补充说明。",
       options: [
-        { label: '批准', value: 'approve' },
-        { label: '驳回', value: 'reject' },
+        { label: "批准", value: "approve" },
+        { label: "驳回", value: "reject" },
       ],
-    }
+    };
   }
 
-  return null
-})
+  return null;
+});
 
 const runtimeActions = computed(() => {
+  const r = run.value;
 
-  const r = run.value
-
-  if (!r || r.mode === 'live' || final.includes(r.status)) {
-    return []
+  if (!r || r.mode === "live" || final.includes(r.status)) {
+    return [];
   }
 
-  if (r.status === 'running') {
-    return ['pause', 'step', 'cancel']
+  if (r.status === "running") {
+    return ["pause", "step", "cancel"];
   }
 
-  if (r.status === 'paused') {
-    return ['resume', 'cancel']
+  if (r.status === "paused") {
+    return ["resume", "cancel"];
   }
 
-  if (
-    r.status === 'waiting_input' ||
-    r.status === 'waiting_approval'
-  ) {
-    return ['cancel']
+  if (r.status === "waiting_input" || r.status === "waiting_approval") {
+    return ["cancel"];
   }
 
-  return []
-})
+  return [];
+});
 
 const chatUserKinds = new Set([
-  'frontend',
-  'design',
-  'input',
-  'approve',
-  'reject',
-])
+  "frontend",
+  "design",
+  "input",
+  "approve",
+  "reject",
+]);
 
 type ChatMessage = {
-  id: number
-  role: 'user' | 'assistant'
-  title: string
-  body: string
-  time: string
-}
+  id: number;
+  role: "user" | "assistant";
+  title: string;
+  body: string;
+  time: string;
+};
 
 function interruptPrompt(event: Point) {
+  const interrupt = event.snapshot?.interrupt;
 
-  const interrupt = event.snapshot?.interrupt
-
-  if (
-    interrupt &&
-    typeof interrupt === 'object' &&
-    !Array.isArray(interrupt)
-  ) {
-
+  if (interrupt && typeof interrupt === "object" && !Array.isArray(interrupt)) {
     const message = String(
-      (interrupt as Record<string, unknown>).message || '',
-    )
+      (interrupt as Record<string, unknown>).message || ""
+    );
 
     if (message) {
-      return message
+      return message;
     }
   }
 
-  if (
-    event.status === 'waiting_input' ||
-    event.node === '岗位确认'
-  ) {
-    return '请选择你的岗位。可选前端、设计、HR、HRBP，也可以直接输入其他岗位。'
+  if (event.status === "waiting_input" || event.node === "岗位确认") {
+    return "请选择你的岗位。可选前端、设计、HR、HRBP，也可以直接输入其他岗位。";
   }
 
   if (
-    event.status === 'waiting_approval' ||
-    event.node === '采购审批' ||
-    event.node === 'human_review'
+    event.status === "waiting_approval" ||
+    event.node === "采购审批" ||
+    event.node === "human_review"
   ) {
-    return '请确认是否批准。可以直接回复批准、驳回或补充说明。'
+    return "请确认是否批准。可以直接回复批准、驳回或补充说明。";
   }
 
-  return ''
+  return "";
 }
 
 function isChatUser(event: Point) {
-
   if (chatUserKinds.has(event.kind)) {
-    return true
+    return true;
   }
 
-  return event.kind === 'resume' &&
-    Boolean(event.snapshot?.decision)
+  return event.kind === "resume" && Boolean(event.snapshot?.decision);
 }
 
 function userChatBody(event: Point) {
-
-  const state = event.snapshot || {}
+  const state = event.snapshot || {};
 
   if (
-    event.kind === 'input' ||
-    event.kind === 'frontend' ||
-    event.kind === 'design'
+    event.kind === "input" ||
+    event.kind === "frontend" ||
+    event.kind === "design"
   ) {
-
     if (state.decision) {
+      const comment = String(state.comment || "");
 
-      const comment = String(state.comment || '')
-
-      if (
-        comment &&
-        !['approve', 'reject'].includes(comment.toLowerCase())
-      ) {
-        return comment
+      if (comment && !["approve", "reject"].includes(comment.toLowerCase())) {
+        return comment;
       }
 
-      return state.decision === 'approve' ? '批准' : '驳回'
+      return state.decision === "approve" ? "批准" : "驳回";
     }
 
     const role = String(
-      state.role_input ||
-      state.comment ||
-      state.role ||
-      event.kind,
-    )
+      state.role_input || state.comment || state.role || event.kind
+    );
 
-    if (role === 'frontend') {
-      return '前端'
+    if (role === "frontend") {
+      return "前端";
     }
 
-    if (role === 'design') {
-      return '设计'
+    if (role === "design") {
+      return "设计";
     }
 
-    return role
+    return role;
   }
 
-  const decision = String(state.decision || event.kind)
+  const decision = String(state.decision || event.kind);
 
-  if (decision === 'approve' || event.kind === 'approve') {
-    return String(state.comment || '批准')
+  if (decision === "approve" || event.kind === "approve") {
+    return String(state.comment || "批准");
   }
 
-  if (decision === 'reject' || event.kind === 'reject') {
-    return String(state.comment || '驳回')
+  if (decision === "reject" || event.kind === "reject") {
+    return String(state.comment || "驳回");
   }
 
-  return String(state.comment || state.role_input || '已回复')
+  return String(state.comment || state.role_input || "已回复");
 }
 
 const roleChoices: InterruptOption[] = [
-  { label: '前端 · 16GB', value: 'frontend' },
-  { label: '设计 · 32GB', value: 'design' },
-  { label: 'HR', value: 'HR' },
-  { label: 'HRBP', value: 'HRBP' },
-]
+  { label: "前端 · 16GB", value: "frontend" },
+  { label: "设计 · 32GB", value: "design" },
+  { label: "HR", value: "HR" },
+  { label: "HRBP", value: "HRBP" },
+];
 
 function spokenRole(text: string) {
-
   const matched = text.match(
-    /(?:我就是|我是|岗位是|职位是|我担任|我做)\s*([^，,。！？?\n]+)/,
-  )
+    /(?:我就是|我是|岗位是|职位是|我担任|我做)\s*([^，,。！？?\n]+)/
+  );
 
   if (!matched) {
-    return ''
+    return "";
   }
 
   return matched[1]
-    .replace(/(?:需要|想要|想问|请问).*$/, '')
-    .replace(/[的呢啊呀吧\s]+$/, '')
-    .trim()
+    .replace(/(?:需要|想要|想问|请问).*$/, "")
+    .replace(/[的呢啊呀吧\s]+$/, "")
+    .trim();
 }
 
 function canonicalRole(role: string) {
+  const low = role.toLowerCase();
 
-  const low = role.toLowerCase()
-
-  if (low === 'hrbp' || role.toUpperCase().includes('HRBP')) {
-    return 'HRBP'
+  if (low === "hrbp" || role.toUpperCase().includes("HRBP")) {
+    return "HRBP";
   }
 
-  if (
-    low === 'hr' ||
-    role === '人事' ||
-    role === '人力资源'
-  ) {
-    return 'HR'
+  if (low === "hr" || role === "人事" || role === "人力资源") {
+    return "HR";
   }
 
-  if (role.includes('前端')) {
-    return 'frontend'
+  if (role.includes("前端")) {
+    return "frontend";
   }
 
-  if (role.includes('设计')) {
-    return 'design'
+  if (role.includes("设计")) {
+    return "design";
   }
 
-  return role
+  return role;
 }
 
 function roleLabel(role: string) {
-
-  if (role === 'frontend') {
-    return '前端'
+  if (role === "frontend") {
+    return "前端";
   }
 
-  if (role === 'design') {
-    return '设计'
+  if (role === "design") {
+    return "设计";
   }
 
-  return role || '未说明'
+  return role || "未说明";
 }
 
 function deviceAdvice(state: Record<string, unknown>) {
+  const role = roleLabel(String(state.role_input || state.role || ""));
 
-  const role = roleLabel(String(
-    state.role_input || state.role || '',
-  ))
+  const ram = state.ram;
 
-  const ram = state.ram
+  const skill = String(state.skill || "device-v1");
 
-  const skill = String(state.skill || 'device-v1')
+  const device = ram ? `${skill}，内存 ${ram} GB` : skill;
 
-  const device = ram
-    ? `${skill}，内存 ${ram} GB`
-    : skill
+  const reason =
+    role.includes("设计") || ram === 32
+      ? "设计类岗位按 32GB 配置。"
+      : "这个岗位按标准办公配置。";
 
-  const reason = role.includes('设计') || ram === 32
-    ? '设计类岗位按 32GB 配置。'
-    : '这个岗位按标准办公配置。'
+  const result = String(state.result || "");
 
-  const result = String(state.result || '')
-
-  if (result === '预约领用' || state.stock === true) {
+  if (result === "预约领用" || state.stock === true) {
     return [
       `按岗位「${role}」，建议设备是 ${device}。`,
       reason,
-      '你现在要做的是预约领用，不需要采购审批。',
-      '需要准备的资料：使用人姓名和岗位。岗位已按你刚才说的记下。',
-    ].join('')
+      "你现在要做的是预约领用，不需要采购审批。",
+      "需要准备的资料：使用人姓名和岗位。岗位已按你刚才说的记下。",
+    ].join("");
   }
 
-  if (result === '建议采购' || state.stock === false) {
+  if (result === "建议采购" || state.stock === false) {
     return [
       `按岗位「${role}」，建议设备是 ${device}。`,
       reason,
-      '当前没有库存，下一步要提交采购审批。',
-      '需要准备的资料：岗位、配置需求和审批说明。',
-    ].join('')
+      "当前没有库存，下一步要提交采购审批。",
+      "需要准备的资料：岗位、配置需求和审批说明。",
+    ].join("");
   }
 
-  return `按岗位「${role}」，建议设备是 ${device}。${reason}`
+  return `按岗位「${role}」，建议设备是 ${device}。${reason}`;
 }
 
 function readChatIntent(text: string) {
+  const raw = text.trim();
 
-  const raw = text.trim()
+  const low = raw.toLowerCase();
 
-  const low = raw.toLowerCase()
-
-  const said = spokenRole(raw)
+  const said = spokenRole(raw);
 
   if (said) {
     return {
-      kind: 'role' as const,
+      kind: "role" as const,
       value: canonicalRole(said),
-    }
+    };
   }
 
-  const asks = /[？?]|怎么|如何|什么|请问|咨询|问一下|政策/.test(raw)
+  const asks = /[？?]|怎么|如何|什么|请问|咨询|问一下|政策/.test(raw);
 
-  const mentionsHr = /(^|[^a-z])hrbp?([^a-z]|$)|人事|人力资源/i.test(raw)
+  const mentionsHr = /(^|[^a-z])hrbp?([^a-z]|$)|人事|人力资源/i.test(raw);
 
   if (asks && mentionsHr) {
     return {
-      kind: 'question' as const,
+      kind: "question" as const,
       value: raw,
-    }
+    };
   }
 
-  if (['hrbp'].includes(low)) {
-    return { kind: 'role' as const, value: 'HRBP' }
+  if (["hrbp"].includes(low)) {
+    return { kind: "role" as const, value: "HRBP" };
   }
 
-  if (['hr', '人事', '人力资源'].includes(low)) {
-    return { kind: 'ambiguous' as const, value: raw }
-  }
-
-  if (
-    ['frontend', '前端', '前端工程师'].includes(low) ||
-    raw.includes('前端')
-  ) {
-    return { kind: 'role' as const, value: 'frontend' }
+  if (["hr", "人事", "人力资源"].includes(low)) {
+    return { kind: "ambiguous" as const, value: raw };
   }
 
   if (
-    ['design', '设计', '设计师'].includes(low) ||
-    raw.includes('设计')
+    ["frontend", "前端", "前端工程师"].includes(low) ||
+    raw.includes("前端")
   ) {
-    return { kind: 'role' as const, value: 'design' }
+    return { kind: "role" as const, value: "frontend" };
   }
 
-  return { kind: 'plain' as const, value: raw }
+  if (["design", "设计", "设计师"].includes(low) || raw.includes("设计")) {
+    return { kind: "role" as const, value: "design" };
+  }
+
+  return { kind: "plain" as const, value: raw };
 }
 
-function pushLocal(
-  role: 'user' | 'assistant',
-  body: string,
-) {
-
-  chatNote.value += 1
+function pushLocal(role: "user" | "assistant", body: string) {
+  chatNote.value += 1;
 
   localTurns.value = [
     ...localTurns.value,
     {
       id: chatNote.value,
       role,
-      title: role === 'user' ? '你' : '助手',
+      title: role === "user" ? "你" : "助手",
       body,
-      time: '刚刚',
+      time: "刚刚",
     },
-  ]
+  ];
 }
 
 function clearChatLocal() {
+  localTurns.value = [];
 
-  localTurns.value = []
+  chatAsk.value = null;
 
-  chatAsk.value = null
+  pendingRole.value = "";
 
-  pendingRole.value = ''
-
-  applyingRole.value = false
+  applyingRole.value = false;
 }
 
-function setChatAsk(
-  body: string,
-  options: InterruptOption[],
-) {
-
-  pushLocal('assistant', body)
+function setChatAsk(body: string, options: InterruptOption[]) {
+  pushLocal("assistant", body);
 
   chatAsk.value = {
     body,
     options,
-  }
+  };
 }
 
 function askHrIntent() {
-
-  setChatAsk(
-    '你刚才说的 HR，是指你的岗位是 HR，还是想咨询 HR 相关问题？',
-    [
-      { label: '我是 HR，继续设备申请', value: 'role:HR' },
-      { label: '我想咨询 HR 问题', value: 'ask:hr' },
-      { label: '前端 · 16GB', value: 'frontend' },
-      { label: '设计 · 32GB', value: 'design' },
-      { label: 'HRBP', value: 'HRBP' },
-    ],
-  )
+  setChatAsk("你刚才说的 HR，是指你的岗位是 HR，还是想咨询 HR 相关问题？", [
+    { label: "我是 HR，继续设备申请", value: "role:HR" },
+    { label: "我想咨询 HR 问题", value: "ask:hr" },
+    { label: "前端 · 16GB", value: "frontend" },
+    { label: "设计 · 32GB", value: "design" },
+    { label: "HRBP", value: "HRBP" },
+  ]);
 }
 
 const chatChoices = computed(() => {
-
   if (chatQuery.value.trim() || applyingRole.value) {
-    return []
+    return [];
   }
 
   if (chatAsk.value?.options.length) {
-    return chatAsk.value.options
+    return chatAsk.value.options;
   }
 
   if (!interrupt.value) {
-    return []
+    return [];
   }
 
   if (
-    run.value?.status === 'waiting_input' ||
-    interrupt.value.node === '岗位确认'
+    run.value?.status === "waiting_input" ||
+    interrupt.value.node === "岗位确认"
   ) {
-
-    const seen = new Set(
-      interrupt.value.options.map(item => item.value),
-    )
+    const seen = new Set(interrupt.value.options.map((item) => item.value));
 
     return [
       ...interrupt.value.options,
-      ...roleChoices.filter(item => !seen.has(item.value)),
-    ]
+      ...roleChoices.filter((item) => !seen.has(item.value)),
+    ];
   }
 
-  return interrupt.value.options
-})
+  return interrupt.value.options;
+});
 
 function assistantReply(events: Point[]) {
-
-  const last = events.at(-1)
+  const last = events.at(-1);
 
   if (!last) {
-    return ''
+    return "";
   }
 
-  if (last.kind === 'interrupt') {
-
+  if (last.kind === "interrupt") {
     if (
       pendingRole.value ||
       applyingRole.value ||
-      (
-        last.status === 'waiting_input' &&
+      (last.status === "waiting_input" &&
         run.value &&
-        autoRoleRuns.value[run.value.id]
-      )
+        autoRoleRuns.value[run.value.id])
     ) {
-      return ''
+      return "";
     }
 
-    return interruptPrompt(last) || '需要你确认后才能继续。'
+    return interruptPrompt(last) || "需要你确认后才能继续。";
   }
 
-  const ended = [...events]
-    .reverse()
-    .find(item => item.kind === 'end')
+  const ended = [...events].reverse().find((item) => item.kind === "end");
 
   if (ended) {
-    return deviceAdvice(ended.snapshot || {})
+    return deviceAdvice(ended.snapshot || {});
   }
 
   const denied = [...events]
     .reverse()
-    .find(item => item.kind === 'policy.denied')
+    .find((item) => item.kind === "policy.denied");
 
   if (denied) {
-    return '这次申请未通过，已停止。'
+    return "这次申请未通过，已停止。";
   }
 
   const returned = [...events]
     .reverse()
-    .find(item => item.kind === 'agent.return')
+    .find((item) => item.kind === "agent.return");
 
   if (returned) {
-
-    const phase = String(
-      returned.snapshot?.phase || returned.status,
-    )
+    const phase = String(returned.snapshot?.phase || returned.status);
 
     if (
-      returned.status === 'waiting_approval' ||
-      phase === 'waiting_approval'
+      returned.status === "waiting_approval" ||
+      phase === "waiting_approval"
     ) {
-      return '请确认是否批准。可以直接回复批准、驳回或补充说明。'
+      return "请确认是否批准。可以直接回复批准、驳回或补充说明。";
     }
 
-    if (returned.status === 'completed') {
-      const result = returned.snapshot?.result ||
+    if (returned.status === "completed") {
+      const result =
+        returned.snapshot?.result ||
         returned.snapshot?.plan ||
-        returned.snapshot?.output
+        returned.snapshot?.output;
 
       return result
-        ? `处理完成：${typeof result === 'string' ? result : JSON.stringify(result)}`
-        : '处理完成。'
+        ? `处理完成：${
+            typeof result === "string" ? result : JSON.stringify(result)
+          }`
+        : "处理完成。";
     }
 
-    if (returned.status === 'rejected') {
-      return '已驳回。'
+    if (returned.status === "rejected") {
+      return "已驳回。";
     }
 
-    if (returned.status === 'denied') {
-      return '这次请求被拒绝。'
+    if (returned.status === "denied") {
+      return "这次请求被拒绝。";
     }
 
-    if (returned.status === 'failed') {
-      return '处理失败，请稍后再试。'
+    if (returned.status === "failed") {
+      return "处理失败，请稍后再试。";
     }
   }
 
-  if (
-    last.kind === 'cancel' ||
-    last.status === 'cancelled'
-  ) {
-    return '已取消这次对话。'
+  if (last.kind === "cancel" || last.status === "cancelled") {
+    return "已取消这次对话。";
   }
 
-  return ''
+  return "";
+}
+
+// =====================================================
+// Planner 依赖图数据结构
+// =====================================================
+
+type Dag = {
+  deps: Record<string, string[]>;
+
+  layers: string[][];
+};
+
+// =====================================================
+// 根据后端返回的层级计算节点位置
+// =====================================================
+
+const planNodes = computed(() => {
+  const dag = run.value?.state.dag as Dag | undefined;
+
+  const states = (run.value?.state.states || {}) as Record<string, string>;
+
+  const rows = dag ? [["planner"], ...dag.layers, ["summary"]] : [["planner"]];
+
+  return rows.flatMap((row, i) =>
+    row.map((id, j) => ({
+      id,
+
+      status: states[id] || "pending",
+
+      x: 240 + (j - (row.length - 1) / 2) * 220,
+
+      y: 40 + 88 * i,
+
+      parents:
+        id === "planner"
+          ? []
+          : id === "summary"
+          ? rows[i - 1]
+          : dag?.deps[id]?.length
+          ? dag.deps[id]
+          : ["planner"],
+    }))
+  );
+});
+
+// =====================================================
+// 根据真实依赖关系自动生成连接线
+// =====================================================
+
+const planEdges = computed(() => {
+  const nodes = planNodes.value;
+
+  return nodes.flatMap((b) =>
+    b.parents.map((id) => ({
+      a: nodes.find((n) => n.id === id)!,
+
+      b,
+    }))
+  );
+});
+
+// =====================================================
+// 点击节点查看最新执行事件
+// =====================================================
+
+function inspectPlan(id: string) {
+  pane.value = "trace";
+
+  const hit = [...(run.value?.events || [])]
+    .reverse()
+    .find((event) => event.node === id);
+
+  if (!hit) {
+    return void ElMessage.info("此节点尚无执行事件");
+  }
+
+  selected.value = hit.seq;
+}
+
+// =====================================================
+// 使用真实后端事件构建Chat消息
+// =====================================================
+
+function planMessages(r: Run): ChatMessage[] {
+  return r.events.flatMap((event): ChatMessage[] => {
+    const frame = event.snapshot.frame as { message?: string } | undefined;
+
+    const first = event.kind === "start";
+
+    const body = first ? String(r.state.goal) : frame?.message;
+
+    return body
+      ? [
+          {
+            id: event.seq,
+
+            role: first ? "user" : "assistant",
+
+            title: first ? "你" : event.node,
+
+            body,
+
+            time: ago(event.at),
+          },
+        ]
+      : [];
+  });
+}
+
+// =====================================================
+// 统一提交规划任务
+// =====================================================
+
+async function submitPlan(payload: Record<string, unknown>) {
+  if (busy.value || run.value?.status === "running") {
+    ElMessage.warning("请等待完成或先取消");
+
+    return;
+  }
+
+  busy.value = true;
+
+  try {
+    const { data } = await http.post<{
+      id: string;
+    }>(
+      "/studio/plan",
+
+      payload
+    );
+
+    chatDraft.value = "";
+
+    void open(data.id);
+
+    await history();
+  } catch {
+    // 使用现有HTTP错误拦截器
+  } finally {
+    busy.value = false;
+  }
 }
 
 const turns = computed<ChatMessage[]>(() => {
+  if (run.value?.mode === "plan") {
+    return planMessages(run.value);
+  }
+  const events = run.value?.events || [];
 
-  const events = run.value?.events || []
+  const grouped: ChatMessage[] = [];
 
-  const grouped: ChatMessage[] = []
-
-  let bucket: Point[] = []
+  let bucket: Point[] = [];
 
   const flush = () => {
-
     if (!bucket.length) {
-      return
+      return;
     }
 
-    const body = assistantReply(bucket)
+    const body = assistantReply(bucket);
 
     if (body) {
-
-      const first = bucket[0]
+      const first = bucket[0];
 
       grouped.push({
         id: first.seq,
-        role: 'assistant',
-        title: '助手',
+        role: "assistant",
+        title: "助手",
         body,
         time: ago(bucket.at(-1)?.at || first.at),
-      })
+      });
     }
 
-    bucket = []
-  }
+    bucket = [];
+  };
 
   for (const event of events) {
-
     if (isChatUser(event)) {
-
-      flush()
+      flush();
 
       if (
         localTurns.value.length &&
         run.value &&
         autoRoleRuns.value[run.value.id] &&
         !event.snapshot?.decision &&
-        (
-          event.kind === 'input' ||
-          event.kind === 'frontend' ||
-          event.kind === 'design'
-        )
+        (event.kind === "input" ||
+          event.kind === "frontend" ||
+          event.kind === "design")
       ) {
-        continue
+        continue;
       }
 
       grouped.push({
         id: event.seq,
-        role: 'user',
-        title: '你',
+        role: "user",
+        title: "你",
         body: userChatBody(event),
         time: ago(event.at),
-      })
-
+      });
     } else if (
-      event.kind === 'start' ||
-      event.kind === 'retry' ||
-      event.kind === 'rerun' ||
-      event.kind === 'fork' ||
-      event.kind === 'pause' ||
-      event.kind === 'resume' ||
-      event.kind === 'cancel' ||
-      event.kind === 'step'
+      event.kind === "start" ||
+      event.kind === "retry" ||
+      event.kind === "rerun" ||
+      event.kind === "fork" ||
+      event.kind === "pause" ||
+      event.kind === "resume" ||
+      event.kind === "cancel" ||
+      event.kind === "step"
     ) {
-
-      flush()
-
+      flush();
     } else {
-
-      bucket.push(event)
+      bucket.push(event);
     }
   }
 
-  flush()
+  flush();
 
-  return [
-    ...localTurns.value,
-    ...grouped,
-  ]
-})
+  return [...localTurns.value, ...grouped];
+});
 
 const visibleTurns = computed(() => {
-
-  const query = chatQuery.value.trim().toLowerCase()
+  const query = chatQuery.value.trim().toLowerCase();
 
   if (!query) {
-    return turns.value
+    return turns.value;
   }
 
-  const matched = turns.value.filter(item =>
-    item.body.toLowerCase().includes(query),
-  )
+  const matched = turns.value.filter((item) =>
+    item.body.toLowerCase().includes(query)
+  );
 
-  return matched.length
-    ? matched
-    : turns.value
-})
+  return matched.length ? matched : turns.value;
+});
 
 function chatStatus(status: string) {
-
   const labels: Record<string, string> = {
-    running: '处理中',
-    waiting_input: '待回复',
-    waiting_approval: '待确认',
-    completed: '已完成',
-    rejected: '已驳回',
-    denied: '未通过',
-    failed: '失败',
-    cancelled: '已取消',
-    paused: '已暂停',
-  }
+    running: "处理中",
+    waiting_input: "待回复",
+    waiting_approval: "待确认",
+    completed: "已完成",
+    rejected: "已驳回",
+    denied: "未通过",
+    failed: "失败",
+    cancelled: "已取消",
+    paused: "已暂停",
+  };
 
-  return labels[status] || status
+  return labels[status] || status;
 }
 
 function threadText(events: Point[]) {
+  return events
+    .map((event) => {
+      if (isChatUser(event)) {
+        return userChatBody(event);
+      }
 
-  return events.map(event => {
+      if (event.kind === "interrupt") {
+        return interruptPrompt(event);
+      }
 
-    if (isChatUser(event)) {
-      return userChatBody(event)
-    }
+      if (
+        event.kind === "end" ||
+        event.kind === "agent.return" ||
+        event.kind === "policy.denied"
+      ) {
+        return assistantReply([event]);
+      }
 
-    if (event.kind === 'interrupt') {
-      return interruptPrompt(event)
-    }
-
-    if (
-      event.kind === 'end' ||
-      event.kind === 'agent.return' ||
-      event.kind === 'policy.denied'
-    ) {
-      return assistantReply([event])
-    }
-
-    return ''
-  }).join('\n')
+      return "";
+    })
+    .join("\n");
 }
 
 async function indexThreads() {
-
   await Promise.all(
-    list.value.map(async row => {
-
+    list.value.map(async (row) => {
       if (threadIndex.value[row.id]) {
-        return
+        return;
       }
 
       try {
-
-        const { data } = await http.get<Run>(
-          '/studio/' + row.id,
-        )
+        const { data } = await http.get<Run>("/studio/" + row.id);
 
         threadIndex.value = {
           ...threadIndex.value,
           [row.id]: threadText(data.events || []),
-        }
-
+        };
       } catch {
-
         // 单条对话检索失败时跳过，不影响其余结果
       }
-    }),
-  )
+    })
+  );
 }
 
 const visibleThreads = computed(() => {
-
-  const query = chatQuery.value.trim().toLowerCase()
+  const query = chatQuery.value.trim().toLowerCase();
 
   if (!query) {
-    return list.value
+    return list.value;
   }
 
-  return list.value.filter(row =>
+  return list.value.filter((row) =>
     [
       row.name,
       row.id,
       row.status,
       chatStatus(row.status),
-      threadIndex.value[row.id] || '',
-    ].some(text => text.toLowerCase().includes(query)),
-  )
-})
+      threadIndex.value[row.id] || "",
+    ].some((text) => text.toLowerCase().includes(query))
+  );
+});
 
 const steps = computed<Step[]>(() => {
-
-  const r = run.value
+  const r = run.value;
 
   if (!r) {
-    return []
+    return [];
   }
 
-  return nodes.value.map(node => ({
-    id: node.id,
-    at: stamp(r, node.id),
-    fields: fieldsOf(r, node.id),
-    status: mark(r, node.id),
-  })).filter(item =>
-    item.fields.length ||
-    item.status !== 'idle',
-  )
-})
+  return nodes.value
+    .map((node) => ({
+      id: node.id,
+      at: stamp(r, node.id),
+      fields: fieldsOf(r, node.id),
+      status: mark(r, node.id),
+    }))
+    .filter((item) => item.fields.length || item.status !== "idle");
+});
 
-
-let abort: AbortController | undefined
-
+let abort: AbortController | undefined;
 
 function ago(value?: string) {
-
   if (!value) {
-    return ''
+    return "";
   }
 
-  const delta = Date.now() - Date.parse(value)
+  const delta = Date.now() - Date.parse(value);
 
   if (!Number.isFinite(delta) || delta < 0) {
-    return value
+    return value;
   }
 
-  const minutes = Math.round(delta / 60000)
+  const minutes = Math.round(delta / 60000);
 
   if (minutes < 1) {
-    return '刚刚'
+    return "刚刚";
   }
 
   if (minutes < 60) {
-    return `${minutes} 分钟前`
+    return `${minutes} 分钟前`;
   }
 
-  const hours = Math.round(minutes / 60)
+  const hours = Math.round(minutes / 60);
 
   if (hours < 24) {
-    return `${hours} 小时前`
+    return `${hours} 小时前`;
   }
 
-  return `${Math.round(hours / 24)} 天前`
+  return `${Math.round(hours / 24)} 天前`;
 }
 
 function text(value: unknown) {
-
-  if (value == null || value === '') {
-    return ''
+  if (value == null || value === "") {
+    return "";
   }
 
-  if (typeof value === 'string') {
-    return value
+  if (typeof value === "string") {
+    return value;
   }
 
-  return JSON.stringify(value)
+  return JSON.stringify(value);
 }
 
-function pick(
-  state: Record<string, unknown>,
-  keys: string[],
-) {
-
+function pick(state: Record<string, unknown>, keys: string[]) {
   return keys
-    .map(key => ({
+    .map((key) => ({
       key,
       value: text(state[key]),
     }))
-    .filter(item => item.value)
+    .filter((item) => item.value);
 }
 
 function trail(r: Run) {
+  const index = [...r.events].map((item) => item.kind).lastIndexOf("retry");
 
-  const index = [...r.events]
-    .map(item => item.kind)
-    .lastIndexOf('retry')
-
-  return index >= 0
-    ? r.events.slice(index)
-    : r.events
+  return index >= 0 ? r.events.slice(index) : r.events;
 }
 
 function latest(r: Run) {
-
-  return trail(r).at(-1)?.snapshot || r.state
+  return trail(r).at(-1)?.snapshot || r.state;
 }
 
-function stamp(
-  r: Run,
-  id: string,
-) {
+function stamp(r: Run, id: string) {
+  const hit = [...trail(r)].reverse().find((item) => owns(r, item, id));
 
-  const hit = [...trail(r)]
-    .reverse()
-    .find(item => owns(r, item, id))
-
-  return hit?.at || trail(r)[0]?.at || r.events[0]?.at || ''
+  return hit?.at || trail(r)[0]?.at || r.events[0]?.at || "";
 }
 
-function owns(
-  r: Run,
-  event: Point,
-  id: string,
-) {
-
-  if (id === '__start__') {
-    return event.node === '入口'
+function owns(r: Run, event: Point, id: string) {
+  if (id === "__start__") {
+    return event.node === "入口";
   }
 
-  if (id === '__end__') {
-    return final.includes(event.status)
+  if (id === "__end__") {
+    return final.includes(event.status);
   }
 
-  if (r.mode === 'live') {
-
-    if (id === 'prepare_review' || id === r.name) {
-      return (
-        event.kind === 'agent.return' ||
-        event.node === r.name
-      )
+  if (r.mode === "live") {
+    if (id === "prepare_review" || id === r.name) {
+      return event.kind === "agent.return" || event.node === r.name;
     }
 
-    return event.node === id
+    return event.node === id;
   }
 
-  return event.node === id
+  return event.node === id;
 }
 
-function mark(
-  r: Run | undefined,
-  id: string,
-) {
-
+function mark(r: Run | undefined, id: string) {
   if (!r) {
-    return 'idle'
+    return "idle";
   }
 
   if (r.state.skipped?.includes(id)) {
-    return 'skip'
+    return "skip";
   }
 
-  if (id === '__start__') {
-    return 'done'
+  if (id === "__start__") {
+    return "done";
   }
 
-  if (id === '__end__') {
-    return final.includes(r.status)
-      ? r.status
-      : 'idle'
+  if (id === "__end__") {
+    return final.includes(r.status) ? r.status : "idle";
   }
 
-  if (r.mode === 'live') {
-
-    if (id === 'prepare_review' || id === r.name) {
-      return r.events.some(item => item.kind === 'agent.return')
-        ? (
-          ['failed', 'denied'].includes(r.status)
-            ? r.status
-            : 'done'
-        )
-        : 'current'
+  if (r.mode === "live") {
+    if (id === "prepare_review" || id === r.name) {
+      return r.events.some((item) => item.kind === "agent.return")
+        ? ["failed", "denied"].includes(r.status)
+          ? r.status
+          : "done"
+        : "current";
     }
 
-    if (id === 'human_review') {
-
-      if (r.status === 'waiting_approval') {
-        return 'current'
+    if (id === "human_review") {
+      if (r.status === "waiting_approval") {
+        return "current";
       }
 
       if (r.state.decision || final.includes(r.status)) {
-        return r.status === 'rejected'
-          ? 'rejected'
-          : 'done'
+        return r.status === "rejected" ? "rejected" : "done";
       }
 
-      return 'idle'
+      return "idle";
     }
   }
 
-  const index = labNodes.indexOf(id)
+  const index = labNodes.indexOf(id);
 
   if (index < 0) {
-    return 'idle'
+    return "idle";
   }
 
   if (r.state.pos === index && !final.includes(r.status)) {
-    return 'current'
+    return "current";
   }
 
-  if (
-    trail(r).some(item => item.node === id) ||
-    r.state.pos > index
-  ) {
+  if (trail(r).some((item) => item.node === id) || r.state.pos > index) {
     return final.includes(r.status) &&
-      ['failed', 'denied', 'rejected', 'cancelled'].includes(r.status) &&
+      ["failed", "denied", "rejected", "cancelled"].includes(r.status) &&
       r.state.pos === index
       ? r.status
-      : 'done'
+      : "done";
   }
 
-  return 'idle'
+  return "idle";
 }
 
-function snapshotOf(
-  r: Run,
-  id: string,
-) {
+function snapshotOf(r: Run, id: string) {
+  const hit = [...trail(r)].reverse().find((item) => owns(r, item, id));
 
-  const hit = [...trail(r)]
-    .reverse()
-    .find(item => owns(r, item, id))
-
-  if (!hit && id !== '__start__') {
-    return {}
+  if (!hit && id !== "__start__") {
+    return {};
   }
 
   return {
     ...(hit?.snapshot || latest(r)),
-  }
+  };
 }
 
-function fieldsOf(
-  r: Run,
-  id: string,
-): Field[] {
+function fieldsOf(r: Run, id: string): Field[] {
+  const state = snapshotOf(r, id);
 
-  const state = snapshotOf(r, id)
-
-  if (id === '__start__') {
-
-    if (r.mode === 'live') {
-      return pick(state, [
-        'review_id',
-        'topic',
-        'language',
-      ])
+  if (id === "__start__") {
+    if (r.mode === "live") {
+      return pick(state, ["review_id", "topic", "language"]);
     }
 
     return pick(
@@ -1297,14 +1236,13 @@ function fieldsOf(
         mode: r.mode,
         ...state,
       },
-      ['mode', 'role'],
-    )
+      ["mode", "role"]
+    );
   }
 
-  if (id === '__end__') {
-
+  if (id === "__end__") {
     if (!final.includes(r.status)) {
-      return []
+      return [];
     }
 
     return pick(
@@ -1312,910 +1250,717 @@ function fieldsOf(
         status: r.status,
         ...state,
       },
-      ['status', 'result', 'decision', 'phase'],
-    )
+      ["status", "result", "decision", "phase"]
+    );
   }
 
-  if (id === 'prepare_review') {
-    return pick(state, [
-      'language',
-      'phase',
-      'review_id',
-    ])
+  if (id === "prepare_review") {
+    return pick(state, ["language", "phase", "review_id"]);
   }
 
-  if (id === 'human_review') {
-    return pick(state, [
-      'decision',
-      'comment',
-      'reviewed_by',
-      'phase',
-    ])
+  if (id === "human_review") {
+    return pick(state, ["decision", "comment", "reviewed_by", "phase"]);
   }
 
-  if (id === 'patent-planner' || id === r.name) {
-    return pick(state, [
-      'topic',
-      'plan',
-      'phase',
-      'status',
-    ])
+  if (id === "patent-planner" || id === r.name) {
+    return pick(state, ["topic", "plan", "phase", "status"]);
   }
 
-  if (id === '岗位确认') {
-    return pick(state, ['role', 'role_input'])
+  if (id === "岗位确认") {
+    return pick(state, ["role", "role_input"]);
   }
 
-  if (id === '设备选型 Skill') {
-    return pick(state, ['skill', 'ram'])
+  if (id === "设备选型 Skill") {
+    return pick(state, ["skill", "ram"]);
   }
 
-  if (id === '库存工具') {
-    return pick(state, [
-      'stock',
-      'tool_calls',
-    ])
+  if (id === "库存工具") {
+    return pick(state, ["stock", "tool_calls"]);
   }
 
-  if (id === '采购审批') {
-    return pick(state, ['decision', 'comment'])
+  if (id === "采购审批") {
+    return pick(state, ["decision", "comment"]);
   }
 
-  if (id === '生成建议') {
-    return pick(state, ['result'])
+  if (id === "生成建议") {
+    return pick(state, ["result"]);
   }
 
-  return pick(state, Object.keys(state).slice(0, 6))
+  return pick(state, Object.keys(state).slice(0, 6));
 }
 
 function applyGraph(id: string) {
+  graphId.value = graphs[id] ? id : "lab";
 
-  graphId.value = graphs[id] ? id : 'lab'
+  draft.value = samples[graphId.value];
 
-  draft.value = samples[graphId.value]
-
-  picked.value = nodes.value[1]?.id || '__start__'
+  picked.value = nodes.value[1]?.id || "__start__";
 }
 
 function selectValue(event: Event) {
+  const target = event.target;
 
-  const target = event.target
-
-  return target instanceof HTMLSelectElement
-    ? target.value
-    : ''
+  return target instanceof HTMLSelectElement ? target.value : "";
 }
 
 function onGraphChange(event: Event) {
-
-  const id = selectValue(event)
+  const id = selectValue(event);
 
   if (id) {
-    choose(id)
+    choose(id);
   }
 }
 
 function onThreadChange(event: Event) {
-
-  const id = selectValue(event)
+  const id = selectValue(event);
 
   if (id) {
-    void open(id)
+    void open(id);
   }
 }
 
 function choose(id: string) {
-
   if (busy.value) {
-    return
+    return;
   }
+  clearChatLocal();
+  applyGraph(id);
 
-  applyGraph(id)
+  active.value = "";
 
-  active.value = ''
+  run.value = undefined;
 
-  run.value = undefined
+  selected.value = 0;
 
-  selected.value = 0
-
-  abort?.abort()
+  abort?.abort();
 }
 
 function focus(id: string) {
-
-  picked.value = id
+  picked.value = id;
 
   const hit = run.value?.events.find(
-    item => run.value && owns(run.value, item, id),
-  )
+    (item) => run.value && owns(run.value, item, id)
+  );
 
   if (hit) {
-    selected.value = hit.seq
+    selected.value = hit.seq;
   }
 
-  pane.value = 'interact'
+  pane.value = "interact";
 
   void nextTick(() => {
-
-    document
-      .getElementById('step-' + id)
-      ?.scrollIntoView({
-        block: 'nearest',
-        behavior: 'smooth',
-      })
-  })
+    document.getElementById("step-" + id)?.scrollIntoView({
+      block: "nearest",
+      behavior: "smooth",
+    });
+  });
 }
 
 function readDraft() {
-
   try {
+    const value = JSON.parse(draft.value);
 
-    const value = JSON.parse(draft.value)
-
-    if (
-      !value ||
-      typeof value !== 'object' ||
-      Array.isArray(value)
-    ) {
-      throw Error('object')
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw Error("object");
     }
 
-    return value as Record<string, unknown>
-
+    return value as Record<string, unknown>;
   } catch {
+    ElMessage.warning("请输入合法的 JSON 对象");
 
-    ElMessage.warning('请输入合法的 JSON 对象')
-
-    return
+    return;
   }
 }
-
 
 async function history() {
+  const { data } = await http.get<Row[]>("/studio");
 
-  const { data } = await http.get<Row[]>(
-    '/studio',
-  )
-
-  list.value = data
+  list.value = data;
 }
 
-
 function show(r: Run) {
-
-  if (
-    r.id !== active.value ||
-    (
-      run.value &&
-      run.value.rev > r.rev
-    )
-  ) {
-    return
+  if (r.id !== active.value || (run.value && run.value.rev > r.rev)) {
+    return;
   }
 
-  run.value = r
+  run.value = r;
 
   threadIndex.value = {
     ...threadIndex.value,
     [r.id]: threadText(r.events || []),
-  }
+  };
 
-  const row = list.value.find(
-    item => item.id === r.id
-  )
+  const row = list.value.find((item) => item.id === r.id);
 
   if (row) {
-    row.status = r.status
+    row.status = r.status;
   }
 }
 
-
 function current() {
-
-  return run.value
+  return run.value;
 }
 
-
 async function open(id: string) {
+  abort?.abort();
 
-  abort?.abort()
+  abort = new AbortController();
 
-  abort = new AbortController()
+  const signal = abort.signal;
 
-  const signal = abort.signal
+  active.value = id;
 
-  active.value = id
+  selected.value = 0;
 
-  selected.value = 0
+  run.value = undefined;
 
-  run.value = undefined
-
-  link.value = '读取中'
+  link.value = "读取中";
 
   try {
+    const { data } = await http.get<Run>("/studio/" + id);
 
-    const { data } = await http.get<Run>(
-      '/studio/' + id,
-    )
+    if (signal.aborted || active.value !== id) {
+      return;
+    }
 
     applyGraph(
-      data.mode === 'live'
-        ? data.name
-        : 'lab',
-    )
+      data.mode === "plan" ? "plan" : data.mode === "live" ? data.name : "lab"
+    );
 
-    show(data)
+    if (data.mode === "plan") {
+      clearChatLocal();
+
+      pane.value = "trace";
+
+      draft.value = JSON.stringify(
+        {
+          text: data.state.goal,
+          live: data.state.live,
+        },
+
+        null,
+
+        2
+      );
+    }
+    show(data);
 
     while (!signal.aborted) {
+      const r: Run | undefined = current();
 
-      const r: Run | undefined = current()
+      if (!r || final.includes(r.status)) {
+        link.value = "已结束";
 
-      if (
-        !r ||
-        final.includes(r.status)
-      ) {
-
-        link.value = '已结束'
-
-        return
+        return;
       }
 
       const res = await fetch(
-        '/api/v1/studio/' +
-          id +
-          '/stream?after=' +
-          r.rev,
+        "/api/v1/studio/" + id + "/stream?after=" + r.rev,
 
         {
           headers: {
-            Authorization:
-              'Bearer ' + getAccessToken(),
+            Authorization: "Bearer " + getAccessToken(),
           },
 
           signal,
-        },
-      )
+        }
+      );
 
       if (!res.ok || !res.body) {
-        throw Error(String(res.status))
+        throw Error(String(res.status));
       }
 
-      link.value = '实时跟踪'
+      link.value = "实时跟踪";
 
-      const reader = res.body
-        .pipeThrough(
-          new TextDecoderStream(),
-        )
-        .getReader()
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
 
-      let buf = ''
+      let buf = "";
 
       while (!signal.aborted) {
-
-        const {
-          done,
-          value,
-        } = await reader.read()
+        const { done, value } = await reader.read();
 
         if (done) {
-          break
+          break;
         }
 
-        buf += value
+        buf += value;
 
-        const frames = buf.split('\n\n')
+        const frames = buf.split("\n\n");
 
-        buf = frames.pop() || ''
+        buf = frames.pop() || "";
 
         for (const frame of frames) {
-
           const line = frame
-            .split('\n')
-            .find(item =>
-              item.startsWith('data: ')
-            )
+            .split("\n")
+            .find((item) => item.startsWith("data: "));
 
           if (line && !signal.aborted) {
-
-            show(
-              JSON.parse(
-                line.slice(6),
-              ),
-            )
+            show(JSON.parse(line.slice(6)));
           }
         }
       }
     }
-
   } catch {
-
     if (!signal.aborted) {
-
-      link.value = '连接断开，请点刷新'
+      link.value = "连接断开，请点刷新";
     }
   }
 }
 
-
-async function start(
-  mode: string,
-) {
-
-  busy.value = true
+async function start(mode: string) {
+  busy.value = true;
 
   try {
-
-    const { data } = await http.post(
-      '/studio/lab?mode=' + mode,
-    )
+    const { data } = await http.post("/studio/lab?mode=" + mode);
 
     if (pendingRole.value || applyingRole.value) {
-
       autoRoleRuns.value = {
         ...autoRoleRuns.value,
         [data.id]: true,
-      }
+      };
 
       sessionStorage.setItem(
-        'studio_auto_role',
-        JSON.stringify(autoRoleRuns.value),
-      )
+        "studio_auto_role",
+        JSON.stringify(autoRoleRuns.value)
+      );
     }
 
-    await history()
+    await history();
 
-    void open(data.id)
-
+    void open(data.id);
   } finally {
-
-    busy.value = false
+    busy.value = false;
   }
 }
 
+async function invokeLive(payload: Record<string, unknown>) {
+  const result = await invokeAgentApi(graphId.value, {
+    input: payload,
+    language: language.value,
+  });
 
-async function invokeLive(
-  payload: Record<string, unknown>,
-) {
+  await history();
 
-  const result = await invokeAgentApi(
-    graphId.value,
-    {
-      input: payload,
-      language: language.value,
-    },
-  )
-
-  await history()
-
-  const row = list.value.find(
-    item => item.name === graphId.value,
-  ) || list.value[0]
+  const row =
+    list.value.find((item) => item.name === graphId.value) || list.value[0];
 
   if (row) {
-    void open(row.id)
+    void open(row.id);
   }
 
-  if (result.status === 'waiting_input') {
-    ElMessage.success('工作流已进入人工审批')
+  if (result.status === "waiting_input") {
+    ElMessage.success("工作流已进入人工审批");
   }
 }
-
 
 async function submit() {
-
   if (busy.value) {
-    return
+    return;
   }
 
-  const payload = readDraft()
+  const payload = readDraft();
 
   if (!payload) {
-    return
+    return;
+  }
+  if (graphId.value === "plan") {
+    return submitPlan(payload);
   }
 
-  if (graphId.value === 'lab') {
+  if (graphId.value === "lab") {
+    const mode = payload.mode === "deny" ? "deny" : "normal";
 
-    const mode = payload.mode === 'deny'
-      ? 'deny'
-      : 'normal'
-
-    await start(mode)
-    return
+    await start(mode);
+    return;
   }
 
-  busy.value = true
+  busy.value = true;
 
   try {
-
-    await invokeLive(payload)
-
+    await invokeLive(payload);
   } catch {
-
     // HTTP错误由已有拦截器统一提示
-
   } finally {
-
-    busy.value = false
+    busy.value = false;
   }
 }
 
-
 function asDecision(value: string) {
+  const text = value.trim();
 
-  const text = value.trim()
-
-  const low = text.toLowerCase()
+  const low = text.toLowerCase();
 
   if (
-    ['approve', 'approved', 'yes', '批准', '同意', '通过'].includes(low) ||
-    text.includes('批准') ||
-    text.includes('同意')
+    ["approve", "approved", "yes", "批准", "同意", "通过"].includes(low) ||
+    text.includes("批准") ||
+    text.includes("同意")
   ) {
-    return 'approve' as const
+    return "approve" as const;
   }
 
   if (
-    ['reject', 'rejected', 'no', '驳回', '拒绝', '不通过'].includes(low) ||
-    text.includes('驳回') ||
-    text.includes('拒绝')
+    ["reject", "rejected", "no", "驳回", "拒绝", "不通过"].includes(low) ||
+    text.includes("驳回") ||
+    text.includes("拒绝")
   ) {
-    return 'reject' as const
+    return "reject" as const;
   }
 
-  return
+  return;
 }
 
 function liveInput() {
+  const r = run.value;
 
-  const r = run.value
+  const stored = r?.state.input;
 
-  const stored = r?.state.input
-
-  if (
-    stored &&
-    typeof stored === 'object' &&
-    !Array.isArray(stored)
-  ) {
-    return stored as Record<string, unknown>
+  if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+    return stored as Record<string, unknown>;
   }
 
-  if (typeof r?.state.review_id === 'string') {
+  if (typeof r?.state.review_id === "string") {
     return {
       review_id: r.state.review_id,
-    }
+    };
   }
 
-  if (typeof r?.state.topic === 'string') {
+  if (typeof r?.state.topic === "string") {
     return {
       topic: r.state.topic,
-    }
+    };
   }
 
-  return readDraft()
+  return readDraft();
 }
-
 
 async function act(
   action: string,
   extra: {
-    node?: string
-    value?: unknown
-  } = {},
+    node?: string;
+    value?: unknown;
+  } = {}
 ) {
-
-  const r = run.value
+  const r = run.value;
 
   if (!r || busy.value) {
-    return
+    return;
   }
 
-  busy.value = true
+  busy.value = true;
 
   try {
-
-    if (r.mode === 'live') {
-
-      if (
-        action === 'rerun' ||
-        action === 'retry' ||
-        action === 'fork'
-      ) {
-
-        const payload = action === 'fork'
-          ? (readDraft() || liveInput())
-          : liveInput()
+    if (r.mode === "live") {
+      if (action === "rerun" || action === "retry" || action === "fork") {
+        const payload =
+          action === "fork" ? readDraft() || liveInput() : liveInput();
 
         if (!payload) {
-          return
+          return;
         }
 
-        busy.value = false
+        busy.value = false;
 
-        await invokeLive(payload)
+        await invokeLive(payload);
 
-        return
+        return;
       }
 
-      const decision = action === 'input'
-        ? asDecision(String(extra.value || ''))
-        : (
-          action === 'approve' ||
-          action === 'reject'
-            ? action
-            : undefined
-        )
+      const decision =
+        action === "input"
+          ? asDecision(String(extra.value || ""))
+          : action === "approve" || action === "reject"
+          ? action
+          : undefined;
 
-      if (
-        !r.state.thread ||
-        !decision
-      ) {
-        ElMessage.warning('请输入批准或驳回，也可以附带说明')
-        return
+      if (!r.state.thread || !decision) {
+        ElMessage.warning("请输入批准或驳回，也可以附带说明");
+        return;
       }
 
-      const item = (
-        await getReviewsApi()
-      ).items.find(
-        x => x.thread_id === r.state.thread
-      )
+      const item = (await getReviewsApi()).items.find(
+        (x) => x.thread_id === r.state.thread
+      );
 
       if (!item) {
+        await ElMessageBox.alert("请到审批中心核对该任务");
 
-        await ElMessageBox.alert(
-          '请到审批中心核对该任务',
-        )
-
-        return
+        return;
       }
 
       await ElMessageBox.confirm(
-        '真实审批 ' +
+        "真实审批 " +
           item.review_id +
-          ' · ' +
+          " · " +
           item.title +
-          ' · ' +
-          labels[decision],
-      )
+          " · " +
+          labels[decision]
+      );
 
-      await submitDecisionApi(
-        r.state.thread,
-        decision,
-      )
-
+      await submitDecisionApi(r.state.thread, decision);
     } else {
-
       const { data } = await http.post<{ id?: string }>(
-        '/studio/' + r.id + '/command',
+        "/studio/" + r.id + "/command",
 
         {
           rev: r.rev,
           action,
           node: extra.node,
           value: extra.value,
-        },
-      )
+        }
+      );
 
       if (data.id && data.id !== r.id) {
+        await history();
 
-        await history()
+        busy.value = false;
 
-        busy.value = false
+        void open(data.id);
 
-        void open(data.id)
-
-        return
+        return;
       }
     }
-
   } catch {
-
     // HTTP错误由已有拦截器统一提示
     // 用户关闭确认框也会进入这里
-
   } finally {
-
-    busy.value = false
+    busy.value = false;
 
     if (active.value === r.id) {
-
-      void open(r.id)
+      void open(r.id);
     }
   }
 }
 
+async function startLabChat(role = "") {
+  pendingRole.value = role;
 
-async function startLabChat(
-  role = '',
-) {
+  applyingRole.value = Boolean(role);
 
-  pendingRole.value = role
+  draft.value = JSON.stringify({ mode: "normal" }, null, 2);
 
-  applyingRole.value = Boolean(role)
-
-  draft.value = JSON.stringify(
-    { mode: 'normal' },
-    null,
-    2,
-  )
-
-  await submit()
+  await submit();
 }
 
-async function pickChat(
-  option: InterruptOption,
-) {
-
+async function pickChat(option: InterruptOption) {
   if (busy.value) {
-    return
+    return;
   }
 
   if (chatAsk.value) {
+    pushLocal("user", option.label);
 
-    pushLocal('user', option.label)
+    chatAsk.value = null;
 
-    chatAsk.value = null
-
-    if (option.value === 'ask:hr') {
-
+    if (option.value === "ask:hr") {
       setChatAsk(
-        '请直接说出你想问的 HR 问题。如果其实是要申请设备，也可以直接选择岗位。',
-        roleChoices,
-      )
+        "请直接说出你想问的 HR 问题。如果其实是要申请设备，也可以直接选择岗位。",
+        roleChoices
+      );
 
-      return
+      return;
     }
 
-    const role = option.value.replace(/^role:/, '')
+    const role = option.value.replace(/^role:/, "");
 
-    if (
-      interrupt.value &&
-      run.value?.status === 'waiting_input'
-    ) {
-      await resume(role)
-      return
+    if (interrupt.value && run.value?.status === "waiting_input") {
+      await resume(role);
+      return;
     }
 
-    await startLabChat(role)
+    await startLabChat(role);
 
-    return
+    return;
   }
 
-  await resume(option.value)
+  await resume(option.value);
 }
 
 async function sendChat() {
-
-  const text = chatDraft.value.trim()
+  const text = chatDraft.value.trim();
 
   if (!text || busy.value) {
-    return
+    return;
   }
-
-  chatDraft.value = ''
+  if (graphId.value === "plan") {
+    const live = text.startsWith("/live ");
+    return submitPlan({
+      text: live ? text.slice(6) : text,
+      live,
+    });
+  }
+  chatDraft.value = "";
 
   if (chatAsk.value) {
+    pushLocal("user", text);
 
-    pushLocal('user', text)
+    const intent = readChatIntent(text);
 
-    const intent = readChatIntent(text)
+    const askingHr = chatAsk.value.body.includes("HR 问题");
 
-    const askingHr = chatAsk.value.body.includes('HR 问题')
+    chatAsk.value = null;
 
-    chatAsk.value = null
-
-    if (intent.kind === 'role') {
-
-      if (
-        interrupt.value &&
-        run.value?.status === 'waiting_input'
-      ) {
-        await resume(intent.value)
-        return
+    if (intent.kind === "role") {
+      if (interrupt.value && run.value?.status === "waiting_input") {
+        await resume(intent.value);
+        return;
       }
 
-      await startLabChat(intent.value)
-      return
+      await startLabChat(intent.value);
+      return;
     }
 
-    if (
-      askingHr ||
-      intent.kind === 'question' ||
-      /咨询|问题|问/.test(text)
-    ) {
-
+    if (askingHr || intent.kind === "question" || /咨询|问题|问/.test(text)) {
       setChatAsk(
-        '这个问题我先记下了。当前对话主要用于设备申请，没法直接办理 HR 流程。如果要继续申请设备，请选择岗位。',
-        roleChoices,
-      )
+        "这个问题我先记下了。当前对话主要用于设备申请，没法直接办理 HR 流程。如果要继续申请设备，请选择岗位。",
+        roleChoices
+      );
 
-      return
+      return;
     }
 
     if (
-      intent.kind === 'ambiguous' ||
+      intent.kind === "ambiguous" ||
       /我是\s*hr|岗位.*hr|hr.*岗位/i.test(text)
     ) {
-      await startLabChat(
-        intent.kind === 'ambiguous' ? 'HR' : 'HR',
-      )
-      return
+      await startLabChat(intent.kind === "ambiguous" ? "HR" : "HR");
+      return;
     }
 
-    askHrIntent()
+    askHrIntent();
 
-    return
+    return;
   }
 
   if (interrupt.value) {
+    if (run.value?.status === "waiting_input") {
+      const intent = readChatIntent(text);
 
-    if (run.value?.status === 'waiting_input') {
-
-      const intent = readChatIntent(text)
-
-      if (intent.kind === 'question') {
-
-        pushLocal('user', text)
+      if (intent.kind === "question") {
+        pushLocal("user", text);
 
         setChatAsk(
-          '你是在确认岗位，还是想先问 HR 问题？如果是岗位，请直接选择或说出岗位名称。',
-          [
-            { label: '我想咨询 HR 问题', value: 'ask:hr' },
-            ...roleChoices,
-          ],
-        )
+          "你是在确认岗位，还是想先问 HR 问题？如果是岗位，请直接选择或说出岗位名称。",
+          [{ label: "我想咨询 HR 问题", value: "ask:hr" }, ...roleChoices]
+        );
 
-        return
+        return;
       }
 
-      if (intent.kind === 'role') {
-        await resume(intent.value)
-        return
+      if (intent.kind === "role") {
+        await resume(intent.value);
+        return;
       }
 
-      if (intent.kind === 'ambiguous') {
-        await resume('HR')
-        return
+      if (intent.kind === "ambiguous") {
+        await resume("HR");
+        return;
       }
     }
 
-    await resume(text)
+    await resume(text);
 
-    return
+    return;
   }
 
-  pushLocal('user', text)
+  pushLocal("user", text);
 
-  if (graphId.value === 'lab') {
+  if (graphId.value === "lab") {
+    const intent = readChatIntent(text);
 
-    const intent = readChatIntent(text)
-
-    if (intent.kind === 'ambiguous') {
-      askHrIntent()
-      return
+    if (intent.kind === "ambiguous") {
+      askHrIntent();
+      return;
     }
 
-    if (intent.kind === 'question') {
-
+    if (intent.kind === "question") {
       setChatAsk(
-        '这是设备申请对话。请把具体的 HR 问题发过来；如果要申请设备，请选择岗位。',
-        [
-          { label: '我想咨询 HR 问题', value: 'ask:hr' },
-          ...roleChoices,
-        ],
-      )
+        "这是设备申请对话。请把具体的 HR 问题发过来；如果要申请设备，请选择岗位。",
+        [{ label: "我想咨询 HR 问题", value: "ask:hr" }, ...roleChoices]
+      );
 
-      return
+      return;
     }
 
-    if (intent.kind === 'role') {
-      await startLabChat(intent.value)
-      return
+    if (intent.kind === "role") {
+      await startLabChat(intent.value);
+      return;
     }
 
-    await startLabChat()
+    await startLabChat();
 
-    return
+    return;
   }
 
-  if (text.startsWith('{')) {
-    draft.value = text
-  } else if (graphId.value === 'secure-review') {
-    draft.value = JSON.stringify(
-      { review_id: text },
-      null,
-      2,
-    )
-  } else if (graphId.value === 'patent-planner') {
-    draft.value = JSON.stringify(
-      { topic: text },
-      null,
-      2,
-    )
+  if (text.startsWith("{")) {
+    draft.value = text;
+  } else if (graphId.value === "secure-review") {
+    draft.value = JSON.stringify({ review_id: text }, null, 2);
+  } else if (graphId.value === "patent-planner") {
+    draft.value = JSON.stringify({ topic: text }, null, 2);
   }
 
-  await submit()
+  await submit();
 }
 
-async function resume(
-  value?: string,
-) {
-
-  const text = (value ?? humanDraft.value).trim()
+async function resume(value?: string) {
+  const text = (value ?? humanDraft.value).trim();
 
   if (!text) {
-    ElMessage.warning('请选择建议项，或直接输入人工结果')
-    return
+    ElMessage.warning("请选择建议项，或直接输入人工结果");
+    return;
   }
 
-  await act(
-    'input',
-    { value: text },
-  )
+  await act("input", { value: text });
 
-  humanDraft.value = ''
+  humanDraft.value = "";
 }
-
 
 async function retryNode() {
-
   if (!run.value) {
-    return
+    return;
   }
 
-  await act(
-    'retry',
-    { node: picked.value },
-  )
+  await act("retry", { node: picked.value });
 }
-
 
 async function forkNode() {
-
   if (!run.value) {
-    return
+    return;
   }
 
-  await act(
-    'fork',
-    { node: picked.value },
-  )
+  await act("fork", { node: picked.value });
 }
-
 
 async function rerunGraph() {
-
   if (!run.value) {
-    return
+    return;
   }
 
-  await act('rerun')
+  await act("rerun");
 }
-
 
 function fresh() {
+  abort?.abort();
 
-  abort?.abort()
+  active.value = "";
 
-  active.value = ''
+  run.value = undefined;
 
-  run.value = undefined
+  selected.value = 0;
 
-  selected.value = 0
+  link.value = "";
 
-  link.value = ''
+  draft.value = samples[graphId.value];
 
-  draft.value = samples[graphId.value]
-
-  clearChatLocal()
+  clearChatLocal();
 }
-
 
 watch(
   () => interrupt.value?.node,
   () => {
-    humanDraft.value = ''
-  },
-)
+    humanDraft.value = "";
+  }
+);
 
 watch(
   () => [
@@ -2225,200 +1970,133 @@ watch(
     busy.value,
   ],
   async () => {
-
     if (
       !pendingRole.value ||
       busy.value ||
-      run.value?.status !== 'waiting_input' ||
+      run.value?.status !== "waiting_input" ||
       !interrupt.value
     ) {
-      return
+      return;
     }
 
-    const role = pendingRole.value
+    const role = pendingRole.value;
 
-    pendingRole.value = ''
+    pendingRole.value = "";
 
-    applyingRole.value = true
+    applyingRole.value = true;
 
     try {
-
-      await resume(role)
-
+      await resume(role);
     } finally {
-
-      applyingRole.value = false
+      applyingRole.value = false;
     }
-  },
-)
+  }
+);
+
+watch(chatQuery, (query) => {
+  if (query.trim()) {
+    void indexThreads();
+  }
+});
 
 watch(
-  chatQuery,
-  query => {
-
-    if (query.trim()) {
-      void indexThreads()
-    }
-  },
-)
-
-watch(
-  () => [
-    view.value,
-    run.value?.rev,
-    turns.value.length,
-  ],
+  () => [view.value, run.value?.rev, turns.value.length],
   async () => {
-
-    if (view.value !== 'chat') {
-      return
+    if (view.value !== "chat") {
+      return;
     }
 
-    await nextTick()
+    await nextTick();
 
-    const box = chatStream.value
+    const box = chatStream.value;
 
     if (box) {
-      box.scrollTop = box.scrollHeight
+      box.scrollTop = box.scrollHeight;
     }
-  },
-)
-
+  }
+);
 
 onMounted(async () => {
-
-  await history()
+  await history();
 
   if (!active.value && list.value[0]) {
-
-    void open(
-      list.value[0].id,
-    )
+    void open(list.value[0].id);
   }
-})
-
+});
 
 onUnmounted(() => {
+  active.value = "";
 
-  active.value = ''
-
-  abort?.abort()
-})
-
+  abort?.abort();
+});
 </script>
 
 
 <template>
-
   <section class="studio-shell">
-
     <header class="studio-bar">
-
       <div class="brand">
-
         <span class="brand-mark">▣</span>
 
         <b>Studio</b>
 
         <span class="slash">/</span>
 
-        <select
-          :value="graphId"
-          :disabled="busy"
-          @change="onGraphChange"
-        >
+        <select :value="graphId" :disabled="busy" @change="onGraphChange">
           <option value="secure-review">secure-review</option>
           <option value="patent-planner">patent-planner</option>
+          <option value="plan">入职规划 DAG</option>
           <option value="lab">设备申请演练</option>
         </select>
 
         <div class="tabs">
-          <button
-            :class="{ on: view === 'graph' }"
-            @click="view = 'graph'"
-          >
+          <button :class="{ on: view === 'graph' }" @click="view = 'graph'">
             Graph
           </button>
-          <button
-            :class="{ on: view === 'chat' }"
-            @click="view = 'chat'"
-          >
+          <button :class="{ on: view === 'chat' }" @click="view = 'chat'">
             Chat
           </button>
         </div>
-
       </div>
 
-      <div
-        v-if="view === 'graph'"
-        class="thread-box"
-      >
-
+      <div v-if="view === 'graph'" class="thread-box">
         <span>Thread</span>
 
-        <select
-          :value="active"
-          :disabled="busy"
-          @change="onThreadChange"
-        >
+        <select :value="active" :disabled="busy" @change="onThreadChange">
           <option value="" disabled>
             {{ threadLabel }}
           </option>
-          <option
-            v-for="row in list"
-            :key="row.id"
-            :value="row.id"
-          >
+          <option v-for="row in list" :key="row.id" :value="row.id">
             {{ row.name }} · {{ row.id.slice(0, 8) }} · {{ row.status }}
           </option>
         </select>
 
-        <button
-          class="icon-btn"
-          title="新线程"
-          @click="fresh"
-        >
-          +
-        </button>
+        <button class="icon-btn" title="新线程" @click="fresh">+</button>
 
         <button
           class="ghost"
-          @click="history(); if (active) open(active)"
+          @click="
+            history();
+            if (active) open(active);
+          "
         >
           刷新
         </button>
 
         <small v-if="link">{{ link }}</small>
-
       </div>
-
     </header>
 
-
-    <div
-      class="studio-body"
-      :class="{ 'is-chat': view === 'chat' }"
-    >
-
-      <aside
-        v-if="view === 'chat'"
-        class="chat-side"
-      >
-
-        <button
-          class="new-chat"
-          :disabled="busy"
-          @click="fresh"
-        >
-          新对话
-        </button>
+    <div class="studio-body" :class="{ 'is-chat': view === 'chat' }">
+      <aside v-if="view === 'chat'" class="chat-side">
+        <button class="new-chat" :disabled="busy" @click="fresh">新对话</button>
 
         <input
           v-model="chatQuery"
           class="chat-search"
           type="search"
           placeholder="检索对话或消息"
-        >
+        />
 
         <button
           v-for="row in visibleThreads"
@@ -2426,44 +2104,111 @@ onUnmounted(() => {
           class="thread-item"
           :class="{ pick: active === row.id }"
           :disabled="busy"
-          @click="clearChatLocal(); open(row.id)"
+          @click="
+            clearChatLocal();
+            open(row.id);
+          "
         >
           <b>{{ row.name }}</b>
           <small>{{ chatStatus(row.status) }}</small>
         </button>
 
-        <p
-          v-if="!visibleThreads.length"
-          class="empty"
-        >
-          没有匹配的对话
-        </p>
-
+        <p v-if="!visibleThreads.length" class="empty">没有匹配的对话</p>
       </aside>
 
-      <div
-        class="studio-left"
-        :class="{ 'is-chat': view === 'chat' }"
-      >
+      <div class="studio-left" :class="{ 'is-chat': view === 'chat' }">
+        <!-- ========================================= -->
+        <!-- 动态 Planner DAG -->
+        <!-- ========================================= -->
 
         <div
-          v-if="view === 'graph'"
+          v-if="view === 'graph' && graphId === 'plan'"
           class="graph-pane"
+          style="overflow: auto"
         >
+          <svg
+            viewBox="0 0 480 448"
+            width="100%"
+            style="min-width: 360px; max-width: 620px"
+          >
+            <!-- 箭头定义 -->
 
+            <defs>
+              <marker
+                id="arrowPlan"
+                markerWidth="8"
+                markerHeight="8"
+                refX="7"
+                refY="4"
+                orient="auto"
+              >
+                <path d="M0 0 L8 4 L0 8Z" fill="#64748b" />
+              </marker>
+            </defs>
+
+            <!-- 动态依赖连线 -->
+
+            <line
+              v-for="{ a, b } in planEdges"
+              :key="a.id + b.id"
+              :x1="a.x"
+              :y1="a.y + 26"
+              :x2="b.x"
+              :y2="b.y - 27"
+              stroke="#64748b"
+              marker-end="url(#arrowPlan)"
+            />
+
+            <!-- 动态节点 -->
+
+            <g
+              v-for="n in planNodes"
+              :key="n.id"
+              :transform="'translate(' + n.x + ',' + n.y + ')'"
+              style="cursor: pointer"
+              text-anchor="middle"
+              @click="inspectPlan(n.id)"
+            >
+              <rect
+                x="-94"
+                y="-26"
+                width="188"
+                height="52"
+                rx="10"
+                stroke="#94a3b8"
+                :fill="
+                  n.status === 'running'
+                    ? '#bfdbfe'
+                    : n.status === 'completed'
+                    ? '#dcfce7'
+                    : n.status === 'pending'
+                    ? 'white'
+                    : '#fee2e2'
+                "
+              />
+
+              <text y="-3">
+                {{ n.id }}
+              </text>
+
+              <text y="15" font-size="12">
+                {{ n.status }}
+              </text>
+            </g>
+          </svg>
+        </div>
+        <div v-else-if="view === 'graph'" class="graph-pane">
           <div class="graph-tools">
             <span>Memory</span>
             <span>Interrupts</span>
           </div>
 
           <div class="graph-canvas">
-
             <div
               v-for="(node, index) in nodes"
               :key="node.id"
               class="graph-step"
             >
-
               <button
                 class="gnode"
                 :class="[
@@ -2476,20 +2221,11 @@ onUnmounted(() => {
                 {{ node.label }}
               </button>
 
-              <i
-                v-if="index < nodes.length - 1"
-                class="edge"
-              />
-
+              <i v-if="index < nodes.length - 1" class="edge" />
             </div>
-
           </div>
 
-          <aside
-            v-if="currentNode"
-            class="inspect"
-          >
-
+          <aside v-if="currentNode" class="inspect">
             <b>{{ currentNode.label }}</b>
 
             <p v-if="sourceNode">
@@ -2506,34 +2242,17 @@ onUnmounted(() => {
               <span>Interrupt Before</span>
               <span>Interrupt After</span>
             </div>
-
           </aside>
-
         </div>
 
-
-        <div
-          v-else
-          class="chat-pane"
-        >
-
-          <div
-            ref="chatStream"
-            class="chat-stream"
-          >
-
-            <div
-              v-if="!turns.length"
-              class="chat-empty"
-            >
+        <div v-else class="chat-pane">
+          <div ref="chatStream" class="chat-stream">
+            <div v-if="!turns.length" class="chat-empty">
               <b>开始对话</b>
               <p>直接输入你的问题或业务编号。需要确认时，在下方回复即可。</p>
             </div>
 
-            <div
-              v-else-if="!visibleTurns.length"
-              class="chat-empty"
-            >
+            <div v-else-if="!visibleTurns.length" class="chat-empty">
               <b>没有匹配的消息</b>
               <p>换一个检索词，或清空检索后继续查看完整对话。</p>
             </div>
@@ -2544,22 +2263,18 @@ onUnmounted(() => {
               class="chat-row"
               :class="item.role"
             >
-
               <span class="chat-avatar">
-                {{ item.role === 'user' ? '你' : '助' }}
+                {{ item.role === "user" ? "你" : "助" }}
               </span>
 
               <div class="chat-bubble">
-
                 <header>
                   <b>{{ item.title }}</b>
                   <small>{{ item.time }}</small>
                 </header>
 
                 <p>{{ item.body }}</p>
-
               </div>
-
             </article>
 
             <article
@@ -2572,10 +2287,7 @@ onUnmounted(() => {
               </div>
             </article>
 
-            <div
-              v-if="chatChoices.length"
-              class="chat-choices"
-            >
+            <div v-if="chatChoices.length" class="chat-choices">
               <button
                 v-for="option in chatChoices"
                 :key="option.value"
@@ -2586,14 +2298,16 @@ onUnmounted(() => {
                 {{ option.label }}
               </button>
             </div>
-
           </div>
-
-          <form
-            class="composer"
-            @submit.prevent="sendChat"
+          <button
+            v-if="run?.mode === 'plan' && run.status === 'running'"
+            class="ghost"
+            :disabled="busy"
+            @click="act('cancel')"
           >
-
+            取消规划
+          </button>
+          <form class="composer" @submit.prevent="sendChat">
             <textarea
               v-model="chatDraft"
               rows="1"
@@ -2602,34 +2316,19 @@ onUnmounted(() => {
               @keydown.enter.exact.prevent="sendChat"
             />
 
-            <button
-              class="send"
-              :disabled="busy || !chatDraft.trim()"
-            >
+            <button class="send" :disabled="busy || !chatDraft.trim()">
               ↑
             </button>
-
           </form>
-
         </div>
 
-
-        <div
-          v-if="view === 'graph'"
-          class="input-pane"
-        >
-
+        <div v-if="view === 'graph'" class="input-pane">
           <div class="input-head">
-
             <b>Input</b>
 
-            <button
-              class="ghost"
-              @click="raw = !raw"
-            >
-              {{ raw ? 'View Rendered' : 'View JSON' }}
+            <button class="ghost" @click="raw = !raw">
+              {{ raw ? "View Rendered" : "View JSON" }}
             </button>
-
           </div>
 
           <textarea
@@ -2642,7 +2341,6 @@ onUnmounted(() => {
           <pre v-else>{{ parsedDraft }}</pre>
 
           <div class="input-foot">
-
             <label>
               JSON
               <select v-model="language">
@@ -2652,42 +2350,25 @@ onUnmounted(() => {
             </label>
 
             <div class="input-actions">
-
-              <button
-                class="submit"
-                :disabled="busy"
-                @click="submit"
-              >
-                {{ busy ? 'Running' : 'Submit' }}
+              <button class="submit" :disabled="busy" @click="submit">
+                {{ busy ? "Running" : "Submit" }}
               </button>
-
             </div>
-
           </div>
-
         </div>
-
       </div>
 
-
-      <aside
-        v-if="view === 'graph'"
-        class="studio-right"
-      >
-
+      <aside v-if="view === 'graph'" class="studio-right">
         <div class="right-head">
-
           <div class="tabs">
             <button
               :class="{ on: pane === 'interact' }"
+              v-if="graphId !== 'plan'"
               @click="pane = 'interact'"
             >
               Interact
             </button>
-            <button
-              :class="{ on: pane === 'trace' }"
-              @click="pane = 'trace'"
-            >
+            <button :class="{ on: pane === 'trace' }" @click="pane = 'trace'">
               Trace
             </button>
           </div>
@@ -2696,21 +2377,15 @@ onUnmounted(() => {
             class="turn"
             :class="{ live: run && !final.includes(run.status) }"
           >
-            {{ run ? 'TURN 1' : 'READY' }}
+            {{ run ? "TURN 1" : "READY" }}
           </span>
-
         </div>
 
-
         <div
-          v-if="pane === 'interact'"
+          v-if="pane === 'interact' && graphId !== 'plan'"
           class="right-body"
         >
-
-          <p
-            v-if="!run"
-            class="empty"
-          >
+          <p v-if="!run" class="empty">
             在左侧输入 JSON 并 Submit，即可看到节点资料和执行过程。
           </p>
 
@@ -2722,7 +2397,6 @@ onUnmounted(() => {
             :class="{ picked: picked === step.id }"
             @click="focus(step.id)"
           >
-
             <small>{{ ago(step.at) }}</small>
 
             <header>
@@ -2730,29 +2404,19 @@ onUnmounted(() => {
               <b>{{ step.id }}</b>
             </header>
 
-            <dl
-              v-for="field in step.fields"
-              :key="field.key"
-            >
+            <dl v-for="field in step.fields" :key="field.key">
               <dt>{{ field.key }}</dt>
               <dd>{{ field.value }}</dd>
             </dl>
-
           </section>
-
         </div>
 
-
-        <div
-          v-else
-          class="right-body"
-        >
-
+        <div v-else class="right-body">
           <p v-if="run">
             Trace {{ run.id }}
-            <br>
+            <br />
             Request {{ run.request }}
-            <br>
+            <br />
             {{ run.status }} · rev {{ run.rev }}
           </p>
 
@@ -2768,26 +2432,15 @@ onUnmounted(() => {
           </button>
 
           <pre v-if="point">{{ JSON.stringify(point, null, 2) }}</pre>
-
         </div>
 
-
-        <div
-          v-if="run"
-          class="intervene"
-        >
-
-          <div
-            v-if="interrupt"
-            class="interrupt-box"
-          >
-
+        <div v-if="run" class="intervene">
+          <div v-if="interrupt" class="interrupt-box">
             <b>{{ interrupt.node }} · 需要人工介入</b>
 
             <p>{{ interrupt.message }}</p>
 
             <div class="chip-row">
-
               <button
                 v-for="option in interrupt.options"
                 :key="option.value"
@@ -2797,7 +2450,6 @@ onUnmounted(() => {
               >
                 {{ option.label }}
               </button>
-
             </div>
 
             <textarea
@@ -2806,39 +2458,32 @@ onUnmounted(() => {
               placeholder="也可以直接输入，例如：设计岗，需要 32GB；或 批准，预算已确认"
             />
 
-            <button
-              class="submit"
-              :disabled="busy"
-              @click="resume()"
-            >
+            <button class="submit" :disabled="busy" @click="resume()">
               Resume
             </button>
-
           </div>
 
-          <div class="node-ops">
-
+          <div v-if="run.mode === 'plan'">
             <button
+              v-if="run.status === 'running'"
               class="ghost"
               :disabled="busy"
-              @click="retryNode"
+              @click="act('cancel')"
             >
+              取消规划
+            </button>
+          </div>
+
+          <div v-else class="node-ops">
+            <button class="ghost" :disabled="busy" @click="retryNode">
               从此节点重试
             </button>
 
-            <button
-              class="ghost"
-              :disabled="busy"
-              @click="forkNode"
-            >
+            <button class="ghost" :disabled="busy" @click="forkNode">
               Fork
             </button>
 
-            <button
-              class="ghost"
-              :disabled="busy"
-              @click="rerunGraph"
-            >
+            <button class="ghost" :disabled="busy" @click="rerunGraph">
               重跑
             </button>
 
@@ -2851,22 +2496,15 @@ onUnmounted(() => {
             >
               {{ labels[action] }}
             </button>
-
           </div>
-
         </div>
-
       </aside>
-
     </div>
-
   </section>
-
 </template>
 
 
 <style scoped>
-
 .studio-shell {
   height: calc(100vh - 68px);
   display: flex;
@@ -3046,8 +2684,7 @@ onUnmounted(() => {
 
 .graph-pane {
   position: relative;
-  background:
-    radial-gradient(#d7dee8 1px, transparent 1px);
+  background: radial-gradient(#d7dee8 1px, transparent 1px);
   background-size: 18px 18px;
 }
 
@@ -3121,7 +2758,7 @@ onUnmounted(() => {
 }
 
 .edge::after {
-  content: '';
+  content: "";
   position: absolute;
   left: -4px;
   bottom: -1px;
@@ -3166,8 +2803,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background:
-    linear-gradient(#fbfcfe, #f4f6f8);
+  background: linear-gradient(#fbfcfe, #f4f6f8);
 }
 
 .chat-stream {
@@ -3507,7 +3143,6 @@ onUnmounted(() => {
 }
 
 @media (max-width: 1100px) {
-
   .studio-shell {
     height: auto;
   }
@@ -3548,5 +3183,4 @@ onUnmounted(() => {
     top: 56px;
   }
 }
-
 </style>

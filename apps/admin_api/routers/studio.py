@@ -16,7 +16,7 @@ from fastapi import (
 
 from fastapi.responses import StreamingResponse
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from sqlalchemy import select
 
@@ -29,6 +29,14 @@ from packages.database.session import SessionLocal
 from packages.security.auth import (
     get_current_user,
     bearer,
+)
+
+import os
+
+from openai import AsyncOpenAI
+
+from packages.orchestration.planner import (
+    execute,
 )
 
 router = APIRouter(
@@ -369,10 +377,7 @@ def advance(r):
 
         role = str(state.get("role") or "")
 
-        ram = 32 if (
-            role == "design" or
-            "设计" in role
-        ) else 16
+        ram = 32 if (role == "design" or "设计" in role) else 16
 
         event(
             r,
@@ -629,10 +634,13 @@ def as_text(value, fallback):
 
                 return str(value.get(key)).strip(), value
 
-        return json.dumps(
+        return (
+            json.dumps(
+                value,
+                ensure_ascii=False,
+            ),
             value,
-            ensure_ascii=False,
-        ), value
+        )
 
     if value is None:
 
@@ -667,17 +675,11 @@ def as_role(text):
 
     low = raw.lower()
 
-    if (
-        low in {"design", "设计"} or
-        "设计" in raw
-    ):
+    if low in {"design", "设计"} or "设计" in raw:
 
         return "design"
 
-    if (
-        low in {"frontend", "前端"} or
-        "前端" in raw
-    ):
+    if low in {"frontend", "前端"} or "前端" in raw:
 
         return "frontend"
 
@@ -699,31 +701,33 @@ def as_decision(text):
     low = raw.lower()
 
     if (
-        low in {
+        low
+        in {
             "approve",
             "approved",
             "yes",
             "批准",
             "同意",
             "通过",
-        } or
-        "批准" in raw or
-        "同意" in raw
+        }
+        or "批准" in raw
+        or "同意" in raw
     ):
 
         return "approve"
 
     if (
-        low in {
+        low
+        in {
             "reject",
             "rejected",
             "no",
             "驳回",
             "拒绝",
             "不通过",
-        } or
-        "驳回" in raw or
-        "拒绝" in raw
+        }
+        or "驳回" in raw
+        or "拒绝" in raw
     ):
 
         return "reject"
@@ -766,11 +770,7 @@ def restore_state(doc, index):
 
         if item["node"] == target:
 
-            snapshot = (
-                events[i - 1]["snapshot"]
-                if i
-                else {"pos": 0}
-            )
+            snapshot = events[i - 1]["snapshot"] if i else {"pos": 0}
 
             break
 
@@ -806,9 +806,7 @@ async def spawn(
 
     async with SessionLocal.begin() as db:
 
-        r = await db.scalar(
-            scope(user).where(Run.id == key).with_for_update()
-        )
+        r = await db.scalar(scope(user).where(Run.id == key).with_for_update())
 
         r.doc["state"].update(state)
 
@@ -856,15 +854,32 @@ async def control(
 
         status = d["status"]
 
+        # Planner 独立控制分支
+
+        if d["mode"] == "plan":
+
+            if action != "cancel" or status != "running" or body.rev != d["rev"]:
+
+                raise HTTPException(
+                    409,
+                    "只可取消当前运行版本",
+                )
+
+            stop_plan(
+                r,
+                "cancelled",
+                "已取消，后续节点已跳过",
+                user.user_id,
+            )
+
+            return d
+
         # 真实业务任务不能使用演练控制器修改
 
         if (
-            d["mode"] == "live" or
-            d["rev"] != body.rev or
-            (
-                status in terminal and
-                not replay
-            )
+            d["mode"] == "live"
+            or d["rev"] != body.rev
+            or (status in terminal and not replay)
         ):
 
             raise HTTPException(
@@ -890,10 +905,15 @@ async def control(
 
         if action in ("rerun", "fork"):
 
-            mode = d["mode"] if d["mode"] in (
-                "normal",
-                "deny",
-            ) else "normal"
+            mode = (
+                d["mode"]
+                if d["mode"]
+                in (
+                    "normal",
+                    "deny",
+                )
+                else "normal"
+            )
 
             source_state = dict(d["state"])
 
@@ -901,9 +921,7 @@ async def control(
 
         elif action == "retry":
 
-            index = node_index(
-                body.node or steps[min(i, len(steps) - 1)]
-            )
+            index = node_index(body.node or steps[min(i, len(steps) - 1)])
 
             state = restore_state(d, index)
 
@@ -967,11 +985,7 @@ async def control(
                     detail="请输入岗位信息",
                 )
 
-            role = (
-                action
-                if action in ("frontend", "design")
-                else as_role(text)
-            )
+            role = action if action in ("frontend", "design") else as_role(text)
 
             act(
                 "running",
@@ -1003,11 +1017,7 @@ async def control(
                 action if action != "input" else "",
             )
 
-            decision = (
-                action
-                if action in ("approve", "reject")
-                else as_decision(text)
-            )
+            decision = action if action in ("approve", "reject") else as_decision(text)
 
             if not decision:
 
@@ -1316,13 +1326,256 @@ async def reviewed(
                     ("completed" if decision == "approve" else "rejected"),
                     user.user_id,
                     decision=decision,
-                    phase=(
-                        "completed"
-                        if decision == "approve"
-                        else "rejected"
-                    ),
+                    phase=("completed" if decision == "approve" else "rejected"),
                 )
 
     except Exception:
 
         logging.exception("Trace resume failed")
+
+
+# =====================================================
+# 18. 动态任务规划请求
+# =====================================================
+
+
+class PlanBody(BaseModel):
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
+
+    text: str = Field(
+        min_length=1,
+        max_length=300,
+    )
+
+    live: bool = Field(
+        default=False,
+        strict=True,
+    )
+
+
+# =====================================================
+# 19. 统一停止规划任务
+# =====================================================
+
+
+def stop_plan(
+    r,
+    status,
+    message,
+    actor,
+):
+
+    states = dict(
+        r.doc["state"].get(
+            "states",
+            {},
+        )
+    )
+
+    for name, old in states.items():
+
+        if old == "running":
+
+            states[name] = status
+
+        elif old == "pending":
+
+            states[name] = "skipped"
+
+    event(
+        r,
+        "runtime",
+        "plan.stop",
+        status,
+        actor,
+        states=states,
+        frame={
+            "message": message,
+        },
+    )
+
+
+# =====================================================
+# 20. Planner 后台执行
+# =====================================================
+
+
+async def run_plan(
+    key,
+    user,
+    request_id,
+    body,
+):
+
+    async def emit(
+        node,
+        kind,
+        phase,
+        status="running",
+        dag=None,
+        **info,
+    ):
+
+        # 离线演练保留可观察的节点停留时间
+
+        if not body.live and kind == "agent.end":
+
+            await asyncio.sleep(0.65)
+
+        async with SessionLocal.begin() as db:
+
+            r = await db.scalar(scope(user).where(Run.id == key).with_for_update())
+
+            # 保护已经取消或结束的任务
+
+            if not r or r.doc["status"] != "running":
+
+                return False
+
+            s = r.doc["state"]
+
+            states = dict(s["states"])
+
+            # 首次规划完成，初始化所有任务状态
+
+            if dag:
+
+                states.update(
+                    {
+                        name: "pending"
+                        for name in [
+                            *dag["deps"],
+                            "summary",
+                        ]
+                    }
+                )
+
+            states[node] = phase
+
+            # 失败后跳过剩余未执行节点
+
+            if status == "failed":
+
+                states = {
+                    name: ("skipped" if value == "pending" else value)
+                    for name, value in states.items()
+                }
+
+            # 使用原有event与snapshot机制
+
+            event(
+                r,
+                node,
+                kind,
+                status,
+                node,
+                states=states,
+                dag=(dag or s.get("dag")),
+                frame={
+                    "phase": phase,
+                    **info,
+                },
+            )
+
+            return True
+
+    try:
+
+        # 整个规划任务最长执行100秒
+
+        async with asyncio.timeout(100):
+
+            if body.live:
+
+                async with AsyncOpenAI(
+                    api_key=os.environ["AGENT_LLM_API_KEY"],
+                    base_url=os.environ["AGENT_LLM_BASE_URL"],
+                    timeout=18,
+                    max_retries=0,
+                ) as client:
+
+                    await execute(
+                        body.text,
+                        request_id,
+                        key,
+                        emit,
+                        client,
+                    )
+
+            else:
+
+                await execute(
+                    body.text,
+                    request_id,
+                    key,
+                    emit,
+                )
+
+    except Exception as exc:
+
+        async with SessionLocal.begin() as db:
+
+            r = await db.scalar(scope(user).where(Run.id == key).with_for_update())
+
+            if r and r.doc["status"] == "running":
+
+                stop_plan(
+                    r,
+                    "failed",
+                    type(exc).__name__,
+                    "runtime",
+                )
+
+
+# =====================================================
+# 21. 创建Planner运行任务
+# =====================================================
+
+
+@router.post(
+    "/plan",
+    status_code=202,
+)
+async def start_plan(
+    body: PlanBody,
+    request: Request,
+    bg: BackgroundTasks,
+    user=Depends(viewer),
+):
+
+    # 防止未经开启的真实模型调用
+
+    if body.live and os.getenv("STUDIO_PLAN_LIVE") != "1":
+
+        raise HTTPException(
+            403,
+            "未开放模型调用",
+        )
+
+    key = await create(
+        user,
+        request,
+        "入职规划",
+        "plan",
+        goal=body.text,
+        live=body.live,
+        states={
+            "planner": "running",
+        },
+    )
+
+    bg.add_task(
+        run_plan,
+        key,
+        user,
+        request.state.request_id,
+        body,
+    )
+
+    return {
+        "id": key,
+    }
