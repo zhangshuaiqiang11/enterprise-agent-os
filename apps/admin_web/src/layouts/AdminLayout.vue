@@ -69,7 +69,7 @@ function logout() {
       >
         <el-menu-item index="/agents">
           <el-icon><Grid /></el-icon>
-          Agent 中心
+          <template #title>Agent 中心</template>
         </el-menu-item>
 
         <el-menu-item
@@ -77,11 +77,11 @@ function logout() {
           index="/reviews"
         >
           <el-icon><Checked /></el-icon>
-          审批中心
+          <template #title>审批中心</template>
         </el-menu-item>
         <el-menu-item index="/studio">
           <el-icon><Grid /></el-icon>
-          运行观测中心
+          <template #title>运行观测中心</template>
         </el-menu-item>
       </el-menu>
     </aside>
@@ -133,10 +133,19 @@ function logout() {
   background: white;
   border-right: 1px solid var(--border);
   flex-shrink: 0;
+  overflow: hidden;
   transition: width 0.2s ease;
 }
 
 .sidebar.collapsed {
+  width: 72px;
+}
+
+.sidebar :deep(.el-menu) {
+  width: 100%;
+}
+
+.sidebar.collapsed :deep(.el-menu--collapse) {
   width: 72px;
 }
 
