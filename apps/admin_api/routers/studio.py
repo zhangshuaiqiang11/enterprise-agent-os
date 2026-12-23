@@ -35,8 +35,24 @@ import os
 
 from openai import AsyncOpenAI
 
+from datetime import timedelta
+
+from sqlalchemy import delete
+
+from sqlalchemy.dialects.postgresql import (
+    insert,
+)
+
+from packages.database.models import (
+    AgentPreference as Pref,
+)
+
 from packages.orchestration.planner import (
     execute,
+    CAT,
+    Name,
+    WORDS,
+    safe_goal,
 )
 
 router = APIRouter(
@@ -1352,6 +1368,16 @@ class PlanBody(BaseModel):
         max_length=300,
     )
 
+    token_budget: int = Field(
+        default=10000,
+        ge=500,
+        le=12000,
+        strict=True,
+    )
+
+    remember: dict[Name, str] = Field(
+        default_factory=dict,
+    )
     live: bool = Field(
         default=False,
         strict=True,
@@ -1426,6 +1452,110 @@ async def run_plan(
     body,
 ):
 
+    # =================================================
+    # 1. 创建可信的记忆命名空间
+    # =================================================
+
+    def namespace(
+        name,
+        role,
+    ):
+
+        return {
+            "tenant": user.tenant_id,
+            "owner": user.user_id,
+            "live": body.live,
+            "role": role,
+            "agent": name,
+        }
+
+    # =================================================
+    # 2. 读取独立子代理记忆
+    # =================================================
+
+    async def recall(
+        name,
+        role,
+    ):
+
+        # 本次请求显式指定偏好
+
+        if name in body.remember:
+
+            value = body.remember[name]
+
+            if value == "clear":
+
+                return None, "clear"
+
+            return value, "override"
+
+        # 读取数据库长期记忆
+
+        async with SessionLocal() as db:
+
+            row = await db.get(
+                Pref,
+                namespace(
+                    name,
+                    role,
+                ),
+            )
+
+            if (
+                row
+                and row.expires > datetime.now(timezone.utc)
+                and row.choice in CAT[name]
+            ):
+
+                return row.choice, "hit"
+
+        return None, "miss"
+
+    # =================================================
+    # 3. 保存独立子代理偏好
+    # =================================================
+
+    async def save_choices(db):
+
+        role = "前端" if "前端" in body.text else "设计"
+
+        for name, value in sorted(body.remember.items()):
+
+            key = namespace(
+                name,
+                role,
+            )
+
+            # 用户明确要求清除偏好
+
+            if value == "clear":
+
+                await db.execute(delete(Pref).filter_by(**key))
+
+                continue
+
+            # 设置30天有效期
+
+            update = {
+                "choice": value,
+                "expires": (datetime.now(timezone.utc) + timedelta(days=30)),
+            }
+
+            # PostgreSQL UPSERT
+
+            stmt = insert(Pref).values(
+                **key,
+                **update,
+            )
+
+            await db.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=list(key),
+                    set_=update,
+                )
+            )
+
     async def emit(
         node,
         kind,
@@ -1444,6 +1574,14 @@ async def run_plan(
             if not r or r.doc["status"] != "running":
 
                 return False
+
+            # 只有整条任务成功，才持久化显式偏好
+
+            if kind == "plan.end" and status == "completed" and body.remember:
+
+                await save_choices(db)
+
+                info["message"] += "\n偏好已更新 · " + "、".join(sorted(body.remember))
 
             s = r.doc["state"]
 
@@ -1514,6 +1652,8 @@ async def run_plan(
                         emit,
                         client,
                         concurrency=body.concurrency,
+                        token_budget=body.token_budget,
+                        recall=recall,
                     )
 
             else:
@@ -1525,6 +1665,8 @@ async def run_plan(
                     emit,
                     concurrency=body.concurrency,
                     scenario=body.scenario,
+                    token_budget=body.token_budget,
+                    recall=recall,
                 )
     except Exception as exc:
 
@@ -1557,6 +1699,19 @@ async def start_plan(
     bg: BackgroundTasks,
     user=Depends(viewer),
 ):
+    # 提取允许进入规划和观测系统的目标
+    goal = safe_goal(body.text)
+
+    # 检查记忆是否属于当前业务范围
+    for name, choice in body.remember.items():
+        if (name != "hr" and WORDS[name] not in goal) or (
+            choice != "clear" and choice not in CAT[name]
+        ):
+
+            raise HTTPException(
+                422,
+                "偏好必须属于本次任务及其选项目录",
+            )
 
     if body.live and body.scenario != "normal":
         raise HTTPException(
@@ -1577,7 +1732,8 @@ async def start_plan(
         request,
         "入职规划",
         "plan",
-        goal=body.text,
+        goal=goal,
+        token_budget=body.token_budget,
         live=body.live,
         concurrency=body.concurrency,
         scenario=body.scenario,

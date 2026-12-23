@@ -276,3 +276,46 @@ class StudioRun(Base):
     doc: Mapped[dict] = mapped_column(
         JSON,
     )
+
+
+# =====================================================
+# Agent 独立偏好记忆
+# =====================================================
+
+
+class AgentPreference(Base):
+
+    __tablename__ = "agent_preference"
+
+    tenant: Mapped[str] = mapped_column(
+        String(64),
+        primary_key=True,
+    )
+
+    owner: Mapped[str] = mapped_column(
+        String(64),
+        primary_key=True,
+    )
+
+    live: Mapped[bool] = mapped_column(
+        Boolean,
+        primary_key=True,
+    )
+
+    role: Mapped[str] = mapped_column(
+        String(16),
+        primary_key=True,
+    )
+
+    agent: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+    )
+
+    choice: Mapped[str] = mapped_column(
+        String(24),
+    )
+
+    expires: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+    )

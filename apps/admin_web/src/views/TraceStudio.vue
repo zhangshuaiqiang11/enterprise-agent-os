@@ -911,6 +911,68 @@ const planEdges = computed(() => {
 // 点击节点查看最新执行事件
 // =====================================================
 
+// Day04/06 · Read only the audited projection, never infer missing usage.
+type Audit = {
+  fields: string[]
+  filtered: string[]
+  options: string[]
+  memory: string
+  tokens: {
+    limit: number
+    estimate?: number
+    cap?: number
+    mode: string
+    input?: number
+    output?: number
+  }
+}
+type AuditFrame = { audit?: Audit; error?: string; blocked_by?: string[] }
+const auditOpen = ref(false)
+const auditNode = ref("")
+const auditEvents = computed(() => {
+  const latest = new Map<string, Point>()
+  if (run.value?.mode === "plan") {
+    for (const e of run.value.events) {
+      const f = e.snapshot.frame as AuditFrame | undefined
+      if (f?.audit || e.kind === "agent.skip") latest.set(e.node, e)
+    }
+  }
+  return Array.from(latest.values())
+})
+const auditRows = computed(() => auditEvents.value.map(e => {
+  const frame = e.snapshot.frame as AuditFrame
+  return { e, frame, a: frame?.audit, t: frame?.audit?.tokens }
+}))
+const focusedAudit = computed(() =>
+  auditRows.value.find(row => row.e.node === auditNode.value) ?? auditRows.value.at(-1)
+)
+const auditTotal = computed(() => {
+  let used = 0, estimated = 0, missing = 0, blocked = 0
+  for (const { t } of auditRows.value) {
+    if (!t) continue
+    if (t.mode === "actual") used += (t.input ?? 0) + (t.output ?? 0)
+    else if (t.mode === "unknown") missing++
+    else if (t.mode === "blocked") blocked++
+    estimated += t.estimate ?? 0
+  }
+  return { used, estimated, missing, blocked }
+})
+const auditLabel: Record<string, string> = {
+  actual: "网关实报", unknown: "用量未知", offline: "离线推演", blocked: "预算拦截",
+  pending: "等待回执", hit: "命中偏好", miss: "无有效记忆", override: "本次指定",
+  clear: "请求清除", none: "不读取", skipped: "依赖未满足",
+}
+function showAudit(node = "") {
+  view.value = "graph"
+  pane.value = "trace"
+  auditOpen.value = true
+  auditNode.value = node
+}
+watch(active, () => {
+  auditOpen.value = false
+  auditNode.value = ""
+})
+
 function inspectPlan(id: string) {
   pane.value = "trace";
 
@@ -923,6 +985,8 @@ function inspectPlan(id: string) {
   }
 
   selected.value = hit.seq;
+  if (auditRows.value.some(row => row.e.node === id)) showAudit(id)
+  else auditOpen.value = false
 }
 
 // =====================================================
@@ -1555,6 +1619,7 @@ async function open(id: string) {
           concurrency: data.state.concurrency ?? 2,
 
           scenario: data.state.scenario ?? "normal",
+          ...(data.state.token_budget != null ? { token_budget: data.state.token_budget } : {}),
         },
 
         null,
@@ -2416,6 +2481,8 @@ onUnmounted(() => {
               </button>
             </div>
           </div>
+          <button v-if="run?.mode === 'plan' && auditRows.length" class="audit-link"
+                  @click="showAudit()">查看上下文与 Token ↗</button>
           <button
             v-if="run?.mode === 'plan' && run.status === 'running'"
             class="ghost"
@@ -2485,7 +2552,8 @@ onUnmounted(() => {
             >
               Interact
             </button>
-            <button :class="{ on: pane === 'trace' }" @click="pane = 'trace'">
+            <button v-if="graphId === 'plan'" :class="{ on: auditOpen }" @click="showAudit()">上下文</button>
+            <button :class="{ on: pane === 'trace' && !auditOpen }" @click="pane = 'trace'; auditOpen = false">
               Trace
             </button>
           </div>
@@ -2498,8 +2566,61 @@ onUnmounted(() => {
           </span>
         </div>
 
+        <div v-if="graphId === 'plan' && auditOpen" class="right-body governance">
+          <p v-if="!auditRows.length" class="empty">
+            {{ run ? "这条记录暂无上下文审计数据。请检查后端版本或等待规划完成。" : "提交入职规划后，在这里检查各节点的输入和预算。" }}
+          </p>
+          <template v-else-if="focusedAudit">
+            <header class="gov-head">
+              <div>{{ run?.state.live ? "已报告用量" : "离线模拟 · 无模型调用" }}
+                <b>{{ run?.state.live ? auditTotal.used : 0 }} <small>/ {{ run?.state.token_budget ?? "—" }} Token</small></b>
+              </div>
+              <span>输入估算合计 {{ auditTotal.estimated }}</span>
+            </header>
+            <div class="gov-meter"><i :style="{width: Math.min(100, 100*auditTotal.used/Math.max(1, Number(run?.state.token_budget ?? 1))) + '%'}" /></div>
+            <p v-if="auditTotal.missing || auditTotal.blocked" class="gov-warn">
+              {{ auditTotal.blocked }} 个预算拦截 · {{ auditTotal.missing }} 个用量未知，未计入实报
+            </p>
+            <nav aria-label="选择审计节点">
+              <button v-for="r in auditRows" :key="r.e.node"
+                :aria-pressed="focusedAudit.e.node === r.e.node"
+                @click="auditNode = r.e.node">{{ r.e.node }}</button>
+            </nav>
+            <div class="gov-title">
+              <strong>{{ focusedAudit.e.node }}</strong>
+              <button @click="selected = focusedAudit.e.seq; auditOpen = false">事件 #{{ focusedAudit.e.seq }} ↗</button>
+            </div>
+            <p v-if="focusedAudit.frame?.error" class="gov-warn">{{ focusedAudit.frame.error }}</p>
+            <p v-if="focusedAudit.frame?.blocked_by">上游未完成 · {{ focusedAudit.frame.blocked_by.join("、") }}</p>
+            <template v-if="focusedAudit.a && focusedAudit.t">
+              <section v-for="group in [
+                {label:'已准入字段', data:focusedAudit.a.fields},
+                {label:'已过滤字段', data:focusedAudit.a.filtered},
+                {label:'可选目录项', data:focusedAudit.a.options}
+              ]" :key="group.label">
+                <b>{{ group.label }}</b>
+                <div><span v-for="key in group.data" :key="key">{{ key }}</span>
+                  <small v-if="!group.data.length">无</small></div>
+              </section>
+              <section>
+                <b>独立记忆</b>
+                <p>{{ auditLabel[focusedAudit.a.memory] ?? focusedAudit.a.memory }}</p>
+                <small v-if="focusedAudit.a.memory !== 'none'">租户 / 用户 / 环境 / 岗位 / {{ focusedAudit.e.node }}</small>
+              </section>
+              <section>
+                <b>Token 配额 · {{ auditLabel[focusedAudit.t.mode] ?? focusedAudit.t.mode }}</b>
+                <dl>
+                  <dt>节点限额</dt><dd>{{ focusedAudit.t.limit }}</dd>
+                  <dt>输入估算</dt><dd>{{ focusedAudit.t.estimate ?? "—" }}</dd>
+                  <dt>输出上限</dt><dd>{{ focusedAudit.t.cap ?? "—" }}</dd>
+                  <dt>实报输入 / 输出</dt><dd>{{ focusedAudit.t.input ?? "—" }} / {{ focusedAudit.t.output ?? "—" }}</dd>
+                </dl>
+              </section>
+            </template>
+          </template>
+        </div>
         <div
-          v-if="pane === 'interact' && graphId !== 'plan'"
+          v-else-if="pane === 'interact' && graphId !== 'plan'"
           class="right-body"
         >
           <p v-if="!run" class="empty">
@@ -2668,6 +2789,25 @@ onUnmounted(() => {
 
 
 <style scoped>
+.governance { font-size: 13px; color: #30435c; background: white; overflow-wrap: anywhere; }
+.gov-head,.gov-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.gov-head b { display: block; font-size: 23px; margin: 5px 0; }
+.governance small,.gov-head span,.governance dt { font-size: 12px; color: #526781; font-weight: 400; }
+.gov-meter,.gov-meter i { height: 6px; border-radius: 3px; background: #e9eef5; }
+.gov-meter i { display:block; background: #0f766e; }
+.governance nav { display:flex; flex-wrap:wrap; gap:5px; margin:18px 0; }
+.governance button,.audit-link { cursor:pointer; color:#1d4ed8; background:#eff6ff; border:none; padding:6px 9px; border-radius:6px; }
+.governance button[aria-pressed="true"] { background:#1d4ed8; color:white; }
+.gov-title strong { font-size:17px; }
+.governance section { padding:12px 0; border-top:1px solid #e5eaf2; margin-top:10px; }
+.governance section b { display:block; margin-bottom:6px; }
+.governance section span { display:inline-block; padding:4px 7px; margin:3px 5px 0 0; background:#f1f5f9; border-radius:5px; font-family:monospace; }
+.governance dl { display:grid; grid-template-columns: 1fr auto; gap:6px; font-variant-numeric:tabular-nums; }
+.governance dd { margin:0; text-align:right; }
+.governance p { margin:5px 0; }
+.gov-warn { color:#92400e; background:#fffbeb; padding:8px; }
+.audit-link { align-self:center; margin:6px 0; }
+
 .studio-shell {
   height: calc(100vh - 68px);
   display: flex;

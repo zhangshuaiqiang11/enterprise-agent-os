@@ -162,7 +162,164 @@ WORDS = {
 }
 
 # =====================================================
-# 8. 统一结构化模型调用
+# 每个Agent允许读取的标签、上游结果
+# =====================================================
+
+RULES = {
+    "hr": (
+        {"远程"},
+        set(),
+    ),
+    "device": (
+        {
+            "重度编译",
+            "出差",
+        },
+        {"hr"},
+    ),
+    "account": (
+        set(),
+        set(),
+    ),
+    "kb": (
+        {"远程"},
+        {
+            "device",
+            "account",
+        },
+    ),
+}
+
+# =====================================================
+# 从用户原始请求提取允许使用的业务事实
+# =====================================================
+
+
+def safe_goal(raw):
+
+    words = (
+        "前端",
+        "设计",
+        "远程",
+        "重度编译",
+        "出差",
+        *WORDS.values(),
+    )
+
+    return "入职 " + " ".join(word for word in words if word in raw)
+
+
+# =====================================================
+# Context Projection
+# =====================================================
+
+
+def project(
+    name,
+    facts,
+    parents,
+    outputs,
+    pref,
+    source,
+    budget,
+):
+
+    # 读取服务端策略
+
+    tags, upstream = RULES[name]
+
+    role = facts["role"]
+
+    if role not in (
+        "前端",
+        "设计",
+    ):
+
+        raise InvalidPlan("invalid_role")
+
+    # 默认只允许基础岗位信息
+
+    data = {
+        "role": role,
+        "inputs": {},
+    }
+
+    fields = ["role"]
+
+    filtered = ["raw_text"]
+
+    # =============================================
+    # 1. 筛选当前Agent允许读取的标签
+    # =============================================
+
+    if tags:
+
+        data["tags"] = sorted(tags.intersection(facts["tags"]))
+
+    for tag in (
+        "远程",
+        "重度编译",
+        "出差",
+    ):
+
+        if tag in facts["tags"]:
+
+            target = fields if tag in tags else filtered
+
+            target.append("tags." + tag)
+
+    # =============================================
+    # 2. 筛选允许读取的上游结果
+    # =============================================
+
+    for parent in parents:
+
+        if parent in upstream:
+
+            # 上游结果必须来自受控目录
+
+            if outputs[parent] not in CAT[parent].values():
+
+                raise InvalidPlan("unsafe_parent_output")
+
+            data["inputs"][parent] = outputs[parent]
+
+            fields.append("inputs." + parent)
+
+        else:
+
+            filtered.append("inputs." + parent)
+
+    # =============================================
+    # 3. 注入当前Agent自己的偏好
+    # =============================================
+
+    if pref in CAT[name]:
+
+        data["preference"] = pref
+
+        fields.append("preference")
+
+    # =============================================
+    # 4. 创建脱敏的上下文审计信息
+    # =============================================
+
+    audit = {
+        "fields": fields,
+        "filtered": filtered,
+        "options": list(CAT[name]),
+        "memory": source,
+        "tokens": {
+            "limit": budget * 15 // 100,
+            "mode": "pending",
+        },
+    }
+
+    return data, audit
+
+
+# =====================================================
+# 统一模型调用与Token预算治理
 # =====================================================
 
 
@@ -171,38 +328,140 @@ async def ask(
     schema,
     instruction,
     data,
+    audit,
 ):
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                instruction
+                + " 只输出符合此 Schema 的 JSON。"
+                + json.dumps(
+                    schema.model_json_schema(),
+                    ensure_ascii=False,
+                )
+            ),
+        },
+        {
+            "role": "user",
+            "content": json.dumps(
+                data,
+                ensure_ascii=False,
+            ),
+        },
+    ]
+
+    tokens = audit["tokens"]
+
+    # =============================================
+    # 1. 请求前估算
+    # =============================================
+
+    estimate = (
+        len(
+            json.dumps(
+                messages,
+                ensure_ascii=False,
+            ).encode()
+        )
+        + 64
+    )
+
+    # =============================================
+    # 2. 计算当前允许的最大输出额度
+    # =============================================
+
+    cap = min(
+        700 if schema is Plan else 96,
+        max(
+            0,
+            tokens["limit"] - estimate,
+        ),
+    )
+
+    tokens.update(
+        estimate=estimate,
+        cap=cap,
+    )
+
+    # =============================================
+    # 3. 预算不足则拒绝调用
+    # =============================================
+
+    minimum = 256 if schema is Plan else 32
+
+    if cap < minimum:
+
+        tokens.update(
+            mode="blocked",
+            cap=0,
+        )
+
+        raise InvalidPlan("budget_exceeded")
+
+    # =============================================
+    # 4. 离线模式不产生真实调用
+    # =============================================
+
+    if client is None:
+
+        tokens.update(
+            mode="offline",
+        )
+
+        return None
+
+    # =============================================
+    # 5. 真实模型调用
+    # =============================================
+
+    tokens.update(
+        mode="unknown",
+    )
 
     result = await client.chat.completions.create(
         model="agent-fast",
         temperature=0,
-        max_tokens=700,
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    instruction
-                    + " 只输出符合以下 Schema 的 JSON，"
-                    + "不加代码围栏。"
-                    + json.dumps(
-                        schema.model_json_schema(),
-                        ensure_ascii=False,
-                    )
-                ),
-            },
-            {
-                "role": "user",
-                "content": json.dumps(
-                    data,
-                    ensure_ascii=False,
-                ),
-            },
-        ],
+        max_tokens=cap,
+        messages=messages,
     )
 
-    content = result.choices[0].message.content or ""
+    # =============================================
+    # 6. 获取网关实报Token
+    # =============================================
 
-    return schema.model_validate_json(content)
+    usage = result.usage
+
+    if (
+        usage
+        and isinstance(
+            usage.prompt_tokens,
+            int,
+        )
+        and isinstance(
+            usage.completion_tokens,
+            int,
+        )
+    ):
+
+        tokens.update(
+            mode="actual",
+            input=usage.prompt_tokens,
+            output=usage.completion_tokens,
+        )
+
+        total = usage.prompt_tokens + usage.completion_tokens
+
+        if total > tokens["limit"]:
+
+            raise InvalidPlan("usage_over_limit")
+
+    # =============================================
+    # 7. 校验结构化结果
+    # =============================================
+
+    return schema.model_validate_json(result.choices[0].message.content or "")
 
 
 # =====================================================
@@ -213,28 +472,29 @@ async def ask(
 async def propose(
     client,
     text,
+    audit,
 ):
 
-    # 真实模型规划
-    if client:
+    answer = await ask(
+        client,
+        Plan,
+        (
+            "入职。hr 必选，无依赖。"
+            "设备 device 和账号 account 按需选择，"
+            "仅依赖 hr。"
+            "若请求知识库，kb 依赖全部已选 "
+            "device、account，"
+            "两者都没有才依赖 hr。"
+        ),
+        {
+            "goal": text,
+        },
+        audit,
+    )
 
-        return await ask(
-            client,
-            Plan,
-            (
-                "为新人入职拆任务。"
-                "hr 必选且 needs 为空。"
-                "设备 device、账号 account、"
-                "知识库 kb 按用户需求选，每项一次。"
-                "device 和 account 只依赖 hr。"
-                "kb 依赖所有已选的 device、account，"
-                "两者都没选才只依赖 hr。"
-            ),
-            {
-                "goal": text,
-            },
-        )
+    if answer is not None:
 
+        return answer
     # 离线可重复验收
     names = [name for name, word in WORDS.items() if word in text]
 
@@ -276,42 +536,49 @@ class Subagent:
     async def invoke(
         self,
         client,
+        audit,
     ):
 
         t = self.task
 
-        # 真实大模型独立决策
-        if client:
+        # 真实模型与离线模式都进行预算治理
 
-            pick = await ask(
-                client,
-                Choice,
-                (
-                    f"你是入职助手 {t.target}。"
-                    "根据岗位、工作特点和上游结果，"
-                    "从自己的只读目录选一个最合适的 key，"
-                    "不执行申请。"
-                ),
-                {
-                    "input": t.payload,
-                    "catalog": self.catalog,
-                },
-            )
+        pick = await ask(
+            client,
+            Choice,
+            (
+                f"你负责 {t.target}。"
+                "根据岗位和上游信息从目录选择 key，"
+                "优先考虑 preference。"
+            ),
+            {
+                "input": t.payload,
+                "catalog": self.catalog,
+            },
+            audit,
+        )
+
+        # 真实大模型决策
+
+        if pick is not None:
 
             key = pick.key
 
-        # 离线确定性决策
+        # 离线演练优先使用已有偏好
+
         else:
 
             ux = t.payload["role"] == "设计"
 
-            key = {
-                "hr": "office",
-                "device": ("pro" if ux else "normal"),
-                "account": ("design" if ux else "git"),
-                "kb": ("design" if ux else "dev"),
-            }[t.target]
-
+            key = (
+                t.payload.get("preference")
+                or {
+                    "hr": "office",
+                    "device": ("pro" if ux else "normal"),
+                    "account": ("design" if ux else "git"),
+                    "kb": ("design" if ux else "dev"),
+                }[t.target]
+            )
         # 禁止选择能力范围之外的结果
         if key not in self.catalog:
 
@@ -343,14 +610,34 @@ async def execute(
     *,
     concurrency=2,
     scenario="normal",
+    token_budget=10000,
+    recall=None,
 ):
 
     node = "planner"
 
-    meta = {}
+    # 第一层输入治理
+
+    text = safe_goal(text)
+
+    # Planner 自己的上下文审计
+
+    plan_audit = {
+        "fields": [
+            "goal",
+        ],
+        "filtered": [
+            "raw_text",
+        ],
+        "options": list(CAT),
+        "memory": "none",
+        "tokens": {
+            "limit": token_budget * 40 // 100,
+            "mode": "pending",
+        },
+    }
 
     started = perf_counter()
-
     try:
 
         # 1. 规划开始
@@ -395,16 +682,18 @@ async def execute(
         plan = await propose(
             client,
             text,
+            plan_audit,
         )
 
         # 4. 校验并编译DAG
 
         deps, layers = compile_plan(plan)
 
-        # 检查显式需求是否被遗漏
-        if any(word in text and name not in deps for name, word in WORDS.items()):
+        expected = {"hr"} | {name for name, word in WORDS.items() if word in text}
 
-            raise InvalidPlan("missing_job")
+        if set(deps) != expected:
+
+            raise InvalidPlan("scope_mismatch")
 
         dag = {
             "deps": deps,
@@ -418,6 +707,7 @@ async def execute(
             "plan.ready",
             "completed",
             dag=dag,
+            audit=plan_audit,
             message=("计划通过 · " + " → ".join(" + ".join(row) for row in layers)),
             ms=round((perf_counter() - started) * 1000),
         ):
@@ -432,6 +722,7 @@ async def execute(
             "plan.error",
             "failed",
             status="failed",
+            audit=plan_audit,
             message=f"规划中止 · {reason}",
         )
 
@@ -492,14 +783,42 @@ async def execute(
 
         # 创建独立任务
 
+        # =============================================
+        # 1. 读取当前子代理专属记忆
+        # =============================================
+
+        pref, source = (
+            await recall(
+                name,
+                facts["role"],
+            )
+            if recall
+            else (None, "miss")
+        )
+
+        # =============================================
+        # 2. 执行上下文投影
+        # =============================================
+
+        data, audit = project(
+            name,
+            facts,
+            parents,
+            outputs,
+            pref,
+            source,
+            token_budget,
+        )
+
+        # =============================================
+        # 3. 使用投影后的数据创建任务
+        # =============================================
+
         task = TaskRequest(
             request_id=request_id,
             parent_task_id=UUID(trace),
             target=name,
-            payload={
-                **facts,
-                "inputs": {parent: outputs[parent] for parent in parents},
-            },
+            payload=data,
         )
 
         # 每个任务独立的观测信息
@@ -508,7 +827,7 @@ async def execute(
             "task_id": str(task.task_id),
             "parent_task_id": trace,
             "level": level,
-            "inputs": task.payload,
+            "audit": audit,
         }
 
         # =============================================
@@ -567,7 +886,10 @@ async def execute(
                     # 执行独立子代理
                     # =================================
 
-                    result = await Subagent(task).invoke(client)
+                    result = await Subagent(task).invoke(
+                        client,
+                        audit,
+                    )
 
                     # 检查返回任务归属
 
