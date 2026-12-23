@@ -1,0 +1,940 @@
+import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
+
+import http from "../api/http";
+
+import type {
+  ChatMessage,
+  Interrupt,
+  InterruptOption,
+  Point,
+  Row,
+  Run,
+} from "../types/studio";
+
+import {
+  ago,
+  chatStatus,
+  deviceAdvice,
+  interruptPrompt,
+  isChatUser,
+  planChoice,
+  readChatIntent,
+  roleChoices,
+  roleLabel,
+  spokenChoice,
+  stepLabel,
+  stepsOf,
+  userChatBody,
+} from "../utils/studioChat";
+
+const replyDelay = 400;
+
+const controlKinds = new Set([
+  "start",
+  "retry",
+  "rerun",
+  "fork",
+  "pause",
+  "resume",
+  "cancel",
+  "step",
+]);
+
+type Deps = {
+  run: Ref<Run | undefined>;
+  interrupt: ComputedRef<Interrupt | null>;
+  full10: ComputedRef<boolean>;
+  busy: Ref<boolean>;
+  graphId: Ref<string>;
+  draft: Ref<string>;
+  list: Ref<Row[]>;
+  resume: (value?: string) => Promise<unknown>;
+  replyHandoff: (choice: string) => Promise<unknown>;
+  submit: () => Promise<unknown>;
+  submitPlan: (payload: Record<string, unknown>) => Promise<unknown>;
+};
+
+export function useStudioChat(deps: Deps) {
+  const { run, interrupt, full10, busy, graphId, draft, list } = deps;
+
+  const chatQuery = ref("");
+
+  const threadIndex = ref<Record<string, string>>({});
+
+  const chatDraft = ref("");
+
+  const localTurns = ref<ChatMessage[]>([]);
+
+  const chatAsk = ref<{
+    body: string;
+    options: InterruptOption[];
+  } | null>(null);
+
+  const pendingRole = ref("");
+
+  const applyingRole = ref(false);
+
+  const autoRoleRuns = ref<Record<string, true>>(
+    JSON.parse(sessionStorage.getItem("studio_auto_role") || "{}")
+  );
+
+  const chatNote = ref(0);
+
+  const typing = computed(() => localTurns.value.some((item) => item.hidden));
+
+  function pushLocal(role: "user" | "assistant", body: string) {
+    chatNote.value += 1;
+
+    const id = chatNote.value;
+
+    const hidden = role === "assistant";
+
+    localTurns.value = [
+      ...localTurns.value,
+      {
+        id,
+        role,
+        title: role === "user" ? "你" : "助手",
+        body,
+        time: "刚刚",
+        at: new Date().toISOString(),
+        hidden,
+      },
+    ];
+
+    if (hidden) {
+      setTimeout(() => {
+        localTurns.value = localTurns.value.map((item) =>
+          item.id === id ? { ...item, hidden: false } : item
+        );
+      }, replyDelay);
+    }
+  }
+
+  function clearChatLocal() {
+    localTurns.value = [];
+
+    chatAsk.value = null;
+
+    pendingRole.value = "";
+
+    applyingRole.value = false;
+  }
+
+  function setChatAsk(body: string, options: InterruptOption[]) {
+    pushLocal("assistant", body);
+
+    chatAsk.value = {
+      body,
+      options,
+    };
+  }
+
+  function askHrIntent() {
+    setChatAsk("你刚才说的 HR，是指你的岗位是 HR，还是想咨询 HR 相关问题？", [
+      { label: "我是 HR，继续设备申请", value: "role:HR" },
+      { label: "我想咨询 HR 问题", value: "ask:hr" },
+      { label: "前端 · 16GB", value: "frontend" },
+      { label: "设计 · 32GB", value: "design" },
+      { label: "HRBP", value: "HRBP" },
+    ]);
+  }
+
+  const chatChoices = computed(() => {
+    if (chatQuery.value.trim() || applyingRole.value || typing.value) {
+      return [];
+    }
+
+    if (chatAsk.value?.options.length) {
+      return chatAsk.value.options;
+    }
+
+    if (run.value?.mode === "handoff" && run.value.status === "waiting_input") {
+      return [
+        { label: "先借 16G", value: "loan" },
+        { label: "等待 32G", value: "wait" },
+      ];
+    }
+
+    if (!interrupt.value) {
+      return [];
+    }
+
+    if (full10.value) return interrupt.value.options;
+    if (
+      run.value?.status === "waiting_input" ||
+      interrupt.value.node === "岗位确认"
+    ) {
+      const seen = new Set(interrupt.value.options.map((item) => item.value));
+
+      return [
+        ...interrupt.value.options,
+        ...roleChoices.filter((item) => !seen.has(item.value)),
+      ];
+    }
+
+    return interrupt.value.options;
+  });
+
+  function assistantReply(events: Point[]) {
+    const last = events.at(-1);
+
+    if (!last) {
+      return "";
+    }
+
+    if (last.kind === "interrupt") {
+      if (
+        pendingRole.value ||
+        applyingRole.value ||
+        (last.status === "waiting_input" &&
+          run.value &&
+          autoRoleRuns.value[run.value.id] &&
+          localTurns.value.length)
+      ) {
+        return "";
+      }
+
+      return interruptPrompt(last) || "需要你确认后才能继续。";
+    }
+
+    const ended = [...events].reverse().find((item) => item.kind === "end");
+
+    if (ended) {
+      return deviceAdvice(ended.snapshot || {});
+    }
+
+    const denied = [...events]
+      .reverse()
+      .find((item) => item.kind === "policy.denied");
+
+    if (denied) {
+      return "这次申请未通过，已停止。";
+    }
+
+    const returned = [...events]
+      .reverse()
+      .find((item) => item.kind === "agent.return");
+
+    if (returned) {
+      const phase = String(returned.snapshot?.phase || returned.status);
+
+      if (
+        returned.status === "waiting_approval" ||
+        phase === "waiting_approval"
+      ) {
+        return "请确认是否批准。可以直接回复批准、驳回或补充说明。";
+      }
+
+      if (returned.status === "completed") {
+        const result =
+          returned.snapshot?.result ||
+          returned.snapshot?.plan ||
+          returned.snapshot?.output;
+
+        return result
+          ? `处理完成：${
+              typeof result === "string" ? result : JSON.stringify(result)
+            }`
+          : "处理完成。";
+      }
+
+      if (returned.status === "rejected") {
+        return "已驳回。";
+      }
+
+      if (returned.status === "denied") {
+        return "这次请求被拒绝。";
+      }
+
+      if (returned.status === "failed") {
+        return "处理失败，请稍后再试。";
+      }
+    }
+
+    if (last.kind === "cancel" || last.status === "cancelled") {
+      return "已取消这次对话。";
+    }
+
+    return "";
+  }
+
+  function handoffMessages(r: Run): ChatMessage[] {
+    const out: ChatMessage[] = [];
+    let bucket: Point[] = [];
+    let badChoice = false;
+
+    for (const event of r.events || []) {
+      if (event.kind === "start") {
+        const role = String(event.snapshot?.role || r.state.role || "");
+        out.push({
+          id: event.seq,
+          role: "user",
+          title: "你",
+          body:
+            role === "test"
+              ? "开始第 07 课全量验收"
+              : `申请入职设备（岗位：${roleLabel(role)}）`,
+          time: ago(event.at),
+          at: event.at,
+        });
+        continue;
+      }
+
+      if (event.kind === "resume") {
+        const submitted = String(event.snapshot?.submitted || "");
+        badChoice = submitted === "bad";
+        out.push({
+          id: event.seq,
+          role: "user",
+          title: "你",
+          body: spokenChoice(submitted || "已回复"),
+          time: ago(event.at),
+          at: event.at,
+        });
+        continue;
+      }
+
+      bucket.push(event);
+
+      let body = "";
+
+      if (event.kind === "等待员工选择") {
+        const q = String(
+          event.snapshot?.question || r.state.question || "请选择设备方案。"
+        );
+        body = badChoice ? `选项无效，请重新选择：${q}` : q;
+        badChoice = false;
+      } else if (event.kind === "已归档") {
+        body = String(
+          event.snapshot?.answer ||
+            event.snapshot?.plan ||
+            r.state.answer ||
+            "HR 已归档"
+        );
+      } else if (event.kind === "全部断言通过") {
+        const rpc = Array.isArray(event.snapshot?.rpc)
+          ? event.snapshot.rpc.length
+          : 0;
+        body = rpc
+          ? `第 07 课全量验收通过，共完成 ${rpc} 次远程调用校验。`
+          : "第 07 课全量验收通过。";
+      } else if (event.status === "failed") {
+        body = `执行失败：${event.kind}`;
+      }
+
+      if (body) {
+        const steps = stepsOf(bucket, false);
+        out.push({
+          id: bucket[0].seq,
+          role: "assistant",
+          title: "助手",
+          body,
+          time: ago(event.at),
+          at: event.at,
+          ...(steps.length ? { steps } : {}),
+        });
+        bucket = [];
+      }
+    }
+
+    return out;
+  }
+
+  function formatPlanEnd(
+    r: Run,
+    frame: Record<string, unknown> | undefined,
+    notes: string[]
+  ) {
+    const answer = String(r.state.answer || "").trim();
+    if (answer) {
+      return answer;
+    }
+
+    const outputs = (frame?.outputs || {}) as Record<string, string>;
+    const errors = (frame?.errors || {}) as Record<string, string>;
+    const skipped = (frame?.skipped || {}) as Record<string, string[]>;
+    const lines = [
+      ...Object.entries(outputs).map(([k, v]) => `${stepLabel(k)}：${v}`),
+      ...Object.keys(errors).map((k) => `${stepLabel(k)}：执行异常，未生成建议`),
+      ...Object.keys(skipped).map((k) => `${stepLabel(k)}：因前置步骤未完成已跳过`),
+    ];
+
+    if (lines.length) {
+      return lines.join("\n");
+    }
+
+    const msg = String(frame?.message || "").trim();
+    if (msg && !msg.startsWith("只读建议")) {
+      return msg.replace(/，缓存已核对$/, "");
+    }
+
+    return notes.join("\n") || msg;
+  }
+
+  function planMessages(r: Run): ChatMessage[] {
+    const out: ChatMessage[] = [];
+    let bucket: Point[] = [];
+    let notes: string[] = [];
+
+    for (const event of r.events || []) {
+      const frame = event.snapshot?.frame as Record<string, unknown> | undefined;
+
+      if (event.kind === "start") {
+        const said = String(r.state.text || r.state.goal || "").trim();
+        out.push({
+          id: event.seq,
+          role: "user",
+          title: "你",
+          body: said || "已提交入职规划",
+          time: ago(event.at),
+          at: event.at,
+        });
+        continue;
+      }
+
+      if (event.kind === "resume") {
+        const raw = spokenChoice(String(frame?.message || "").trim());
+        out.push({
+          id: event.seq,
+          role: "user",
+          title: "你",
+          body: raw || "已回复",
+          time: ago(event.at),
+          at: event.at,
+        });
+        bucket = [];
+        notes = [];
+        continue;
+      }
+
+      bucket.push(event);
+
+      if (
+        event.kind === "agent.end" &&
+        ["hr", "account", "device", "kb"].includes(event.node)
+      ) {
+        const msg = String(frame?.message || "").trim();
+        if (msg && !msg.startsWith("{") && !msg.startsWith("[")) {
+          notes.push(`${stepLabel(event.node)}：${msg}`);
+        }
+      }
+
+      let body = "";
+
+      if (event.kind === "interrupt") {
+        const q = String(frame?.message || "需要你确认后才能继续。").trim();
+        body = notes.length ? `${notes.join("\n")}\n\n${q}` : q;
+      } else if (
+        event.kind === "plan.end" ||
+        event.kind === "cancel" ||
+        event.status === "cancelled" ||
+        event.status === "failed"
+      ) {
+        body =
+          event.status === "cancelled"
+            ? "已取消这次入职规划。"
+            : formatPlanEnd(r, frame, notes);
+      }
+
+      if (body) {
+        const steps = stepsOf(bucket, false);
+        out.push({
+          id: bucket[0].seq,
+          role: "assistant",
+          title: "助手",
+          body,
+          time: ago(event.at),
+          at: event.at,
+          ...(steps.length ? { steps } : {}),
+        });
+        bucket = [];
+        notes = [];
+      }
+    }
+
+    return out;
+  }
+
+  function turnsForRun(r: Run | undefined, includeLocalSkip = false): ChatMessage[] {
+    if (!r) {
+      return [];
+    }
+
+    if (r.mode === "plan") {
+      return planMessages(r);
+    }
+
+    if (r.mode === "handoff") {
+      return handoffMessages(r);
+    }
+
+    const events = r.events || [];
+
+    const grouped: ChatMessage[] = [];
+
+    let bucket: Point[] = [];
+
+    const flush = () => {
+      if (!bucket.length) {
+        return;
+      }
+
+      const body = assistantReply(bucket);
+
+      if (body) {
+        const first = bucket[0];
+
+        const steps = stepsOf(bucket, false);
+
+        grouped.push({
+          id: first.seq,
+          role: "assistant",
+          title: "助手",
+          body,
+          time: ago(bucket.at(-1)?.at || first.at),
+          at: bucket.at(-1)?.at || first.at,
+          ...(steps.length ? { steps } : {}),
+        });
+      }
+
+      bucket = [];
+    };
+
+    for (const event of events) {
+      if (r.mode === "live" && event.kind === "start") {
+        const target = String(
+          event.snapshot?.review_id || event.snapshot?.topic || ""
+        ).trim();
+        if (target) {
+          grouped.push({
+            id: event.seq,
+            role: "user",
+            title: "你",
+            body: target,
+            time: ago(event.at),
+            at: event.at,
+          });
+        }
+        continue;
+      }
+
+      if (isChatUser(event)) {
+        flush();
+
+        if (
+          includeLocalSkip &&
+          localTurns.value.length &&
+          autoRoleRuns.value[r.id] &&
+          !event.snapshot?.decision &&
+          (event.kind === "input" ||
+            event.kind === "frontend" ||
+            event.kind === "design")
+        ) {
+          continue;
+        }
+
+        grouped.push({
+          id: event.seq,
+          role: "user",
+          title: "你",
+          body: userChatBody(event),
+          time: ago(event.at),
+          at: event.at,
+        });
+
+        if (r.mode === "live" && event.kind === "resume") {
+          grouped.push({
+            id: event.seq + 0.5,
+            role: "assistant",
+            title: "助手",
+            body:
+              event.status === "completed"
+                ? "已批准，复核完成。"
+                : "已驳回该复核请求。",
+            time: ago(event.at),
+            at: event.at,
+          });
+        }
+      } else if (controlKinds.has(event.kind)) {
+        flush();
+      } else {
+        bucket.push(event);
+      }
+    }
+
+    flush();
+
+    return grouped;
+  }
+
+  function serverTurns(): ChatMessage[] {
+    return turnsForRun(run.value, true);
+  }
+
+  const turns = computed<ChatMessage[]>(() =>
+    [...serverTurns(), ...localTurns.value]
+      .sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0))
+      .filter((item) => !item.hidden)
+  );
+
+  const visibleTurns = computed(() => {
+    const query = chatQuery.value.trim().toLowerCase();
+
+    if (!query) {
+      return turns.value;
+    }
+
+    const matched = turns.value.filter((item) =>
+      item.body.toLowerCase().includes(query)
+    );
+
+    return matched.length ? matched : turns.value;
+  });
+
+  const liveSteps = computed(() => {
+    const r = run.value;
+
+    if (!r) {
+      return [];
+    }
+
+    let start = 0;
+
+    r.events.forEach((event, index) => {
+      if (isChatUser(event) || controlKinds.has(event.kind)) {
+        start = index + 1;
+      }
+    });
+
+    return stepsOf(r.events.slice(start), r.status === "running");
+  });
+
+  const thinking = computed(
+    () => busy.value || run.value?.status === "running" || typing.value
+  );
+
+  function indexRun(r: Run) {
+    threadIndex.value = {
+      ...threadIndex.value,
+      [r.id]: turnsForRun(r)
+        .map((item) => item.body)
+        .join("\n"),
+    };
+  }
+
+  async function indexThreads() {
+    await Promise.all(
+      list.value.map(async (row) => {
+        if (threadIndex.value[row.id]) {
+          return;
+        }
+
+        try {
+          const { data } = await http.get<Run>("/studio/" + row.id);
+
+          indexRun(data);
+        } catch {
+          // 单条对话检索失败时跳过，不影响其余结果
+        }
+      })
+    );
+  }
+
+  const visibleThreads = computed(() => {
+    const query = chatQuery.value.trim().toLowerCase();
+
+    if (!query) {
+      return list.value;
+    }
+
+    return list.value.filter((row) =>
+      [
+        row.name,
+        row.id,
+        row.status,
+        chatStatus(row.status),
+        row.summary || "",
+        roleLabel(row.summary || ""),
+        threadIndex.value[row.id] || "",
+      ].some((text) => text.toLowerCase().includes(query))
+    );
+  });
+
+  watch(chatQuery, (query) => {
+    if (query.trim()) {
+      void indexThreads();
+    }
+  });
+
+  function markAutoRole(id: string) {
+    if (!pendingRole.value && !applyingRole.value) {
+      return;
+    }
+
+    autoRoleRuns.value = {
+      ...autoRoleRuns.value,
+      [id]: true,
+    };
+
+    sessionStorage.setItem(
+      "studio_auto_role",
+      JSON.stringify(autoRoleRuns.value)
+    );
+  }
+
+  watch(
+    () => [
+      pendingRole.value,
+      interrupt.value?.node,
+      run.value?.status,
+      busy.value,
+    ],
+    async () => {
+      if (
+        !pendingRole.value ||
+        busy.value ||
+        run.value?.status !== "waiting_input" ||
+        !interrupt.value
+      ) {
+        return;
+      }
+
+      const role = pendingRole.value;
+
+      pendingRole.value = "";
+
+      applyingRole.value = true;
+
+      try {
+        await deps.resume(role);
+      } finally {
+        applyingRole.value = false;
+      }
+    }
+  );
+
+  async function startLabChat(role = "") {
+    pendingRole.value = role;
+
+    applyingRole.value = Boolean(role);
+
+    draft.value = JSON.stringify({ mode: "normal" }, null, 2);
+
+    await deps.submit();
+  }
+
+  async function pickChat(option: InterruptOption) {
+    if (busy.value) {
+      return;
+    }
+
+    if (chatAsk.value) {
+      pushLocal("user", option.label);
+
+      chatAsk.value = null;
+
+      if (option.value === "ask:hr") {
+        setChatAsk(
+          "请直接说出你想问的 HR 问题。如果其实是要申请设备，也可以直接选择岗位。",
+          roleChoices
+        );
+
+        return;
+      }
+
+      const role = option.value.replace(/^role:/, "");
+
+      if (interrupt.value && run.value?.status === "waiting_input") {
+        await deps.resume(role);
+        return;
+      }
+
+      await startLabChat(role);
+
+      return;
+    }
+
+    if (run.value?.mode === "handoff" && run.value.status === "waiting_input") {
+      await deps.replyHandoff(option.value);
+      return;
+    }
+
+    await deps.resume(option.value);
+  }
+
+  async function sendChat() {
+    const text = chatDraft.value.trim();
+
+    if (!text || busy.value) {
+      return;
+    }
+
+    if (run.value?.mode === "handoff" && run.value.status === "waiting_input") {
+      const choice = planChoice(text);
+      chatDraft.value = "";
+      if (!choice) {
+        pushLocal("user", text);
+        pushLocal(
+          "assistant",
+          "32G 目前缺货。请选择先借 16G，或者等待 32G。"
+        );
+        return;
+      }
+      await deps.replyHandoff(choice);
+      return;
+    }
+
+    if (graphId.value === "plan") {
+      if (full10.value && run.value?.status === "waiting_input") {
+        if (!planChoice(text)) {
+          pushLocal("user", text);
+          chatDraft.value = "";
+          pushLocal(
+            "assistant",
+            /24\s*g/i.test(text)
+              ? "这次没有 24G 这个方案。32G 目前缺货，你可以先借 16G，或者等 32G。"
+              : "32G 目前缺货。请选择先借 16G，或者等待 32G。"
+          );
+          return;
+        }
+
+        chatDraft.value = "";
+        return deps.resume(text);
+      }
+      const live = text.startsWith("/live ");
+      return deps.submitPlan({
+        text: live ? text.slice(6) : text,
+        live,
+      });
+    }
+    chatDraft.value = "";
+
+    if (chatAsk.value) {
+      pushLocal("user", text);
+
+      const intent = readChatIntent(text);
+
+      const askingHr = chatAsk.value.body.includes("HR 问题");
+
+      chatAsk.value = null;
+
+      if (intent.kind === "role") {
+        if (interrupt.value && run.value?.status === "waiting_input") {
+          await deps.resume(intent.value);
+          return;
+        }
+
+        await startLabChat(intent.value);
+        return;
+      }
+
+      if (askingHr || intent.kind === "question" || /咨询|问题|问/.test(text)) {
+        setChatAsk(
+          "这个问题我先记下了。当前对话主要用于设备申请，没法直接办理 HR 流程。如果要继续申请设备，请选择岗位。",
+          roleChoices
+        );
+
+        return;
+      }
+
+      if (
+        intent.kind === "ambiguous" ||
+        /我是\s*hr|岗位.*hr|hr.*岗位/i.test(text)
+      ) {
+        await startLabChat("HR");
+        return;
+      }
+
+      askHrIntent();
+
+      return;
+    }
+
+    if (interrupt.value) {
+      if (run.value?.status === "waiting_input") {
+        const intent = readChatIntent(text);
+
+        if (intent.kind === "question") {
+          pushLocal("user", text);
+
+          setChatAsk(
+            "你是在确认岗位，还是想先问 HR 问题？如果是岗位，请直接选择或说出岗位名称。",
+            [{ label: "我想咨询 HR 问题", value: "ask:hr" }, ...roleChoices]
+          );
+
+          return;
+        }
+
+        if (intent.kind === "role") {
+          await deps.resume(intent.value);
+          return;
+        }
+
+        if (intent.kind === "ambiguous") {
+          await deps.resume("HR");
+          return;
+        }
+      }
+
+      await deps.resume(text);
+
+      return;
+    }
+
+    pushLocal("user", text);
+
+    if (graphId.value === "lab") {
+      const intent = readChatIntent(text);
+
+      if (intent.kind === "ambiguous") {
+        askHrIntent();
+        return;
+      }
+
+      if (intent.kind === "question") {
+        setChatAsk(
+          "这是设备申请对话。请把具体的 HR 问题发过来；如果要申请设备，请选择岗位。",
+          [{ label: "我想咨询 HR 问题", value: "ask:hr" }, ...roleChoices]
+        );
+
+        return;
+      }
+
+      if (intent.kind === "role") {
+        await startLabChat(intent.value);
+        return;
+      }
+
+      await startLabChat();
+
+      return;
+    }
+
+    if (text.startsWith("{")) {
+      draft.value = text;
+    } else if (graphId.value === "secure-review") {
+      draft.value = JSON.stringify({ review_id: text }, null, 2);
+    } else if (graphId.value === "patent-planner") {
+      draft.value = JSON.stringify({ topic: text }, null, 2);
+    }
+
+    await deps.submit();
+  }
+
+  return {
+    chatQuery,
+    chatDraft,
+    chatChoices,
+    turns,
+    visibleTurns,
+    visibleThreads,
+    liveSteps,
+    thinking,
+    clearChatLocal,
+    indexRun,
+    markAutoRole,
+    pickChat,
+    sendChat,
+  };
+}

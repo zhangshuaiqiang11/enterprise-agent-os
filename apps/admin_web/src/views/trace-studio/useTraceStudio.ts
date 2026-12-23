@@ -1,0 +1,1591 @@
+import { ref, computed, onMounted, onUnmounted, nextTick, watch, useTemplateRef } from "vue";
+
+import { ElMessage, ElMessageBox } from "element-plus";
+
+import http, { getAccessToken } from "../../api/http";
+
+import { invokeAgentApi } from "../../api/agents";
+
+import { getReviewsApi, submitDecisionApi } from "../../api/reviews";
+
+import { useAuthStore } from "../../stores/auth";
+
+import ChatMessageList from "../../components/studio/ChatMessageList.vue";
+
+import { useStudioChat } from "../../composables/useStudioChat";
+
+import type { Interrupt, Point, Row, Run } from "../../types/studio";
+
+import { planChoice, roles10 } from "../../utils/studioChat";
+
+export function useTraceStudio() {
+  type GraphKind = "start" | "node" | "end";
+
+  type GraphNode = {
+    id: string;
+    label: string;
+    kind: GraphKind;
+  };
+
+  type Field = {
+    key: string;
+    value: string;
+  };
+
+  type Step = {
+    id: string;
+    at: string;
+    fields: Field[];
+    status: string;
+  };
+
+  const auth = useAuthStore();
+
+  const list = ref<Row[]>([]);
+
+  const run = ref<Run>();
+
+  const selected = ref(0);
+
+  const active = ref("");
+
+  const busy = ref(false);
+
+  const link = ref("");
+
+  const graphId = ref("secure-review");
+
+  const view = ref<"graph" | "chat">("chat");
+
+  const pane = ref<"interact" | "trace">("interact");
+
+  const picked = ref("prepare_review");
+
+  const raw = ref(true);
+
+  const draft = ref('{\n  "review_id": "review-001"\n}');
+
+  const language = ref<"zh-CN" | "en-US">("zh-CN");
+
+  const humanDraft = ref("");
+
+  const labNodes = [
+    "岗位确认",
+    "设备选型 Skill",
+    "库存工具",
+    "采购审批",
+    "生成建议",
+  ];
+
+  const graphs: Record<string, GraphNode[]> = {
+    plan: [],
+    "secure-review": [
+      { id: "__start__", label: "__start__", kind: "start" },
+      { id: "prepare_review", label: "prepare_review", kind: "node" },
+      { id: "human_review", label: "human_review", kind: "node" },
+      { id: "__end__", label: "__end__", kind: "end" },
+    ],
+
+    "patent-planner": [
+      { id: "__start__", label: "__start__", kind: "start" },
+      { id: "patent-planner", label: "patent-planner", kind: "node" },
+      { id: "__end__", label: "__end__", kind: "end" },
+    ],
+
+    lab: [
+      { id: "__start__", label: "__start__", kind: "start" },
+      ...labNodes.map((name) => ({
+        id: name,
+        label: name,
+        kind: "node" as const,
+      })),
+      { id: "__end__", label: "__end__", kind: "end" },
+    ],
+  };
+
+  const samples: Record<string, string> = {
+    plan: JSON.stringify(
+      {
+        text: "前端新人入职，给出设备、账号和知识库建议",
+        live: false,
+        concurrency: 2,
+        scenario: "normal",
+      },
+      null,
+      2
+    ),
+    "secure-review": '{\n  "review_id": "review-001"\n}',
+
+    "patent-planner": '{\n  "topic": "固态电池电解质"\n}',
+
+    lab: '{\n  "mode": "normal"\n}',
+  };
+
+  const final = [
+    "completed",
+    "partial",
+    "failed",
+    "rejected",
+    "denied",
+    "cancelled",
+  ];
+  const labels: Record<string, string> = {
+    frontend: "前端 · 16GB",
+    design: "设计 · 32GB",
+    approve: "批准",
+    reject: "驳回",
+    pause: "暂停",
+    resume: "继续",
+    step: "立即推进",
+    cancel: "取消任务",
+  };
+
+  const nodes = computed(() => graphs[graphId.value] || graphs["secure-review"]);
+
+  const point = computed(
+    () => run.value?.events[(selected.value || run.value.rev) - 1]
+  );
+
+  const currentNode = computed(
+    () =>
+      nodes.value.find((item) => item.id === picked.value) ||
+      nodes.value[1] ||
+      nodes.value[0]
+  );
+
+  const sourceNode = computed(() => {
+    const index = nodes.value.findIndex(
+      (item) => item.id === currentNode.value?.id
+    );
+
+    return index > 0 ? nodes.value[index - 1] : undefined;
+  });
+
+  const targetNode = computed(() => {
+    const index = nodes.value.findIndex(
+      (item) => item.id === currentNode.value?.id
+    );
+
+    return index >= 0 ? nodes.value[index + 1] : undefined;
+  });
+
+  const threadLabel = computed(() => run.value?.id || "未开始");
+
+  const parsedDraft = computed(() => {
+    try {
+      return JSON.stringify(JSON.parse(draft.value), null, 2);
+    } catch {
+      return draft.value;
+    }
+  });
+
+  const interrupt = computed<Interrupt | null>(() => {
+    const r = run.value;
+
+    if (!r || r.mode === "handoff" || final.includes(r.status)) {
+      return null;
+    }
+
+    const stored = r.state.interrupt;
+
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+      const item = stored as Record<string, unknown>;
+
+      const options = Array.isArray(item.options)
+        ? item.options.map((option) => {
+            if (option && typeof option === "object" && "value" in option) {
+              const row = option as Record<string, unknown>;
+              return {
+                label: String(row.label || row.value),
+                value: String(row.value),
+              };
+            }
+
+            return {
+              label: String(option),
+              value: String(option),
+            };
+          })
+        : [];
+
+      return {
+        node: String(item.node || ""),
+        message: String(item.message || "需要人工介入"),
+        options,
+      };
+    }
+
+    if (
+      r.mode === "live" &&
+      r.status === "waiting_approval" &&
+      auth.canReview &&
+      r.name === "secure-review" &&
+      r.state.thread
+    ) {
+      return {
+        node: "human_review",
+        message:
+          "请确认是否批准。可选择建议项，也可以直接输入批准、驳回或补充说明。",
+        options: [
+          { label: "批准", value: "approve" },
+          { label: "驳回", value: "reject" },
+        ],
+      };
+    }
+
+    if (r.mode !== "live" && r.status === "waiting_input") {
+      return {
+        node: "岗位确认",
+        message: "请确认岗位。可选择建议项，也可以直接输入。",
+        options: [
+          { label: "前端 · 16GB", value: "frontend" },
+          { label: "设计 · 32GB", value: "design" },
+          { label: "HR", value: "HR" },
+          { label: "HRBP", value: "HRBP" },
+        ],
+      };
+    }
+
+    if (r.mode !== "live" && r.status === "waiting_approval" && auth.canReview) {
+      return {
+        node: "采购审批",
+        message:
+          "请确认是否批准。可选择建议项，也可以直接输入批准、驳回或补充说明。",
+        options: [
+          { label: "批准", value: "approve" },
+          { label: "驳回", value: "reject" },
+        ],
+      };
+    }
+
+    return null;
+  });
+
+  const runtimeActions = computed(() => {
+    const r = run.value;
+
+    if (!r || r.mode === "live" || final.includes(r.status)) {
+      return [];
+    }
+
+    if (r.status === "running") {
+      return ["pause", "step", "cancel"];
+    }
+
+    if (r.status === "paused") {
+      return ["resume", "cancel"];
+    }
+
+    if (r.status === "waiting_input" || r.status === "waiting_approval") {
+      return ["cancel"];
+    }
+
+    return [];
+  });
+
+  // =====================================================
+  // Planner 依赖图数据结构
+  // =====================================================
+
+  type Dag = {
+    deps: Record<string, string[]>;
+
+    layers: string[][];
+  };
+
+  // =====================================================
+  // 根据后端返回的层级计算节点位置
+  // =====================================================
+
+  const full10 = computed(() => run.value?.mode === "plan" && run.value.state.full === true);
+  const fault10 = ref("normal");
+  const labOpen = ref(false);
+  const historyOpen = ref(false);
+  const narrow = ref(false);
+  const focusPane = ref<"main" | "trace">("main");
+  let narrowMedia: MediaQueryList | undefined;
+  function syncNarrow() {
+    narrow.value = narrowMedia?.matches ?? false;
+    if (!narrow.value) historyOpen.value = false;
+  }
+  const {
+    chatQuery,
+    chatDraft,
+    chatChoices,
+    turns,
+    visibleTurns,
+    visibleThreads,
+    liveSteps,
+    thinking,
+    clearChatLocal,
+    indexRun,
+    markAutoRole,
+    pickChat,
+    sendChat,
+  } = useStudioChat({
+    run,
+    interrupt,
+    full10,
+    busy,
+    graphId,
+    draft,
+    list,
+    resume,
+    replyHandoff: (choice) => send07("design", choice),
+    submit,
+    submitPlan,
+  });
+  const chatList = useTemplateRef<InstanceType<typeof ChatMessageList>>("chatList");
+  function onChatSubmit() {
+    chatList.value?.follow();
+    void sendChat();
+  }
+  const done10 = computed(() => {
+    const states = (run.value?.state.states ?? {}) as Record<string,string>;
+    return Object.keys(roles10).filter(id => states[id] === "completed").length;
+  });
+  async function start10() {
+    if (busy.value || (run.value && !final.includes(run.value.status))) return;
+    fresh();
+    applyGraph("plan");
+    view.value = "graph";
+    await submitPlan({text:"设计岗入职，设备、账号和知识库", full:true, live:false,
+      concurrency:2, scenario:fault10.value});
+  }
+  function jump10(seq:number) {
+    view.value = "graph";
+    pane.value = "trace";
+    auditOpen.value = false;
+    focusPane.value = "trace";
+    selected.value = seq;
+    step07.value = seq;
+    void nextTick(() => document.getElementById("evt10-" + seq)?.scrollIntoView({block:"nearest"}));
+  }
+
+  const planNodes = computed(() => {
+    const dag = run.value?.state.dag as Dag | undefined;
+
+    const states = (run.value?.state.states || {}) as Record<string, string>;
+
+    const rows = dag ? [["planner"], ...dag.layers, ["summary"]] : [["planner"]];
+
+    return rows.flatMap((row, i) =>
+      row.map((id, j) => ({
+        id,
+
+        status: states[id] || "pending",
+
+        x: 240 + (j - (row.length - 1) / 2) * 220,
+
+        y: 40 + 88 * i,
+
+        parents:
+          id === "planner"
+            ? []
+            : id === "summary"
+            ? rows[i - 1]
+            : dag?.deps[id]?.length
+            ? dag.deps[id]
+            : ["planner"],
+      }))
+    );
+  });
+
+  // =====================================================
+  // 并发节点时间信息
+  // =====================================================
+
+  type Timing = {
+    phase?: string;
+
+    start_ms?: number;
+
+    end_ms?: number;
+
+    ms?: number;
+  };
+
+  // =====================================================
+  // 获取节点自身状态
+  // =====================================================
+
+  function eventPhase(e: Point) {
+    if (run.value?.mode !== "plan") {
+      return e.status;
+    }
+
+    return (e.snapshot.frame as Timing | undefined)?.phase ?? e.status;
+  }
+
+  function eventBrief(e: Point) {
+    const frame = e.snapshot.frame as
+      | { phase?: string; message?: string; ms?: number }
+      | undefined;
+    const node = roles10[e.node] || e.node;
+    const phase = frame?.phase || e.status;
+    const message = String(frame?.message || "").trim();
+    return { node, phase, message };
+  }
+
+  // =====================================================
+  // 根据真实起止时间生成瀑布图
+  // =====================================================
+
+  const bars = computed(() => {
+    const rows = (run.value?.events ?? []).flatMap((event) => {
+      if (!["agent.end", "agent.error"].includes(event.kind)) {
+        return [];
+      }
+
+      const frame = event.snapshot.frame as Timing | undefined;
+
+      if (frame?.start_ms == null || frame.end_ms == null) {
+        return [];
+      }
+
+      return [
+        {
+          id: event.node,
+
+          seq: event.seq,
+
+          start: frame.start_ms,
+
+          end: frame.end_ms,
+
+          failed: event.kind === "agent.error",
+        },
+      ];
+    });
+
+    const span = Math.max(
+      1,
+
+      ...rows.map((row) => row.end)
+    );
+
+    return rows
+
+      .sort((a, b) => a.start - b.start)
+
+      .map((row) => ({
+        ...row,
+
+        left: (100 * row.start) / span + "%",
+
+        width: (100 * (row.end - row.start)) / span + "%",
+      }));
+  });
+
+  // =====================================================
+  // 动态节点颜色
+  // =====================================================
+
+  function nodeColor(status: string) {
+    const colors: Record<string, string> = {
+      running: "#bfdbfe",
+      waiting_input: "#fef3c7",
+
+      completed: "#dcfce7",
+
+      partial: "#fef3c7",
+
+      failed: "#fee2e2",
+
+      skipped: "#e2e8f0",
+
+      cancelled: "#e2e8f0",
+    };
+
+    return colors[status] ?? "white";
+  }
+
+  // =====================================================
+  // 根据真实依赖关系自动生成连接线
+  // =====================================================
+
+  const planEdges = computed(() => {
+    const nodes = planNodes.value;
+
+    return nodes.flatMap((b) =>
+      b.parents.map((id) => ({
+        a: nodes.find((n) => n.id === id)!,
+
+        b,
+      }))
+    );
+  });
+
+  // =====================================================
+  // 点击节点查看最新执行事件
+  // =====================================================
+
+  // Day04/06 · Read only the audited projection, never infer missing usage.
+  type Audit = {
+    fields: string[];
+    filtered: string[];
+    options: string[];
+    memory: string;
+    tokens: {
+      limit: number;
+      estimate?: number;
+      cap?: number;
+      mode: string;
+      input?: number;
+      output?: number;
+    };
+  };
+  type AuditFrame = { audit?: Audit; error?: string; blocked_by?: string[] };
+  const auditOpen = ref(false);
+  const auditNode = ref("");
+  const auditEvents = computed(() => {
+    const latest = new Map<string, Point>();
+    if (run.value?.mode === "plan") {
+      for (const e of run.value.events) {
+        const f = e.snapshot.frame as AuditFrame | undefined;
+        if (f?.audit || e.kind === "agent.skip") latest.set(e.node, e);
+      }
+    }
+    return Array.from(latest.values());
+  });
+  const auditRows = computed(() =>
+    auditEvents.value.map((e) => {
+      const frame = e.snapshot.frame as AuditFrame;
+      return { e, frame, a: frame?.audit, t: frame?.audit?.tokens };
+    })
+  );
+  const focusedAudit = computed(
+    () =>
+      auditRows.value.find((row) => row.e.node === auditNode.value) ??
+      auditRows.value.at(-1)
+  );
+  const auditTotal = computed(() => {
+    let used = 0,
+      estimated = 0,
+      missing = 0,
+      blocked = 0;
+    for (const { t } of auditRows.value) {
+      if (!t) continue;
+      if (t.mode === "actual") used += (t.input ?? 0) + (t.output ?? 0);
+      else if (t.mode === "unknown") missing++;
+      else if (t.mode === "blocked") blocked++;
+      estimated += t.estimate ?? 0;
+    }
+    return { used, estimated, missing, blocked };
+  });
+  const auditLabel: Record<string, string> = {
+    actual: "网关实报",
+    unknown: "用量未知",
+    offline: "离线推演",
+    blocked: "预算拦截",
+    pending: "等待回执",
+    hit: "命中偏好",
+    miss: "无有效记忆",
+    override: "本次指定",
+    clear: "请求清除",
+    none: "不读取",
+    skipped: "依赖未满足",
+  };
+  function showAudit(node = "") {
+    view.value = "graph";
+    pane.value = "trace";
+    auditOpen.value = true;
+    auditNode.value = node;
+    focusPane.value = "trace";
+  }
+  watch(active, () => {
+    auditOpen.value = false;
+    auditNode.value = "";
+  });
+
+  function inspectPlan(id: string) {
+    pane.value = "trace";
+    focusPane.value = "trace";
+
+    const hit = [...(run.value?.events || [])]
+      .reverse()
+      .find((event) => event.node === id);
+
+    if (!hit) {
+      return void ElMessage.info("此节点尚无执行事件");
+    }
+
+    selected.value = hit.seq;
+    if (auditRows.value.some((row) => row.e.node === id)) showAudit(id);
+    else auditOpen.value = false;
+  }
+
+  // =====================================================
+  // 统一提交规划任务
+  // =====================================================
+
+  async function submitPlan(payload: Record<string, unknown>) {
+    if (busy.value || run.value?.status === "running") {
+      ElMessage.warning("请等待完成或先取消");
+
+      return;
+    }
+
+    busy.value = true;
+
+    try {
+      const { data } = await http.post<{
+        id: string;
+      }>(
+        "/studio/plan",
+
+        payload
+      );
+
+      chatDraft.value = "";
+
+      void open(data.id);
+
+      await history();
+    } catch {
+      // 使用现有HTTP错误拦截器
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  const steps = computed<Step[]>(() => {
+    const r = run.value;
+
+    if (!r) {
+      return [];
+    }
+
+    return nodes.value
+      .map((node) => ({
+        id: node.id,
+        at: stamp(r, node.id),
+        fields: fieldsOf(r, node.id),
+        status: mark(r, node.id),
+      }))
+      .filter((item) => item.fields.length || item.status !== "idle");
+  });
+
+  let abort: AbortController | undefined;
+
+  function text(value: unknown) {
+    if (value == null || value === "") {
+      return "";
+    }
+
+    if (typeof value === "string") {
+      return value;
+    }
+
+    return JSON.stringify(value);
+  }
+
+  function pick(state: Record<string, unknown>, keys: string[]) {
+    return keys
+      .map((key) => ({
+        key,
+        value: text(state[key]),
+      }))
+      .filter((item) => item.value);
+  }
+
+  function trail(r: Run) {
+    const index = [...r.events].map((item) => item.kind).lastIndexOf("retry");
+
+    return index >= 0 ? r.events.slice(index) : r.events;
+  }
+
+  function latest(r: Run) {
+    return trail(r).at(-1)?.snapshot || r.state;
+  }
+
+  function stamp(r: Run, id: string) {
+    const hit = [...trail(r)].reverse().find((item) => owns(r, item, id));
+
+    return hit?.at || trail(r)[0]?.at || r.events[0]?.at || "";
+  }
+
+  function owns(r: Run, event: Point, id: string) {
+    if (id === "__start__") {
+      return event.node === "入口";
+    }
+
+    if (id === "__end__") {
+      return final.includes(event.status);
+    }
+
+    if (r.mode === "live") {
+      if (id === "prepare_review" || id === r.name) {
+        return event.kind === "agent.return" || event.node === r.name;
+      }
+
+      return event.node === id;
+    }
+
+    return event.node === id;
+  }
+
+  function mark(r: Run | undefined, id: string) {
+    if (!r) {
+      return "idle";
+    }
+
+    if (r.state.skipped?.includes(id)) {
+      return "skip";
+    }
+
+    if (id === "__start__") {
+      return "done";
+    }
+
+    if (id === "__end__") {
+      return final.includes(r.status) ? r.status : "idle";
+    }
+
+    if (r.mode === "live") {
+      if (id === "prepare_review" || id === r.name) {
+        return r.events.some((item) => item.kind === "agent.return")
+          ? ["failed", "denied"].includes(r.status)
+            ? r.status
+            : "done"
+          : "current";
+      }
+
+      if (id === "human_review") {
+        if (r.status === "waiting_approval") {
+          return "current";
+        }
+
+        if (r.state.decision || final.includes(r.status)) {
+          return r.status === "rejected" ? "rejected" : "done";
+        }
+
+        return "idle";
+      }
+    }
+
+    const index = labNodes.indexOf(id);
+
+    if (index < 0) {
+      return "idle";
+    }
+
+    if (r.state.pos === index && !final.includes(r.status)) {
+      return "current";
+    }
+
+    if (trail(r).some((item) => item.node === id) || r.state.pos > index) {
+      return final.includes(r.status) &&
+        ["failed", "denied", "rejected", "cancelled"].includes(r.status) &&
+        r.state.pos === index
+        ? r.status
+        : "done";
+    }
+
+    return "idle";
+  }
+
+  function snapshotOf(r: Run, id: string) {
+    const hit = [...trail(r)].reverse().find((item) => owns(r, item, id));
+
+    if (!hit && id !== "__start__") {
+      return {};
+    }
+
+    return {
+      ...(hit?.snapshot || latest(r)),
+    };
+  }
+
+  function fieldsOf(r: Run, id: string): Field[] {
+    const state = snapshotOf(r, id);
+
+    if (id === "__start__") {
+      if (r.mode === "live") {
+        return pick(state, ["review_id", "topic", "language"]);
+      }
+
+      return pick(
+        {
+          mode: r.mode,
+          ...state,
+        },
+        ["mode", "role"]
+      );
+    }
+
+    if (id === "__end__") {
+      if (!final.includes(r.status)) {
+        return [];
+      }
+
+      return pick(
+        {
+          status: r.status,
+          ...state,
+        },
+        ["status", "result", "decision", "phase"]
+      );
+    }
+
+    if (id === "prepare_review") {
+      return pick(state, ["language", "phase", "review_id"]);
+    }
+
+    if (id === "human_review") {
+      return pick(state, ["decision", "comment", "reviewed_by", "phase"]);
+    }
+
+    if (id === "patent-planner" || id === r.name) {
+      return pick(state, ["topic", "plan", "phase", "status"]);
+    }
+
+    if (id === "岗位确认") {
+      return pick(state, ["role", "role_input"]);
+    }
+
+    if (id === "设备选型 Skill") {
+      return pick(state, ["skill", "ram"]);
+    }
+
+    if (id === "库存工具") {
+      return pick(state, ["stock", "tool_calls"]);
+    }
+
+    if (id === "采购审批") {
+      return pick(state, ["decision", "comment"]);
+    }
+
+    if (id === "生成建议") {
+      return pick(state, ["result"]);
+    }
+
+    return pick(state, Object.keys(state).slice(0, 6));
+  }
+
+  function applyGraph(id: string) {
+    graphId.value = graphs[id] ? id : "lab";
+
+    draft.value = samples[graphId.value];
+
+    picked.value = nodes.value[1]?.id || "__start__";
+  }
+
+  function selectValue(event: Event) {
+    const target = event.target;
+
+    return target instanceof HTMLSelectElement ? target.value : "";
+  }
+
+  function onGraphChange(event: Event) {
+    const id = selectValue(event);
+
+    if (id) {
+      choose(id);
+    }
+  }
+
+  function onThreadChange(event: Event) {
+    const id = selectValue(event);
+
+    if (id) {
+      void open(id);
+    }
+  }
+
+  function choose(id: string) {
+    if (busy.value) {
+      return;
+    }
+    clearChatLocal();
+    applyGraph(id);
+
+    active.value = "";
+
+    run.value = undefined;
+
+    selected.value = 0;
+
+    abort?.abort();
+  }
+
+  function focus(id: string) {
+    picked.value = id;
+
+    const hit = run.value?.events.find(
+      (item) => run.value && owns(run.value, item, id)
+    );
+
+    if (hit) {
+      selected.value = hit.seq;
+    }
+
+    pane.value = "interact";
+
+    void nextTick(() => {
+      document.getElementById("step-" + id)?.scrollIntoView({
+        block: "nearest",
+        behavior: "smooth",
+      });
+    });
+  }
+
+  function readDraft() {
+    try {
+      const value = JSON.parse(draft.value);
+
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        throw Error("object");
+      }
+
+      return value as Record<string, unknown>;
+    } catch {
+      ElMessage.warning("请输入合法的 JSON 对象");
+
+      return;
+    }
+  }
+
+  async function history() {
+    const { data } = await http.get<Row[]>("/studio");
+
+    list.value = data;
+  }
+
+  function show(r: Run) {
+    if (r.id !== active.value || (run.value && run.value.rev > r.rev)) {
+      return;
+    }
+
+    run.value = r;
+
+    indexRun(r);
+
+    const row = list.value.find((item) => item.id === r.id);
+
+    if (row) {
+      row.status = r.status;
+    }
+  }
+
+  function current() {
+    return run.value;
+  }
+
+  async function open(id: string) {
+    abort?.abort();
+
+    abort = new AbortController();
+
+    const signal = abort.signal;
+
+    active.value = id;
+
+    selected.value = 0;
+
+    run.value = undefined;
+
+    link.value = "读取中";
+
+    try {
+      const { data } = await http.get<Run>("/studio/" + id);
+
+      if (signal.aborted || active.value !== id) {
+        return;
+      }
+
+      step07.value = null;
+
+      if (data.mode === "handoff") {
+        clearChatLocal();
+      } else {
+        applyGraph(
+          data.mode === "plan" ? "plan" : data.mode === "live" ? data.name : "lab"
+        );
+      }
+
+      if (data.mode === "plan") {
+        clearChatLocal();
+
+        pane.value = "trace";
+
+        draft.value = JSON.stringify(
+          {
+            text: data.state.text || data.state.goal,
+            ...(data.state.full ? { full:true } : {}),
+
+            live: data.state.live,
+
+            concurrency: data.state.concurrency ?? 2,
+
+            scenario: data.state.scenario ?? "normal",
+            ...(data.state.token_budget != null
+              ? { token_budget: data.state.token_budget }
+              : {}),
+          },
+
+          null,
+
+          2
+        );
+      }
+      show(data);
+
+      while (!signal.aborted) {
+        const r: Run | undefined = current();
+
+        if (!r || final.includes(r.status)) {
+          link.value = "已结束";
+
+          return;
+        }
+
+        const res = await fetch(
+          "/api/v1/studio/" + id + "/stream?after=" + r.rev,
+
+          {
+            headers: {
+              Authorization: "Bearer " + getAccessToken(),
+            },
+
+            signal,
+          }
+        );
+
+        if (!res.ok || !res.body) {
+          throw Error(String(res.status));
+        }
+
+        link.value = "实时跟踪";
+
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+
+        let buf = "";
+
+        while (!signal.aborted) {
+          const { done, value } = await reader.read();
+
+          if (done) {
+            break;
+          }
+
+          buf += value;
+
+          const frames = buf.split("\n\n");
+
+          buf = frames.pop() || "";
+
+          for (const frame of frames) {
+            const line = frame
+              .split("\n")
+              .find((item) => item.startsWith("data: "));
+
+            if (line && !signal.aborted) {
+              show(JSON.parse(line.slice(6)));
+            }
+          }
+        }
+      }
+    } catch {
+      if (!signal.aborted) {
+        link.value = "连接断开，请点刷新";
+      }
+    }
+  }
+
+  async function start(mode: string) {
+    busy.value = true;
+
+    try {
+      const { data } = await http.post("/studio/lab?mode=" + mode);
+
+      markAutoRole(data.id);
+
+      await history();
+
+      void open(data.id);
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function invokeLive(payload: Record<string, unknown>) {
+    const result = await invokeAgentApi(graphId.value, {
+      input: payload,
+      language: language.value,
+    });
+
+    await history();
+
+    const row =
+      list.value.find((item) => item.name === graphId.value) || list.value[0];
+
+    if (row) {
+      void open(row.id);
+    }
+
+    if (result.status === "waiting_input") {
+      ElMessage.success("工作流已进入人工审批");
+    }
+  }
+
+  async function submit() {
+    if (busy.value) {
+      return;
+    }
+
+    const payload = readDraft();
+
+    if (!payload) {
+      return;
+    }
+    if (graphId.value === "plan") {
+      return submitPlan(payload);
+    }
+
+    if (graphId.value === "lab") {
+      const mode = payload.mode === "deny" ? "deny" : "normal";
+
+      await start(mode);
+      return;
+    }
+
+    busy.value = true;
+
+    try {
+      await invokeLive(payload);
+    } catch {
+      // HTTP错误由已有拦截器统一提示
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  function asDecision(value: string) {
+    const text = value.trim();
+
+    const low = text.toLowerCase();
+
+    if (
+      ["approve", "approved", "yes", "批准", "同意", "通过"].includes(low) ||
+      text.includes("批准") ||
+      text.includes("同意")
+    ) {
+      return "approve" as const;
+    }
+
+    if (
+      ["reject", "rejected", "no", "驳回", "拒绝", "不通过"].includes(low) ||
+      text.includes("驳回") ||
+      text.includes("拒绝")
+    ) {
+      return "reject" as const;
+    }
+
+    return;
+  }
+
+  function liveInput() {
+    const r = run.value;
+
+    const stored = r?.state.input;
+
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+      return stored as Record<string, unknown>;
+    }
+
+    if (typeof r?.state.review_id === "string") {
+      return {
+        review_id: r.state.review_id,
+      };
+    }
+
+    if (typeof r?.state.topic === "string") {
+      return {
+        topic: r.state.topic,
+      };
+    }
+
+    return readDraft();
+  }
+
+  async function act(
+    action: string,
+    extra: {
+      node?: string;
+      value?: unknown;
+    } = {}
+  ) {
+    const r = run.value;
+
+    if (!r || busy.value) {
+      return;
+    }
+
+    busy.value = true;
+
+    try {
+      if (r.mode === "live") {
+        if (action === "rerun" || action === "retry" || action === "fork") {
+          const payload =
+            action === "fork" ? readDraft() || liveInput() : liveInput();
+
+          if (!payload) {
+            return;
+          }
+
+          busy.value = false;
+
+          await invokeLive(payload);
+
+          return;
+        }
+
+        const decision =
+          action === "input"
+            ? asDecision(String(extra.value || ""))
+            : action === "approve" || action === "reject"
+            ? action
+            : undefined;
+
+        if (!r.state.thread || !decision) {
+          ElMessage.warning("请输入批准或驳回，也可以附带说明");
+          return;
+        }
+
+        const item = (await getReviewsApi()).items.find(
+          (x) => x.thread_id === r.state.thread
+        );
+
+        if (!item) {
+          await ElMessageBox.alert("请到审批中心核对该任务");
+
+          return;
+        }
+
+        await ElMessageBox.confirm(
+          "真实审批 " +
+            item.review_id +
+            " · " +
+            item.title +
+            " · " +
+            labels[decision]
+        );
+
+        await submitDecisionApi(r.state.thread, decision);
+      } else {
+        const { data } = await http.post<{ id?: string }>(
+          "/studio/" + r.id + "/command",
+
+          {
+            rev: r.rev,
+            action,
+            node: extra.node,
+            value: extra.value,
+          }
+        );
+
+        if (data.id && data.id !== r.id) {
+          await history();
+
+          busy.value = false;
+
+          void open(data.id);
+
+          return;
+        }
+      }
+    } catch {
+      // HTTP错误由已有拦截器统一提示
+      // 用户关闭确认框也会进入这里
+    } finally {
+      busy.value = false;
+
+      if (active.value === r.id) {
+        void open(r.id);
+      }
+    }
+  }
+
+  async function resume(value?: string) {
+    let text = (value ?? humanDraft.value).trim();
+
+    if (!text) {
+      ElMessage.warning("请选择建议项，或直接输入人工结果");
+      return;
+    }
+
+    if (full10.value && run.value?.status === "waiting_input") {
+      const choice = planChoice(text);
+
+      if (!choice) {
+        ElMessage.info("请选择「先借 16G」或「等待 32G」，也可以直接这样回复");
+        return;
+      }
+
+      text = choice;
+    }
+
+    await act("input", { value: text });
+
+    humanDraft.value = "";
+  }
+
+  async function retryNode() {
+    if (!run.value) {
+      return;
+    }
+
+    await act("retry", { node: picked.value });
+  }
+
+  async function forkNode() {
+    if (!run.value) {
+      return;
+    }
+
+    await act("fork", { node: picked.value });
+  }
+
+  async function rerunGraph() {
+    if (!run.value) {
+      return;
+    }
+
+    await act("rerun");
+  }
+
+  function fresh() {
+    abort?.abort();
+
+    active.value = "";
+
+    run.value = undefined;
+
+    selected.value = 0;
+
+    link.value = "";
+
+    draft.value = samples[graphId.value];
+
+    clearChatLocal();
+  }
+
+  async function removeThreads(ids: string[]) {
+    if (!ids.length || busy.value) return;
+
+    busy.value = true;
+
+    try {
+      if (ids.length === 1) {
+        await http.delete("/studio/" + ids[0]);
+      } else {
+        await http.post("/studio/delete", { ids });
+      }
+
+      const removed = new Set(ids);
+
+      await history();
+
+      if (removed.has(active.value)) {
+        if (list.value.length) {
+          clearChatLocal();
+          void open(list.value[0].id);
+        } else {
+          fresh();
+        }
+      }
+
+      ElMessage.success(
+        ids.length === 1 ? "已删除对话" : `已删除 ${ids.length} 条对话`
+      );
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function clearThreads() {
+    if (busy.value) return;
+
+    busy.value = true;
+
+    try {
+      await http.post("/studio/delete", { clear_all: true });
+
+      await history();
+
+      fresh();
+
+      ElMessage.success("已清空全部对话");
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  watch(
+    () => interrupt.value?.node,
+    () => {
+      humanDraft.value = "";
+    }
+  );
+
+  onMounted(async () => {
+    narrowMedia = window.matchMedia("(max-width: 860px)");
+    syncNarrow();
+    narrowMedia.addEventListener("change", syncNarrow);
+
+    await history();
+
+    if (!active.value && list.value[0]) {
+      void open(list.value[0].id);
+    }
+  });
+
+  onUnmounted(() => {
+    active.value = "";
+
+    abort?.abort();
+
+    narrowMedia?.removeEventListener("change", syncNarrow);
+  });
+  // =====================================================
+  // Day04-07 Handoff
+  // =====================================================
+
+  const is07 = computed(() => run.value?.mode === "handoff");
+
+  // 当前选中的观测事件
+  const step07 = ref<number | null>(null);
+
+  // 默认展示最新事件
+  const point07 = computed(() => {
+    const events = run.value?.events ?? [];
+
+    return events.find((e) => e.seq === step07.value) ?? events.at(-1);
+  });
+
+  // 发起任务或恢复任务
+  async function send07(role: string, choice?: string) {
+    if (busy.value) return;
+
+    const r = run.value;
+
+    busy.value = true;
+
+    try {
+      const { data } =
+        choice && r
+          ? await http.post("/studio/" + r.id + "/handoff", {
+              choice,
+              rev: r.rev,
+            })
+          : await http.post("/studio/handoff/start", {
+              role,
+            });
+
+      // 更新历史任务列表
+      await history();
+
+      // 使用已有 SSE 实时观测
+      void open(data.id);
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  // 获取当前节点的远程调用记录
+  function rpc07(e: Point) {
+    return (e.snapshot.rpc ?? []) as {
+      op: string;
+
+      task: string;
+
+      http: number | string;
+
+      replay: boolean;
+    }[];
+  }
+
+  return {
+    list,
+    run,
+    selected,
+    active,
+    busy,
+    link,
+    graphId,
+    view,
+    pane,
+    picked,
+    raw,
+    draft,
+    language,
+    humanDraft,
+    final,
+    labels,
+    nodes,
+    point,
+    currentNode,
+    sourceNode,
+    targetNode,
+    threadLabel,
+    parsedDraft,
+    interrupt,
+    runtimeActions,
+    full10,
+    fault10,
+    labOpen,
+    historyOpen,
+    narrow,
+    focusPane,
+    onChatSubmit,
+    done10,
+    start10,
+    jump10,
+    planNodes,
+    eventPhase,
+    eventBrief,
+    bars,
+    nodeColor,
+    planEdges,
+    auditOpen,
+    auditNode,
+    auditRows,
+    focusedAudit,
+    auditTotal,
+    auditLabel,
+    showAudit,
+    inspectPlan,
+    steps,
+    mark,
+    onGraphChange,
+    onThreadChange,
+    focus,
+    history,
+    open,
+    submit,
+    act,
+    resume,
+    retryNode,
+    forkNode,
+    rerunGraph,
+    fresh,
+    removeThreads,
+    clearThreads,
+    is07,
+    step07,
+    point07,
+    send07,
+    rpc07,
+    chatQuery,
+    chatDraft,
+    chatChoices,
+    turns,
+    visibleTurns,
+    visibleThreads,
+    liveSteps,
+    thinking,
+    clearChatLocal,
+    pickChat,
+  };
+}

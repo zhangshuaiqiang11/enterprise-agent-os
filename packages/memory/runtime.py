@@ -593,7 +593,12 @@ class MemoryRuntime:
 
         return "agent-memory:v1:" + digest
 
-    async def dispatch_outbox_once(self, limit=50):
+    async def dispatch_outbox_once(
+        self,
+        limit=50,
+        *,
+        tenant_id=None,
+    ):
 
         async with self.pool.acquire() as conn:
 
@@ -605,6 +610,10 @@ class MemoryRuntime:
                         SELECT event_id
                         FROM agent_memory_outbox
                         WHERE processed_at IS NULL
+                          AND (
+                            $2::text IS NULL
+                            OR tenant_id = $2
+                          )
                           AND (
                               claimed_at IS NULL
                               OR claimed_at <
@@ -623,6 +632,7 @@ class MemoryRuntime:
                     RETURNING o.event_id, o.memory_id
                     """,
                     limit,
+                    tenant_id,
                 )
 
         processed = 0

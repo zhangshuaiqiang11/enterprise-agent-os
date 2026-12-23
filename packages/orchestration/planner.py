@@ -161,6 +161,39 @@ WORDS = {
     "kb": "知识库",
 }
 
+ROLES = (
+    "前端",
+    "后端",
+    "测试",
+    "运维",
+    "算法",
+    "数据",
+    "产品",
+    "设计",
+    "运营",
+    "市场",
+    "销售",
+    "客服",
+    "HRBP",
+    "HR",
+    "财务",
+    "法务",
+    "行政",
+    "采购",
+    "专利代理",
+    "商标",
+)
+
+
+def find_roles(raw):
+
+    upper = raw.upper()
+
+    found = [role for role in ROLES if role in upper]
+
+    # HR 被 HRBP 包含时只保留更具体的岗位
+    return [role for role in found if not any(role != other and role in other for other in found)]
+
 # =====================================================
 # 每个Agent允许读取的标签、上游结果
 # =====================================================
@@ -198,15 +231,13 @@ RULES = {
 def safe_goal(raw):
 
     words = (
-        "前端",
-        "设计",
         "远程",
         "重度编译",
         "出差",
         *WORDS.values(),
     )
 
-    return "入职 " + " ".join(word for word in words if word in raw)
+    return "入职 " + " ".join([*find_roles(raw), *(word for word in words if word in raw)])
 
 
 # =====================================================
@@ -230,10 +261,7 @@ def project(
 
     role = facts["role"]
 
-    if role not in (
-        "前端",
-        "设计",
-    ):
+    if role not in ROLES:
 
         raise InvalidPlan("invalid_role")
 
@@ -651,14 +679,7 @@ async def execute(
 
         # 2. 提取本次课程支持的岗位
 
-        roles = [
-            role
-            for role in (
-                "前端",
-                "设计",
-            )
-            if role in text
-        ]
+        roles = find_roles(text)
 
         if len(roles) != 1:
 

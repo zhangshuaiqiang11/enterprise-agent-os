@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -52,6 +52,7 @@ from packages.orchestration.planner import (
     CAT,
     Name,
     WORDS,
+    find_roles,
     safe_goal,
 )
 
@@ -124,6 +125,7 @@ def scope(user):
     return select(Run).where(
         Run.tenant == user.tenant_id,
         Run.owner == user.user_id,
+        func.coalesce(Run.doc.op("->>")("deleted"), "false") != "true",
     )
 
 
@@ -264,15 +266,87 @@ async def recent(
 
         return [
             {
-                key: r.doc[key]
-                for key in (
-                    "id",
-                    "name",
-                    "status",
-                )
+                **{
+                    key: r.doc[key]
+                    for key in (
+                        "id",
+                        "name",
+                        "status",
+                    )
+                },
+                "summary": next(
+                    (
+                        str(value)
+                        for key in ("text", "goal", "role_input", "role", "review_id", "topic")
+                        if (value := (r.doc.get("state") or {}).get(key))
+                    ),
+                    r.doc["name"],
+                ),
+                "updated": r.updated.isoformat() if r.updated else "",
             }
             for r in rows
         ]
+
+
+class DeleteBody(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str] = Field(default_factory=list, max_length=200)
+    clear_all: bool = False
+
+
+def mark_deleted(r: Run):
+
+    r.doc["deleted"] = True
+
+    if r.doc.get("status") not in terminal:
+        r.doc["status"] = "cancelled"
+        r.doc["rev"] = int(r.doc.get("rev") or 0) + 1
+
+    flag_modified(r, "doc")
+
+
+@router.post("/delete")
+async def batch_delete(
+    body: DeleteBody,
+    user=Depends(viewer),
+):
+
+    if not body.clear_all and not body.ids:
+        return {"deleted": 0}
+
+    async with SessionLocal.begin() as db:
+
+        stmt = scope(user).with_for_update()
+
+        if not body.clear_all:
+            stmt = stmt.where(Run.id.in_(body.ids))
+
+        rows = (await db.scalars(stmt)).all()
+
+        for r in rows:
+            mark_deleted(r)
+
+        return {"deleted": len(rows)}
+
+
+@router.delete("/{key}")
+async def delete_one(
+    key: str,
+    user=Depends(viewer),
+):
+
+    async with SessionLocal.begin() as db:
+
+        r = await db.scalar(scope(user).where(Run.id == key).with_for_update())
+
+        if not r:
+            raise HTTPException(status_code=404, detail="运行记录不存在")
+
+        mark_deleted(r)
+
+        return {"deleted": 1}
 
 
 # =====================================================
@@ -866,6 +940,91 @@ async def control(
             raise HTTPException(status_code=404)
 
         d = r.doc
+        # Day04-10 综合协作控制
+
+        if d["mode"] == "plan" and d["state"].get("full"):
+
+            s = d["state"]
+
+            # 防止重复恢复、重复取消
+
+            if body.rev != d["rev"]:
+
+                raise HTTPException(
+                    409,
+                    "版本过旧",
+                )
+
+            # 尚未进入远端工单阶段时允许取消
+
+            if body.action == "cancel" and d["status"] == "running":
+
+                if s["states"].get("device-advisor") not in (
+                    None,
+                    "pending",
+                ):
+
+                    raise HTTPException(
+                        409,
+                        "已进入远端工单阶段",
+                    )
+
+                stop_plan(
+                    r,
+                    "cancelled",
+                    "已停止调度",
+                    user.user_id,
+                )
+
+                return d
+
+            # 当前任务必须正在等待员工回复
+
+            if (
+                body.action != "input"
+                or d["status"] != "waiting_input"
+                or body.value
+                not in (
+                    "loan",
+                    "wait",
+                )
+            ):
+
+                raise HTTPException(
+                    409,
+                    "状态或回复不匹配",
+                )
+
+            # 记录用户操作
+
+            event(
+                r,
+                "it-support",
+                "resume",
+                "running",
+                user.user_id,
+                interrupt=None,
+                states={
+                    **s["states"],
+                    "it-support": "running",
+                },
+                frame={
+                    "phase": "running",
+                    "message": body.value,
+                },
+            )
+
+            # 使用原Trace恢复执行
+
+            bg.add_task(
+                run10,
+                key,
+                user,
+                None,
+                body.value,
+            )
+
+            return d
         if d["mode"] == "handoff":
 
             raise HTTPException(
@@ -1363,6 +1522,10 @@ async def reviewed(
 
 class PlanBody(BaseModel):
 
+    full: bool = Field(
+        default=False,
+        strict=True,
+    )
     model_config = ConfigDict(
         extra="forbid",
         str_strip_whitespace=True,
@@ -1523,7 +1686,7 @@ async def run_plan(
 
     async def save_choices(db):
 
-        role = "前端" if "前端" in body.text else "设计"
+        role = find_roles(body.text)[0]
 
         for name, value in sorted(body.remember.items()):
 
@@ -1706,7 +1869,56 @@ async def start_plan(
 ):
     # 提取允许进入规划和观测系统的目标
     goal = safe_goal(body.text)
+    # Day04-10 完整协作入口
 
+    if body.full:
+
+        if not lab07.KEY or not os.getenv("MEMORY_DATABASE_URL"):
+
+            raise HTTPException(
+                503,
+                "缺少第七课或记忆系统配置",
+            )
+
+        if (
+            body.concurrency != 2
+            or body.live
+            or body.remember
+            or goal != safe_goal("设计 设备 账号 知识库")
+        ):
+
+            raise HTTPException(
+                422,
+                "完整演练仅支持设计岗、设备、账号、知识库和离线规划",
+            )
+
+        key = await create(
+            user,
+            request,
+            "10 · 入职协作",
+            "plan",
+            full=True,
+            goal=goal,
+            text=body.text,
+            live=False,
+            scenario=body.scenario,
+            token_budget=body.token_budget,
+            concurrency=body.concurrency,
+            states={
+                "planner": "running",
+            },
+        )
+
+        bg.add_task(
+            run10,
+            key,
+            user,
+            body,
+        )
+
+        return {
+            "id": key,
+        }
     # 检查记忆是否属于当前业务范围
     for name, choice in body.remember.items():
         if (name != "hr" and WORDS[name] not in goal) or (
@@ -1738,6 +1950,7 @@ async def start_plan(
         "入职规划",
         "plan",
         goal=goal,
+        text=body.text,
         token_budget=body.token_budget,
         live=body.live,
         concurrency=body.concurrency,
@@ -2084,3 +2297,794 @@ async def reply07(
     return {
         "id": key,
     }
+
+
+# =====================================================
+# Day04-10 完整协作执行器
+# =====================================================
+
+from hashlib import sha256
+from uuid import UUID, uuid5
+
+from langgraph.checkpoint.postgres.aio import (
+    AsyncPostgresSaver,
+)
+
+from packages.memory.runtime import (
+    MemoryRuntime,
+    RuntimeIdentity,
+)
+
+from packages.memory.governance import MemoryGovernance
+
+from packages.orchestration.contracts import (
+    TaskRequest,
+    TaskResult,
+)
+
+from scripts.labs.day04_09 import seed_policy
+
+# =====================================================
+# 01. 扩展业务依赖
+# =====================================================
+
+EXTRA10 = {
+    "finance": ["device"],
+    "security": ["account"],
+    "training": ["kb", "security"],
+    "compliance": ["finance", "security"],
+    "device-advisor": ["training", "compliance"],
+    "it-support": ["device-advisor"],
+}
+
+
+# =====================================================
+# 02. 四个确定性业务 Agent
+# =====================================================
+
+
+def decide10(t):
+
+    x = t.payload
+
+    match t.target:
+
+        # 财务预算
+        case "finance":
+
+            amount = {
+                "工作站 32GB": 9000,
+                "标准机 16GB": 5000,
+            }[x["device"]]
+
+            result = {
+                "cost": amount,
+                "within": amount <= 10000,
+            }
+
+        # 权限范围
+        case "security":
+
+            result = {
+                "scope": {
+                    "申请设计协作空间": "design:member",
+                    "申请 Git 只读": "git:read",
+                }[x["account"]]
+            }
+
+        # 培训方案
+        case "training":
+
+            result = {"course": (x["kb"] + " / " + x["security"]["scope"])}
+
+        # 合规检查
+        case "compliance":
+
+            result = {
+                "allow": (
+                    x["finance"]["within"] and x["security"]["scope"] == "design:member"
+                )
+            }
+
+        case _:
+
+            raise ValueError("unknown_agent")
+
+    return TaskResult(
+        task_id=t.task_id,
+        agent_id=t.target,
+        status="completed",
+        output=result,
+    )
+
+
+# =====================================================
+# 03. 综合运行入口
+# =====================================================
+
+
+async def run10(
+    key,
+    user,
+    body=None,
+    choice=None,
+):
+
+    doc = await read(key, user)
+
+    root = UUID(key)
+
+    # 实验专用隔离空间
+    # 相同租户、相同用户可以跨任务读取实验记忆
+
+    lab = (
+        "d10-" + sha256(json.dumps([user.tenant_id, user.user_id]).encode()).hexdigest()
+    )
+
+    ns = "onboarding-design"
+
+    cfg = {
+        "configurable": {
+            "thread_id": key,
+        }
+    }
+
+    node = "planner"
+
+    memory = None
+
+    answered = False
+
+    # =================================================
+    # 04. 可信记忆身份
+    # =================================================
+
+    def identity(agent, *permissions):
+
+        return RuntimeIdentity(
+            lab,
+            user.user_id,
+            agent,
+            key,
+            str(uuid5(root, agent)),
+            frozenset(permissions),
+        )
+
+    # =================================================
+    # 05. 统一事件写入
+    # =================================================
+
+    async def log(
+        n,
+        kind,
+        phase,
+        status="running",
+        dag=None,
+        prompt=None,
+        **info,
+    ):
+
+        async with SessionLocal.begin() as db:
+
+            r = await db.scalar(scope(user).where(Run.id == key).with_for_update())
+
+            # 已取消或结束的任务不接受新事件
+
+            if not r or r.doc["status"] != "running":
+
+                return False
+
+            s = r.doc["state"]
+
+            states = dict(s["states"])
+
+            # 初始化全部业务节点
+
+            if dag:
+
+                states.update(
+                    dict.fromkeys(
+                        [
+                            *dag["deps"],
+                            "summary",
+                        ],
+                        "pending",
+                    )
+                )
+
+            states[n] = phase
+
+            # 终态下处理剩余未完成节点
+
+            if status in terminal:
+
+                for k, v in states.items():
+
+                    if v in ("pending", "running"):
+
+                        states[k] = "skipped" if v == "pending" else "failed"
+
+            # 复用现有 Studio 事件模型
+
+            event(
+                r,
+                n,
+                kind,
+                status,
+                n,
+                states=states,
+                dag=dag or s.get("dag"),
+                interrupt=prompt,
+                saved_cp=info.get(
+                    "checkpoint",
+                    s.get("saved_cp"),
+                ),
+                frame={
+                    "phase": phase,
+                    **info,
+                },
+            )
+
+            return True
+
+    # =================================================
+    # 06. 读取受治理的设备记忆
+    # =================================================
+
+    async def recall(name, role):
+
+        if name != "device":
+
+            return None, "none"
+
+        c = await memory.build_context(
+            identity(
+                name,
+                "memory:shared:read",
+            )
+        )
+
+        hit = next(
+            (
+                m
+                for m in c["shared"]
+                if m["namespace"] == ns
+                and m["key"] == "equipment"
+                and m["value"] == {"key": "pro"}
+            ),
+            None,
+        )
+
+        await log(
+            name,
+            "memory.read",
+            "pending",
+            version=hit and hit["version"],
+            message=("命中已核验的工作站规格" if hit else "无有效规格，使用设备目录"),
+        )
+
+        return ("pro", "hit") if hit else (None, "miss")
+
+    # =================================================
+    # 07. 接收现有 Planner 的执行事件
+    # =================================================
+
+    results = {}
+
+    async def bridge(
+        n,
+        kind,
+        phase,
+        status="running",
+        dag=None,
+        **info,
+    ):
+
+        if dag:
+
+            dag = {
+                "deps": {
+                    **dag["deps"],
+                    **EXTRA10,
+                },
+                "layers": dag["layers"]
+                + [
+                    ["finance", "security"],
+                    ["training", "compliance"],
+                    ["device-advisor"],
+                    ["it-support"],
+                ],
+            }
+
+        # 原 Planner 完成时继续后续流程
+
+        if kind == "plan.end" and status == "completed":
+
+            results.update(info["outputs"])
+
+            return await log(
+                "planner",
+                "plan.join",
+                "completed",
+                outputs=results.copy(),
+                message=("四个建议已汇总，" "开始预算和权限核对"),
+            )
+
+        if kind == "agent.end":
+
+            info["message"] = info["output"]["value"]
+
+        if kind == "agent.error":
+
+            info["message"] = info["error"]
+
+        return await log(
+            n,
+            kind,
+            phase,
+            status,
+            dag,
+            **info,
+        )
+
+    # =================================================
+    # 08. 独立专业 Agent 调用
+    # =================================================
+
+    async def specialist(n):
+
+        t = TaskRequest(
+            request_id=doc["request"],
+            parent_task_id=root,
+            task_id=uuid5(root, n),
+            target=n,
+            # 仅投影当前Agent需要的上游结果
+            payload={p: results[p] for p in EXTRA10[n]},
+        )
+
+        meta = {
+            "task_id": str(t.task_id),
+            "parent_task_id": key,
+        }
+
+        if not await log(
+            n,
+            "agent.start",
+            "running",
+            **meta,
+        ):
+
+            raise RuntimeError("stopped")
+
+        try:
+
+            out = decide10(t)
+
+        except Exception as exc:
+
+            await log(
+                n,
+                "agent.error",
+                "failed",
+                **meta,
+                message=type(exc).__name__,
+            )
+
+            raise
+
+        # 校验返回结果归属
+
+        if (
+            out.task_id,
+            out.agent_id,
+            out.status,
+        ) != (
+            t.task_id,
+            n,
+            "completed",
+        ):
+
+            raise ValueError("wrong_result")
+
+        await log(
+            n,
+            "agent.end",
+            "completed",
+            **meta,
+            output=out.output,
+            message=json.dumps(
+                out.output,
+                ensure_ascii=False,
+            ),
+        )
+
+        return out.output
+
+    # =================================================
+    # 09. 接入第七课Handoff Graph
+    # =================================================
+
+    async def remote():
+
+        async with AsyncPostgresSaver.from_conn_string(
+            os.environ["DATABASE_URL"]
+        ) as cp:
+
+            await cp.conn.execute("SET search_path TO day0410")
+
+            graph = lab07.builder.compile(
+                checkpointer=cp,
+            )
+
+            value = {
+                "role": "design",
+            }
+
+            # 恢复已有任务
+
+            if choice:
+
+                before = await graph.aget_state(cfg)
+
+                if (
+                    before.next != ("ask",)
+                    or not before.values.get("ticket")
+                    or before.config["configurable"]["checkpoint_id"]
+                    != doc["state"]["saved_cp"]
+                ):
+
+                    raise RuntimeError("stale_checkpoint")
+
+                value = Resume07(
+                    resume={
+                        "choice": choice,
+                    }
+                )
+
+            calls = []
+
+            token = lab07.calls07.set(calls)
+
+            try:
+
+                async for chunk in graph.astream(
+                    value,
+                    cfg,
+                    stream_mode="updates",
+                ):
+
+                    for step, patch in chunk.items():
+
+                        if step == "__interrupt__":
+
+                            continue
+
+                        n = {
+                            "start": "device-advisor",
+                            "delegate": "device-advisor",
+                            "finish": "hr",
+                        }.get(
+                            step,
+                            "it-support",
+                        )
+
+                        # 记录每一次远程请求及重试
+
+                        for call in calls:
+
+                            await log(
+                                n,
+                                "rpc.attempt",
+                                "running",
+                                rpc=call,
+                                message=(
+                                    f"{call['op']} · "
+                                    f"HTTP {call['http']} · "
+                                    f"replay="
+                                    f"{call.get('replay', False)}"
+                                ),
+                            )
+
+                        calls.clear()
+
+                        phase = (
+                            "completed"
+                            if step
+                            in (
+                                "delegate",
+                                "resolve",
+                                "finish",
+                            )
+                            else "running"
+                        )
+
+                        await log(
+                            n,
+                            "graph." + step,
+                            phase,
+                            owner=(patch or {}).get("owner"),
+                            message={
+                                "delegate": "32GB 缺货",
+                                "handoff": "IT 已接管",
+                                "resolve": ("工单处理完毕，交回 HR"),
+                            }.get(step, step),
+                        )
+
+                # 检查真实 LangGraph 状态
+
+                snap = await graph.aget_state(cfg)
+
+                if (
+                    snap.next == ("ask",)
+                    and snap.values.get("owner") == "it"
+                    and snap.values.get("ticket")
+                ):
+
+                    q = snap.values["question"]
+
+                    await log(
+                        "it-support",
+                        "interrupt",
+                        "waiting_input",
+                        "waiting_input",
+                        prompt={
+                            "node": "it-support",
+                            "message": q,
+                            "options": [
+                                {
+                                    "label": "先借 16G",
+                                    "value": "loan",
+                                },
+                                {
+                                    "label": "等待 32G",
+                                    "value": "wait",
+                                },
+                            ],
+                        },
+                        message=q,
+                        checkpoint=snap.config["configurable"]["checkpoint_id"],
+                    )
+
+                    return
+
+                if (
+                    snap.next
+                    or not snap.values.get("answer")
+                    or snap.values["owner"] != "hr"
+                ):
+
+                    raise RuntimeError("bad_finish")
+
+                if snap.values["ram"] != 32:
+
+                    raise RuntimeError("wrong_spec")
+
+                return snap.values["answer"]
+
+            finally:
+
+                lab07.calls07.reset(token)
+
+                for call in calls:
+
+                    await log(
+                        "runtime",
+                        "rpc.failed",
+                        "failed",
+                        rpc=call,
+                    )
+
+    # =================================================
+    # 10. 综合调度
+    # =================================================
+
+    try:
+
+        async with asyncio.timeout(60):
+
+            memory = await MemoryRuntime.from_env()
+
+            # 首次执行
+
+            if body:
+
+                await execute(
+                    body.text,
+                    doc["request"],
+                    key,
+                    bridge,
+                    concurrency=body.concurrency,
+                    scenario=body.scenario,
+                    token_budget=body.token_budget,
+                    recall=recall,
+                )
+
+                if not results:
+
+                    return
+
+                node = "policy"
+
+                # 两组 Fan-out / Fan-in
+
+                for pair in (
+                    ("finance", "security"),
+                    ("training", "compliance"),
+                ):
+
+                    async with asyncio.TaskGroup() as group:
+
+                        jobs = {n: group.create_task(specialist(n)) for n in pair}
+
+                    results.update({n: j.result() for n, j in jobs.items()})
+
+                # 业务闸门
+
+                if (
+                    not results["compliance"]["allow"]
+                    or results["device"] != "工作站 32GB"
+                ):
+
+                    await log(
+                        "summary",
+                        "policy.denied",
+                        "denied",
+                        "denied",
+                        message="设备或权限不匹配",
+                    )
+
+                    return
+
+                node = "device-advisor"
+
+                if not await log(
+                    node,
+                    "handoff.start",
+                    "running",
+                    message=("核验库存 · " + results["training"]["course"]),
+                ):
+
+                    return
+
+            # 恢复任务直接进入Handoff Graph
+
+            node = "it-support" if choice else "device-advisor"
+
+            answer = await remote()
+
+            # 已经进入人工等待
+
+            if not answer:
+
+                return
+
+            answered = True
+
+            node = "summary"
+
+            # =================================================
+            # 11. 完成业务后提交受治理的记忆
+            # =================================================
+
+            await log(
+                node,
+                "memory.submit",
+                "running",
+                message=answer,
+            )
+
+            await seed_policy(
+                memory,
+                lab,
+                ns,
+                "device-advisor",
+                "stock07",
+                50,
+            )
+
+            receipt = await MemoryGovernance(memory).submit_candidate(
+                identity(
+                    "device-advisor",
+                    "memory:shared:write",
+                ),
+                "shared",
+                ns,
+                "equipment",
+                {"key": "pro"},
+                "stock07",
+                [
+                    {
+                        "trace": key,
+                        "source": "validated_design_stock",
+                    }
+                ],
+                0.95,
+            )
+
+            # 候选记忆未转正时不能宣称全部成功
+
+            if receipt["status"] not in (
+                "active",
+                "corroborated",
+            ):
+
+                await log(
+                    node,
+                    "memory.review",
+                    "partial",
+                    "partial",
+                    message="工单已完成，规格需复核",
+                    receipt=receipt,
+                )
+
+                return
+
+            await log(
+                node,
+                "memory." + receipt["status"],
+                "running",
+                receipt=receipt,
+                message=("规格审核结果 · " + receipt["status"]),
+            )
+
+            # =================================================
+            # 12. Outbox与缓存版本验收
+            # =================================================
+
+            count = await memory.dispatch_outbox_once(
+                limit=10,
+                tenant_id=lab,
+            )
+
+            await log(
+                node,
+                "outbox.poll",
+                "running",
+                processed=count,
+            )
+
+            v = await memory.cache_version(
+                lab,
+                "shared",
+                None,
+                ns,
+                "equipment",
+            )
+
+            ok = v == receipt["version"]
+
+            await log(
+                node,
+                "cache.check",
+                "running",
+                version=v,
+                message=f"Redis 版本 {v}",
+            )
+
+            end = "completed" if ok else "partial"
+
+            await log(
+                node,
+                "plan.end",
+                end,
+                end,
+                message=answer + ("，缓存已核对" if ok else "，缓存待同步"),
+            )
+
+    except Exception as exc:
+
+        status = "partial" if answered else "failed"
+
+        await log(
+            "summary",
+            "run.error",
+            status,
+            status,
+            message=(node + " · " + type(exc).__name__),
+        )
+
+    finally:
+
+        if memory:
+
+            await memory.close()

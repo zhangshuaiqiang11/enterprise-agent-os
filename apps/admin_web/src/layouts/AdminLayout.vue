@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 
 import { useRoute, useRouter } from 'vue-router'
 
@@ -21,6 +21,24 @@ const route = useRoute()
 
 const collapsed = ref(false)
 
+let narrowNav: MediaQueryList | undefined
+
+function syncNav() {
+  if (narrowNav?.matches) {
+    collapsed.value = true
+  }
+}
+
+onMounted(() => {
+  narrowNav = window.matchMedia('(max-width: 800px)')
+  syncNav()
+  narrowNav.addEventListener('change', syncNav)
+})
+
+onUnmounted(() => {
+  narrowNav?.removeEventListener('change', syncNav)
+})
+
 function logout() {
   auth.logout()
   void router.replace('/login')
@@ -39,19 +57,8 @@ function logout() {
           v-if="!collapsed"
           class="logo-text"
         >
-          Enterprise Agent OS
+          Kyen OS
         </span>
-        <button
-          class="fold-btn"
-          type="button"
-          :title="collapsed ? '展开菜单' : '折叠菜单'"
-          @click="collapsed = !collapsed"
-        >
-          <el-icon>
-            <Expand v-if="collapsed" />
-            <Fold v-else />
-          </el-icon>
-        </button>
       </div>
 
       <div
@@ -88,7 +95,19 @@ function logout() {
 
     <main class="workspace">
       <header class="topbar">
-        <div>
+        <div class="topbar-left">
+          <button
+            class="fold-btn"
+            type="button"
+            :title="collapsed ? '展开菜单' : '折叠菜单'"
+            @click="collapsed = !collapsed"
+          >
+            <el-icon>
+              <Expand v-if="collapsed" />
+              <Fold v-else />
+            </el-icon>
+          </button>
+
           <el-tag type="info">
             {{ auth.user?.tenant_id }}
           </el-tag>
@@ -125,11 +144,13 @@ function logout() {
 <style scoped>
 .admin-layout {
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .sidebar {
   width: 238px;
+  height: 100%;
   background: white;
   border-right: 1px solid var(--border);
   flex-shrink: 0;
@@ -150,7 +171,7 @@ function logout() {
 }
 
 .logo {
-  padding: 24px 12px 24px 16px;
+  padding: 24px 16px;
   display: flex;
   gap: 10px;
   align-items: center;
@@ -164,8 +185,13 @@ function logout() {
   white-space: nowrap;
 }
 
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .fold-btn {
-  margin-left: auto;
   border: 0;
   background: transparent;
   color: #64748b;
@@ -186,11 +212,6 @@ function logout() {
 .sidebar.collapsed .logo {
   padding: 20px 8px;
   justify-content: center;
-  flex-wrap: wrap;
-}
-
-.sidebar.collapsed .fold-btn {
-  margin-left: 0;
 }
 
 .logo-icon {
@@ -212,6 +233,10 @@ function logout() {
 .workspace {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
 }
 
 .topbar {
@@ -231,22 +256,6 @@ function logout() {
 }
 
 @media (max-width: 800px) {
-  .admin-layout {
-    display: block;
-  }
-
-  .sidebar {
-    width: 100%;
-  }
-
-  .sidebar.collapsed {
-    width: 72px;
-  }
-
-  .menu-caption {
-    display: none;
-  }
-
   .topbar {
     padding: 0 12px;
   }

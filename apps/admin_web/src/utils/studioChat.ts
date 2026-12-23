@@ -1,0 +1,372 @@
+import type { ChatStep, InterruptOption, Point } from "../types/studio";
+
+export const roles10: Record<string, string> = {
+  hr:"报到", device:"设备选型", account:"账号方案", kb:"知识指南",
+  security:"访问控制", finance:"预算核算", training:"培训安排", compliance:"合规核对",
+  "device-advisor":"库存查询", "it-support":"工单接管",
+};
+
+const stepNames: Record<string, string> = {
+  ...roles10,
+  planner: "制定计划",
+  summary: "汇总结果",
+  start: "接收申请",
+  delegate: "HR 委派",
+  handoff: "转交 IT 工单",
+  ask: "询问员工",
+  resolve: "处理方案",
+  finish: "结果回传",
+  HR: "HR 归档",
+  test: "自动化验收",
+  human_review: "人工复核",
+};
+
+export const stepLabel = (node: string) => stepNames[node] || node;
+
+const chatUserKinds = new Set([
+  "frontend",
+  "design",
+  "input",
+  "approve",
+  "reject",
+]);
+
+export function interruptPrompt(event: Point) {
+  const interrupt = event.snapshot?.interrupt;
+
+  if (interrupt && typeof interrupt === "object" && !Array.isArray(interrupt)) {
+    const message = String(
+      (interrupt as Record<string, unknown>).message || ""
+    );
+
+    if (message) {
+      return message;
+    }
+  }
+
+  if (event.status === "waiting_input" || event.node === "岗位确认") {
+    return "请选择你的岗位。可选前端、设计、HR、HRBP，也可以直接输入其他岗位。";
+  }
+
+  if (
+    event.status === "waiting_approval" ||
+    event.node === "采购审批" ||
+    event.node === "human_review"
+  ) {
+    return "请确认是否批准。可以直接回复批准、驳回或补充说明。";
+  }
+
+  return "";
+}
+
+export function isChatUser(event: Point) {
+  if (chatUserKinds.has(event.kind)) {
+    return true;
+  }
+
+  return event.kind === "resume" && Boolean(event.snapshot?.decision);
+}
+
+export function userChatBody(event: Point) {
+  const state = event.snapshot || {};
+
+  if (
+    event.kind === "input" ||
+    event.kind === "frontend" ||
+    event.kind === "design"
+  ) {
+    if (state.decision) {
+      const comment = String(state.comment || "");
+
+      if (comment && !["approve", "reject"].includes(comment.toLowerCase())) {
+        return comment;
+      }
+
+      return state.decision === "approve" ? "批准" : "驳回";
+    }
+
+    const role = String(
+      state.role_input || state.comment || state.role || event.kind
+    );
+
+    if (role === "frontend") {
+      return "前端";
+    }
+
+    if (role === "design") {
+      return "设计";
+    }
+
+    return role;
+  }
+
+  const decision = String(state.decision || event.kind);
+
+  if (decision === "approve" || event.kind === "approve") {
+    return String(state.comment || "批准");
+  }
+
+  if (decision === "reject" || event.kind === "reject") {
+    return String(state.comment || "驳回");
+  }
+
+  return String(state.comment || state.role_input || "已回复");
+}
+
+export const roleChoices: InterruptOption[] = [
+  { label: "前端 · 16GB", value: "frontend" },
+  { label: "设计 · 32GB", value: "design" },
+  { label: "HR", value: "HR" },
+  { label: "HRBP", value: "HRBP" },
+];
+
+function spokenRole(text: string) {
+  const matched = text.match(
+    /(?:我就是|我是|岗位是|职位是|我担任|我做)\s*([^，,。！？?\n]+)/
+  );
+
+  if (!matched) {
+    return "";
+  }
+
+  return matched[1]
+    .replace(/(?:需要|想要|想问|请问).*$/, "")
+    .replace(/[的呢啊呀吧\s]+$/, "")
+    .trim();
+}
+
+function canonicalRole(role: string) {
+  const low = role.toLowerCase();
+
+  if (low === "hrbp" || role.toUpperCase().includes("HRBP")) {
+    return "HRBP";
+  }
+
+  if (low === "hr" || role === "人事" || role === "人力资源") {
+    return "HR";
+  }
+
+  if (role.includes("前端")) {
+    return "frontend";
+  }
+
+  if (role.includes("设计")) {
+    return "design";
+  }
+
+  return role;
+}
+
+export function roleLabel(role: string) {
+  if (role === "frontend") {
+    return "前端";
+  }
+
+  if (role === "design") {
+    return "设计";
+  }
+
+  if (role === "test") {
+    return "第 07 课验收";
+  }
+
+  return role || "未说明";
+}
+
+export function deviceAdvice(state: Record<string, unknown>) {
+  const role = roleLabel(String(state.role_input || state.role || ""));
+
+  const ram = state.ram;
+
+  const skill = String(state.skill || "device-v1");
+
+  const device = ram ? `${skill}，内存 ${ram} GB` : skill;
+
+  const reason =
+    role.includes("设计") || ram === 32
+      ? "设计类岗位按 32GB 配置。"
+      : "这个岗位按标准办公配置。";
+
+  const result = String(state.result || "");
+
+  if (result === "预约领用" || state.stock === true) {
+    return [
+      `按岗位「${role}」，建议设备是 ${device}。`,
+      reason,
+      "你现在要做的是预约领用，不需要采购审批。",
+      "需要准备的资料：使用人姓名和岗位。岗位已按你刚才说的记下。",
+    ].join("");
+  }
+
+  if (result === "建议采购" || state.stock === false) {
+    return [
+      `按岗位「${role}」，建议设备是 ${device}。`,
+      reason,
+      "当前没有库存，下一步要提交采购审批。",
+      "需要准备的资料：岗位、配置需求和审批说明。",
+    ].join("");
+  }
+
+  return `按岗位「${role}」，建议设备是 ${device}。${reason}`;
+}
+
+export function readChatIntent(text: string) {
+  const raw = text.trim();
+
+  const low = raw.toLowerCase();
+
+  const said = spokenRole(raw);
+
+  if (said) {
+    return {
+      kind: "role" as const,
+      value: canonicalRole(said),
+    };
+  }
+
+  const asks = /[？?]|怎么|如何|什么|请问|咨询|问一下|政策/.test(raw);
+
+  const mentionsHr = /(^|[^a-z])hrbp?([^a-z]|$)|人事|人力资源/i.test(raw);
+
+  if (asks && mentionsHr) {
+    return {
+      kind: "question" as const,
+      value: raw,
+    };
+  }
+
+  if (["hrbp"].includes(low)) {
+    return { kind: "role" as const, value: "HRBP" };
+  }
+
+  if (["hr", "人事", "人力资源"].includes(low)) {
+    return { kind: "ambiguous" as const, value: raw };
+  }
+
+  if (
+    ["frontend", "前端", "前端工程师"].includes(low) ||
+    raw.includes("前端")
+  ) {
+    return { kind: "role" as const, value: "frontend" };
+  }
+
+  if (["design", "设计", "设计师"].includes(low) || raw.includes("设计")) {
+    return { kind: "role" as const, value: "design" };
+  }
+
+  return { kind: "plain" as const, value: raw };
+}
+
+export function spokenChoice(value: string) {
+  if (value === "loan") {
+    return "先借 16G";
+  }
+
+  if (value === "wait") {
+    return "等待 32G";
+  }
+
+  if (value === "bad") {
+    return "填写无效选项";
+  }
+
+  return value;
+}
+
+export function planChoice(text: string) {
+  const raw = text.trim().toLowerCase().replace(/^\//, "");
+
+  if (
+    ["loan", "先借 16g", "先借16g", "借16g", "借 16g", "先借16", "借16"].includes(raw) ||
+    /先借|借\s*16/.test(text)
+  ) {
+    return "loan";
+  }
+
+  if (
+    ["wait", "等待 32g", "等待32g", "等32g", "等 32g", "等待32", "等32"].includes(raw) ||
+    /等待|等\s*32/.test(text)
+  ) {
+    return "wait";
+  }
+
+  return "";
+}
+
+export function chatStatus(status: string) {
+  const labels: Record<string, string> = {
+    partial: "部分完成",
+    running: "处理中",
+    waiting_input: "待回复",
+    waiting_approval: "待确认",
+    completed: "已完成",
+    rejected: "已驳回",
+    denied: "未通过",
+    failed: "失败",
+    cancelled: "已取消",
+    paused: "已暂停",
+  };
+
+  return labels[status] || status;
+}
+
+export function ago(value?: string) {
+  if (!value) {
+    return "";
+  }
+
+  const delta = Date.now() - Date.parse(value);
+
+  if (!Number.isFinite(delta) || delta < 0) {
+    return value;
+  }
+
+  const minutes = Math.round(delta / 60000);
+
+  if (minutes < 1) {
+    return "刚刚";
+  }
+
+  if (minutes < 60) {
+    return `${minutes} 分钟前`;
+  }
+
+  const hours = Math.round(minutes / 60);
+
+  if (hours < 24) {
+    return `${hours} 小时前`;
+  }
+
+  return `${Math.round(hours / 24)} 天前`;
+}
+
+export function stepsOf(events: Point[], running: boolean): ChatStep[] {
+  const steps: ChatStep[] = [];
+
+  let last: ChatStep | undefined;
+
+  for (const event of events) {
+    if (!event.node || event.node === "入口") {
+      continue;
+    }
+
+    const label = stepLabel(event.node);
+
+    const state = ["failed", "denied"].includes(event.status) ? "failed" : "done";
+
+    last = steps.find((step) => step.label === label);
+
+    if (last) {
+      last.state = state;
+    } else {
+      last = { label, state };
+      steps.push(last);
+    }
+  }
+
+  if (running && last?.state === "done") {
+    last.state = "active";
+  }
+
+  return steps;
+}
