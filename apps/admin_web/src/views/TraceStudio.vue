@@ -158,6 +158,8 @@ const samples: Record<string, string> = {
     {
       text: "前端新人入职，给出设备、账号和知识库建议",
       live: false,
+      concurrency: 2,
+      scenario: "normal",
     },
     null,
     2
@@ -169,23 +171,22 @@ const samples: Record<string, string> = {
   lab: '{\n  "mode": "normal"\n}',
 };
 
-const final = ["completed", "failed", "rejected", "denied", "cancelled"];
-
+const final = [
+  "completed",
+  "partial",
+  "failed",
+  "rejected",
+  "denied",
+  "cancelled",
+];
 const labels: Record<string, string> = {
   frontend: "前端 · 16GB",
-
   design: "设计 · 32GB",
-
   approve: "批准",
-
   reject: "驳回",
-
   pause: "暂停",
-
   resume: "继续",
-
   step: "立即推进",
-
   cancel: "取消任务",
 };
 
@@ -779,6 +780,118 @@ const planNodes = computed(() => {
 });
 
 // =====================================================
+// 并发节点时间信息
+// =====================================================
+
+type Timing = {
+  phase?: string;
+
+  start_ms?: number;
+
+  end_ms?: number;
+
+  ms?: number;
+};
+
+// =====================================================
+// 获取节点自身状态
+// =====================================================
+
+function eventPhase(e: Point) {
+  if (run.value?.mode !== "plan") {
+    return e.status;
+  }
+
+  return (e.snapshot.frame as Timing | undefined)?.phase ?? e.status;
+}
+
+// =====================================================
+// 正在执行的全部Agent
+// =====================================================
+
+const activeAgents = computed(() =>
+  planNodes.value
+
+    .filter((node) => node.status === "running")
+
+    .map((node) => node.id)
+
+    .join(" + ")
+);
+
+// =====================================================
+// 根据真实起止时间生成瀑布图
+// =====================================================
+
+const bars = computed(() => {
+  const rows = (run.value?.events ?? []).flatMap((event) => {
+    if (!["agent.end", "agent.error"].includes(event.kind)) {
+      return [];
+    }
+
+    const frame = event.snapshot.frame as Timing | undefined;
+
+    if (frame?.start_ms == null || frame.end_ms == null) {
+      return [];
+    }
+
+    return [
+      {
+        id: event.node,
+
+        seq: event.seq,
+
+        start: frame.start_ms,
+
+        end: frame.end_ms,
+
+        failed: event.kind === "agent.error",
+      },
+    ];
+  });
+
+  const span = Math.max(
+    1,
+
+    ...rows.map((row) => row.end)
+  );
+
+  return rows
+
+    .sort((a, b) => a.start - b.start)
+
+    .map((row) => ({
+      ...row,
+
+      left: (100 * row.start) / span + "%",
+
+      width: (100 * (row.end - row.start)) / span + "%",
+    }));
+});
+
+// =====================================================
+// 动态节点颜色
+// =====================================================
+
+function nodeColor(status: string) {
+  const colors: Record<string, string> = {
+    running: "#bfdbfe",
+
+    completed: "#dcfce7",
+
+    partial: "#fef3c7",
+
+    failed: "#fee2e2",
+
+    skipped: "#e2e8f0",
+
+    cancelled: "#e2e8f0",
+  };
+
+  return colors[status] ?? "white";
+}
+
+// =====================================================
 // 根据真实依赖关系自动生成连接线
 // =====================================================
 
@@ -968,6 +1081,7 @@ const visibleTurns = computed(() => {
 
 function chatStatus(status: string) {
   const labels: Record<string, string> = {
+    partial: "部分完成",
     running: "处理中",
     waiting_input: "待回复",
     waiting_approval: "待确认",
@@ -1435,7 +1549,12 @@ async function open(id: string) {
       draft.value = JSON.stringify(
         {
           text: data.state.goal,
+
           live: data.state.live,
+
+          concurrency: data.state.concurrency ?? 2,
+
+          scenario: data.state.scenario ?? "normal",
         },
 
         null,
@@ -2176,15 +2295,7 @@ onUnmounted(() => {
                 height="52"
                 rx="10"
                 stroke="#94a3b8"
-                :fill="
-                  n.status === 'running'
-                    ? '#bfdbfe'
-                    : n.status === 'completed'
-                    ? '#dcfce7'
-                    : n.status === 'pending'
-                    ? 'white'
-                    : '#fee2e2'
-                "
+                :fill="nodeColor(n.status)"
               />
 
               <text y="-3">
@@ -2283,7 +2394,13 @@ onUnmounted(() => {
             >
               <span class="chat-avatar">助</span>
               <div class="chat-bubble pending">
-                <p>正在执行…</p>
+                <p>
+                  {{
+                    run.mode === "plan" && activeAgents
+                      ? "执行中 · " + activeAgents
+                      : "正在执行…"
+                  }}
+                </p>
               </div>
             </article>
 
@@ -2419,7 +2536,51 @@ onUnmounted(() => {
             <br />
             {{ run.status }} · rev {{ run.rev }}
           </p>
+          <!-- ===================================== -->
+          <!-- Agent并发执行时间瀑布图 -->
+          <!-- ===================================== -->
 
+          <div v-if="run?.mode === 'plan' && bars.length">
+            <b> 各分支用时 · ms </b>
+
+            <button
+              v-for="b in bars"
+              :key="b.seq"
+              class="trace-item"
+              style="display: block; width: 100%"
+              @click="selected = b.seq"
+            >
+              {{ b.id }}
+
+              ·
+
+              {{ b.start }}–{{ b.end }}
+
+              ·
+
+              {{ b.end - b.start }} ms
+
+              <span
+                style="display: block; background: #edf2f7; margin-top: 5px"
+              >
+                <i
+                  :style="{
+                    display: 'block',
+
+                    height: '7px',
+
+                    minWidth: '2px',
+
+                    marginLeft: b.left,
+
+                    width: b.width,
+
+                    background: b.failed ? '#dc2626' : '#0f766e',
+                  }"
+                />
+              </span>
+            </button>
+          </div>
           <button
             v-for="event in run?.events || []"
             :key="event.seq"
@@ -2428,7 +2589,9 @@ onUnmounted(() => {
             @click="selected = event.seq"
           >
             {{ event.seq }} · {{ event.node }} · {{ event.kind }}
-            <small>{{ event.status }}</small>
+            <small>
+              {{ eventPhase(event) }}
+            </small>
           </button>
 
           <pre v-if="point">{{ JSON.stringify(point, null, 2) }}</pre>

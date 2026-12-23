@@ -59,6 +59,7 @@ steps = [
 
 terminal = {
     "completed",
+    "partial",
     "rejected",
     "denied",
     "failed",
@@ -1356,6 +1357,20 @@ class PlanBody(BaseModel):
         strict=True,
     )
 
+    concurrency: int = Field(
+        default=2,
+        ge=1,
+        le=2,
+        strict=True,
+    )
+
+    scenario: Literal[
+        "normal",
+        "device_fail",
+        "device_timeout",
+        "hr_fail",
+    ] = "normal"
+
 
 # =====================================================
 # 19. 统一停止规划任务
@@ -1419,12 +1434,6 @@ async def run_plan(
         dag=None,
         **info,
     ):
-
-        # 离线演练保留可观察的节点停留时间
-
-        if not body.live and kind == "agent.end":
-
-            await asyncio.sleep(0.65)
 
         async with SessionLocal.begin() as db:
 
@@ -1504,6 +1513,7 @@ async def run_plan(
                         key,
                         emit,
                         client,
+                        concurrency=body.concurrency,
                     )
 
             else:
@@ -1513,8 +1523,9 @@ async def run_plan(
                     request_id,
                     key,
                     emit,
+                    concurrency=body.concurrency,
+                    scenario=body.scenario,
                 )
-
     except Exception as exc:
 
         async with SessionLocal.begin() as db:
@@ -1547,6 +1558,11 @@ async def start_plan(
     user=Depends(viewer),
 ):
 
+    if body.live and body.scenario != "normal":
+        raise HTTPException(
+            422,
+            "故障演练仅支持离线模式",
+        )
     # 防止未经开启的真实模型调用
 
     if body.live and os.getenv("STUDIO_PLAN_LIVE") != "1":
@@ -1563,6 +1579,8 @@ async def start_plan(
         "plan",
         goal=body.text,
         live=body.live,
+        concurrency=body.concurrency,
+        scenario=body.scenario,
         states={
             "planner": "running",
         },

@@ -5,7 +5,11 @@ from typing import Literal
 from uuid import UUID
 from time import perf_counter
 
-from pydantic import Field
+import asyncio
+
+from openai import APIError
+
+from pydantic import Field, ValidationError
 
 from .contracts import (
     Contract,
@@ -336,6 +340,9 @@ async def execute(
     trace,
     emit,
     client=None,
+    *,
+    concurrency=2,
+    scenario="normal",
 ):
 
     node = "planner"
@@ -411,101 +418,309 @@ async def execute(
             "plan.ready",
             "completed",
             dag=dag,
-            message=("计划已通过校验，执行 " + "、".join(deps)),
+            message=("计划通过 · " + " → ".join(" + ".join(row) for row in layers)),
             ms=round((perf_counter() - started) * 1000),
         ):
             return
 
-        # 6. 保存已经完成的任务结果
-
-        results = {}
-
-        # 7. 逐层调度
-
-        for layer in layers:
-
-            for node in layer:
-
-                meta = {}
-
-                started = perf_counter()
-
-                # 只传递直接依赖的输出
-
-                inputs = {parent: results[parent] for parent in deps[node]}
-
-                # 创建独立任务契约
-
-                task = TaskRequest(
-                    request_id=request_id,
-                    parent_task_id=UUID(trace),
-                    target=node,
-                    payload={
-                        **facts,
-                        "inputs": inputs,
-                    },
-                )
-
-                meta = {
-                    "task_id": str(task.task_id),
-                    "parent_task_id": trace,
-                    "inputs": task.payload,
-                }
-
-                # 子代理开始，允许运行时拒绝继续
-
-                if not await emit(
-                    node,
-                    "agent.start",
-                    "running",
-                    **meta,
-                ):
-                    return
-
-                # 创建并执行子代理
-
-                result = await Subagent(task).invoke(client)
-
-                results[node] = result.output["value"]
-
-                # 记录子代理结果与耗时
-
-                if not await emit(
-                    node,
-                    "agent.end",
-                    "completed",
-                    **meta,
-                    output=result.output,
-                    ms=round((perf_counter() - started) * 1000),
-                ):
-                    return
-
-        # 8. 汇总最终结果
-
-        await emit(
-            "summary",
-            "plan.end",
-            "completed",
-            status="completed",
-            message=("入职建议（未执行写操作）\n" + "\n".join(results.values())),
-        )
-
     except Exception as exc:
 
-        reason = (
-            str(exc)
-            if isinstance(
-                exc,
-                InvalidPlan,
-            )
-            else type(exc).__name__
-        )
+        reason = str(exc) if isinstance(exc, InvalidPlan) else type(exc).__name__
 
         await emit(
-            node,
+            "planner",
             "plan.error",
             "failed",
             status="failed",
-            **meta,
-            message=(f"{node} 停止 · {reason}"),
+            message=f"规划中止 · {reason}",
         )
+
+        return
+
+    # =================================================
+    # 6. 初始化并发执行环境
+    # =================================================
+
+    if concurrency not in (1, 2):
+
+        raise ValueError("invalid_concurrency")
+
+    clock = perf_counter()
+
+    slots = asyncio.Semaphore(concurrency)
+
+    outputs = {}
+
+    errors = {}
+
+    skipped = {}
+
+    # 所有节点共用同一个计时起点
+
+    def elapsed():
+
+        return round((perf_counter() - clock) * 1000)
+
+    # =================================================
+    # 7. 单个子任务执行函数
+    # =================================================
+
+    async def branch(
+        name,
+        level,
+    ):
+
+        parents = deps[name]
+
+        # 检查上游是否全部成功
+
+        missing = [parent for parent in parents if parent not in outputs]
+
+        # 上游失败，跳过当前节点
+
+        if missing:
+
+            ok = await emit(
+                name,
+                "agent.skip",
+                "skipped",
+                level=level,
+                blocked_by=missing,
+            )
+
+            return ("skipped", missing) if ok else None
+
+        # 创建独立任务
+
+        task = TaskRequest(
+            request_id=request_id,
+            parent_task_id=UUID(trace),
+            target=name,
+            payload={
+                **facts,
+                "inputs": {parent: outputs[parent] for parent in parents},
+            },
+        )
+
+        # 每个任务独立的观测信息
+
+        meta = {
+            "task_id": str(task.task_id),
+            "parent_task_id": trace,
+            "level": level,
+            "inputs": task.payload,
+        }
+
+        # =============================================
+        # 8. 限制同时执行的Agent数量
+        # =============================================
+
+        async with slots:
+
+            # 真正获得执行名额后，才进入running
+
+            if not await emit(
+                name,
+                "agent.start",
+                "running",
+                **meta,
+            ):
+
+                return None
+
+            start = elapsed()
+
+            try:
+
+                # 单节点超时保护
+
+                async with asyncio.timeout(20 if client else 3):
+
+                    # =================================
+                    # 离线模拟与故障演练
+                    # =================================
+
+                    if client is None:
+
+                        await asyncio.sleep(
+                            {
+                                "hr": 0.6,
+                                "account": 1.6,
+                                "device": 2.4,
+                                "kb": 0.6,
+                            }[name]
+                        )
+
+                        # 模拟指定Agent失败
+
+                        if scenario == name + "_fail":
+
+                            raise InvalidPlan("demo_failure")
+
+                        # 模拟设备Agent超时
+
+                        if scenario == "device_timeout" and name == "device":
+
+                            await asyncio.sleep(2)
+
+                    # =================================
+                    # 执行独立子代理
+                    # =================================
+
+                    result = await Subagent(task).invoke(client)
+
+                    # 检查返回任务归属
+
+                    if result.task_id != task.task_id or result.agent_id != name:
+
+                        raise InvalidPlan("wrong_result")
+
+                    # 当前只读子代理必须返回完整结果
+
+                    if result.status != "completed":
+
+                        raise InvalidPlan("unexpected_" + result.status)
+
+                    value = result.output.get("value")
+
+                    if not isinstance(value, str) or not value.strip():
+
+                        raise InvalidPlan("invalid_output")
+
+                    phase = "completed"
+
+                    kind = "agent.end"
+
+                    info = {
+                        "output": result.output,
+                    }
+
+            # =========================================
+            # 9. 独立分支异常处理
+            # =========================================
+
+            except (
+                TimeoutError,
+                APIError,
+                InvalidPlan,
+                ValidationError,
+            ) as exc:
+
+                phase = "failed"
+
+                kind = "agent.error"
+
+                value = str(exc) if isinstance(exc, InvalidPlan) else type(exc).__name__
+
+                info = {
+                    "error": value,
+                }
+
+            # =========================================
+            # 10. 记录真实执行耗时
+            # =========================================
+
+            end = elapsed()
+
+            ok = await emit(
+                name,
+                kind,
+                phase,
+                **meta,
+                **info,
+                start_ms=start,
+                end_ms=end,
+                ms=end - start,
+            )
+
+            # 如果用户已经取消，拒绝提交结果
+
+            return (phase, value) if ok else None
+
+    # =================================================
+    # 11. 集中聚合数据
+    # =================================================
+
+    buckets = {
+        "completed": outputs,
+        "failed": errors,
+        "skipped": skipped,
+    }
+
+    # =================================================
+    # 12. DAG分层调度
+    # =================================================
+
+    for level, layer in enumerate(
+        layers,
+        1,
+    ):
+
+        # Fan-out
+
+        async with asyncio.TaskGroup() as group:
+
+            jobs = {
+                name: group.create_task(
+                    branch(
+                        name,
+                        level,
+                    ),
+                    name=name,
+                )
+                for name in layer
+            }
+
+        # 到达这里时，同层任务已经全部结束
+
+        # Fan-in
+
+        for name, job in jobs.items():
+
+            item = job.result()
+
+            # 运行任务已经被外部取消
+
+            if item is None:
+
+                return
+
+            phase, value = item
+
+            buckets[phase][name] = value
+
+    # =================================================
+    # 13. 计算整条任务最终状态
+    # =================================================
+
+    status = "completed"
+
+    if errors or skipped:
+
+        status = "partial" if set(outputs) - {"hr"} else "failed"
+
+    # =================================================
+    # 14. 汇总业务输出
+    # =================================================
+
+    lines = [f"{name} · {value}" for name, value in outputs.items()]
+
+    lines += [f"{name} 失败 · {value}" for name, value in errors.items()]
+
+    lines += [
+        f"{name} 跳过 · 缺少 {', '.join(value)}" for name, value in skipped.items()
+    ]
+
+    total = elapsed()
+
+    await emit(
+        "summary",
+        "plan.end",
+        status,
+        status=status,
+        outputs=outputs,
+        errors=errors,
+        skipped=skipped,
+        wall_ms=total,
+        message=(f"只读建议 · {status} · 调度 {total} ms\n" + "\n".join(lines)),
+    )
