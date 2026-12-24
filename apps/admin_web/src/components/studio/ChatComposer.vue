@@ -6,6 +6,7 @@ import type { InterruptOption } from "../../types/studio";
 const props = defineProps<{
   choices: InterruptOption[];
   busy: boolean;
+  notice?: string;
 }>();
 
 const emit = defineEmits<{
@@ -28,7 +29,7 @@ function focus() {
 }
 
 function send() {
-  if (props.busy || !draft.value.trim()) {
+  if (props.notice || props.busy || !draft.value.trim()) {
     return;
   }
 
@@ -69,6 +70,7 @@ defineExpose({ focus });
         {{ option.label }}
       </button>
       <button
+        v-if="!notice"
         class="ask-option custom"
         type="button"
         :disabled="busy"
@@ -79,7 +81,8 @@ defineExpose({ focus });
       </button>
     </div>
 
-    <form ref="form" class="composer" @submit.prevent="send">
+    <p v-if="notice" class="choice-note" role="status">{{ notice }}</p>
+    <form v-else ref="form" class="composer" @submit.prevent="send">
       <label class="visually-hidden" for="studio-chat-input">消息</label>
       <textarea
         id="studio-chat-input"
@@ -101,6 +104,15 @@ defineExpose({ focus });
 <style scoped>
 .composer-wrap {
   margin: 0 18% 18px;
+}
+
+.choice-note {
+  margin: 0;
+  padding: 10px 16px;
+  color: #475569;
+  background: #f1f5f9;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .composer-wrap.asking {

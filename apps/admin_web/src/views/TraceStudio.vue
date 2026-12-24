@@ -69,6 +69,9 @@ const {
   submit,
   act,
   resume,
+  confirmOption,
+  choiceOnly,
+  choiceNote,
   retryNode,
   forkNode,
   rerunGraph,
@@ -214,12 +217,12 @@ const {
           :key="option.value"
           class="choice"
           :disabled="busy"
-          @click="resume(option.value)"
+          @click="confirmOption(option.value)"
         >
           {{ option.label }}
         </button>
       </div>
-      <form class="decide-form" @submit.prevent="resume()">
+      <form v-if="!choiceOnly" class="decide-form" @submit.prevent="resume()">
         <input
           v-model="humanDraft"
           :disabled="busy"
@@ -295,7 +298,6 @@ const {
 
         <button
           v-for="(label, code) in {
-            bad: '填写无效选项',
             loan: '先借 16G',
             wait: '等待 32G',
           }"
@@ -303,7 +305,7 @@ const {
           class="ghost"
           :disabled="busy"
           style="margin-right: 12px"
-          @click="send07('design', String(code))"
+          @click="confirmOption(String(code))"
         >
           {{ label }}
         </button>
@@ -571,6 +573,7 @@ const {
           <ChatComposer
             v-model="chatDraft"
             :choices="chatChoices"
+            :notice="choiceOnly ? choiceNote : ''"
             :busy="busy"
             @submit="onChatSubmit"
             @pick="pickChat"
@@ -881,19 +884,20 @@ const {
                 :key="option.value"
                 class="ghost"
                 :disabled="busy"
-                @click="resume(option.value)"
+                @click="confirmOption(option.value)"
               >
                 {{ option.label }}
               </button>
             </div>
 
             <textarea
+              v-if="!choiceOnly"
               v-model="humanDraft"
               :disabled="busy"
-              placeholder="也可以直接输入，例如：设计岗，需要 32GB；或 批准，预算已确认"
+              placeholder="请补充岗位信息"
             />
 
-            <button class="submit" :disabled="busy" @click="resume()">
+            <button v-if="!choiceOnly" class="submit" :disabled="busy" @click="resume()">
               Resume
             </button>
           </div>

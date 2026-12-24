@@ -16,7 +16,8 @@ import { useStudioChat } from "../../composables/useStudioChat";
 
 import type { Interrupt, Point, Row, Run } from "../../types/studio";
 
-import { planChoice, roles10 } from "../../utils/studioChat";
+import { approvalNotice, decisionKind, roles10, spokenChoice } from "../../utils/studioChat";
+import { planScope } from "../../utils/planScope";
 
 export function useTraceStudio() {
   type GraphKind = "start" | "node" | "end";
@@ -179,6 +180,13 @@ export function useTraceStudio() {
     }
   });
 
+  const choiceOnly = computed(() => decisionKind(run.value));
+  const choiceNote = computed(() => {
+    if (chatQuery.value.trim()) return "退出搜索后可查看当前任务的选项。";
+    if (choiceOnly.value === "device") return "请点击设备方案。确认后将记录本次选择。";
+    return auth.canReview ? approvalNotice : "当前账号不能审批，请等待有权限的处理人。";
+  });
+
   const interrupt = computed<Interrupt | null>(() => {
     const r = run.value;
 
@@ -186,6 +194,29 @@ export function useTraceStudio() {
       return null;
     }
 
+    if (r.status === "waiting_approval") {
+      if (!auth.canReview || (r.mode === "live" && (r.name !== "secure-review" || !r.state.thread))) {
+        return null;
+      }
+      return {
+        node: r.mode === "live" ? "human_review" : "采购审批",
+        message: approvalNotice,
+        options: [
+          { label: "批准", value: "approve" },
+          { label: "驳回", value: "reject" },
+        ],
+      };
+    }
+    if (choiceOnly.value === "device") {
+      return {
+        node: "it-support",
+        message: "32G 缺货，请确认本次设备方案。",
+        options: [
+          { label: "先借 16G", value: "loan" },
+          { label: "等待 32G", value: "wait" },
+        ],
+      };
+    }
     const stored = r.state.interrupt;
 
     if (stored && typeof stored === "object" && !Array.isArray(stored)) {
@@ -215,24 +246,6 @@ export function useTraceStudio() {
       };
     }
 
-    if (
-      r.mode === "live" &&
-      r.status === "waiting_approval" &&
-      auth.canReview &&
-      r.name === "secure-review" &&
-      r.state.thread
-    ) {
-      return {
-        node: "human_review",
-        message:
-          "请确认是否批准。可选择建议项，也可以直接输入批准、驳回或补充说明。",
-        options: [
-          { label: "批准", value: "approve" },
-          { label: "驳回", value: "reject" },
-        ],
-      };
-    }
-
     if (r.mode !== "live" && r.status === "waiting_input") {
       return {
         node: "岗位确认",
@@ -242,18 +255,6 @@ export function useTraceStudio() {
           { label: "设计 · 32GB", value: "design" },
           { label: "HR", value: "HR" },
           { label: "HRBP", value: "HRBP" },
-        ],
-      };
-    }
-
-    if (r.mode !== "live" && r.status === "waiting_approval" && auth.canReview) {
-      return {
-        node: "采购审批",
-        message:
-          "请确认是否批准。可选择建议项，也可以直接输入批准、驳回或补充说明。",
-        options: [
-          { label: "批准", value: "approve" },
-          { label: "驳回", value: "reject" },
         ],
       };
     }
@@ -331,7 +332,7 @@ export function useTraceStudio() {
     draft,
     list,
     resume,
-    replyHandoff: (choice) => send07("design", choice),
+    confirmOption,
     submit,
     submitPlan,
   });
@@ -620,21 +621,43 @@ export function useTraceStudio() {
   // =====================================================
 
   async function submitPlan(payload: Record<string, unknown>) {
-    if (busy.value || run.value?.status === "running") {
+    if (busy.value || run.value?.status === "running" || choiceOnly.value) {
       ElMessage.warning("请等待完成或先取消");
 
       return;
     }
 
-    busy.value = true;
-
+    let scope: ReturnType<typeof planScope>;
     try {
+      scope = planScope(payload.text);
+    } catch (err) {
+      ElMessage.warning(err instanceof Error ? err.message : "请核对入职需求");
+      return;
+    }
+    if (payload.full && (scope.role !== "设计" || scope.omit.length || scope.tags.length)) {
+      ElMessage.warning("完整演练固定为设计岗、设备、账号和知识库。自选范围请使用普通入职规划。");
+      return;
+    }
+    const original = run.value?.id;
+    busy.value = true;
+    try {
+      const summary = [
+        scope.role + "岗" + (scope.tags.length ? " · " + scope.tags.join("、") : ""),
+        "本次包含 HR 报到" + (scope.include.length ? "、" + scope.include.join("、") : ""),
+        scope.omit.length ? "不办理 " + scope.omit.join("、") : "",
+        payload.live ? "将调用真实模型" : "离线规划",
+      ].filter(Boolean).join("。");
+      await ElMessageBox.confirm(summary, "核对入职范围", {
+        confirmButtonText: "按此范围生成方案",
+        cancelButtonText: "返回修改",
+        closeOnClickModal: false,
+      });
+      if (run.value?.id !== original || graphId.value !== "plan") return;
       const { data } = await http.post<{
         id: string;
       }>(
         "/studio/plan",
-
-        payload
+        { ...payload, text: scope.text }
       );
 
       chatDraft.value = "";
@@ -1161,30 +1184,6 @@ export function useTraceStudio() {
     }
   }
 
-  function asDecision(value: string) {
-    const text = value.trim();
-
-    const low = text.toLowerCase();
-
-    if (
-      ["approve", "approved", "yes", "批准", "同意", "通过"].includes(low) ||
-      text.includes("批准") ||
-      text.includes("同意")
-    ) {
-      return "approve" as const;
-    }
-
-    if (
-      ["reject", "rejected", "no", "驳回", "拒绝", "不通过"].includes(low) ||
-      text.includes("驳回") ||
-      text.includes("拒绝")
-    ) {
-      return "reject" as const;
-    }
-
-    return;
-  }
-
   function liveInput() {
     const r = run.value;
 
@@ -1225,6 +1224,15 @@ export function useTraceStudio() {
     busy.value = true;
 
     try {
+      if (r.status === "waiting_approval" && action !== "cancel") {
+        if (!auth.canReview || (action !== "approve" && action !== "reject")) return;
+        if (r.mode !== "live") {
+          await ElMessageBox.confirm("本次操作为演练，将记录「" + labels[action] + "」。", "确认采购审批", {
+            confirmButtonText: "确认" + labels[action], cancelButtonText: "返回",
+          });
+          if (run.value?.id !== r.id || run.value.rev !== r.rev || !auth.canReview) return;
+        }
+      }
       if (r.mode === "live") {
         if (action === "rerun" || action === "retry" || action === "fork") {
           const payload =
@@ -1241,17 +1249,9 @@ export function useTraceStudio() {
           return;
         }
 
-        const decision =
-          action === "input"
-            ? asDecision(String(extra.value || ""))
-            : action === "approve" || action === "reject"
-            ? action
-            : undefined;
-
-        if (!r.state.thread || !decision) {
-          ElMessage.warning("请输入批准或驳回，也可以附带说明");
-          return;
-        }
+        if (!r.state.thread || r.status !== "waiting_approval" ||
+            (action !== "approve" && action !== "reject") || !auth.canReview) return;
+        const decision = action;
 
         const item = (await getReviewsApi()).items.find(
           (x) => x.thread_id === r.state.thread
@@ -1269,8 +1269,11 @@ export function useTraceStudio() {
             " · " +
             item.title +
             " · " +
-            labels[decision]
+            labels[decision],
+          "核对审批决定",
+          { confirmButtonText: "确认" + labels[decision], cancelButtonText: "返回" }
         );
+        if (run.value?.id !== r.id || run.value.rev !== r.rev || !auth.canReview) return;
 
         await submitDecisionApi(r.state.thread, decision);
       } else {
@@ -1307,27 +1310,41 @@ export function useTraceStudio() {
     }
   }
 
-  async function resume(value?: string) {
-    let text = (value ?? humanDraft.value).trim();
-
-    if (!text) {
-      ElMessage.warning("请选择建议项，或直接输入人工结果");
+  // 只有按钮可以进入这个分支。聊天和流程图共享同一套判断。
+  async function confirmOption(value: string) {
+    const r = run.value;
+    if (!r || busy.value) return;
+    if (!choiceOnly.value) return resume(value);
+    if (choiceOnly.value === "approval") {
+      if (auth.canReview && (value === "approve" || value === "reject")) {
+        await act(value);
+      }
       return;
     }
-
-    if (full10.value && run.value?.status === "waiting_input") {
-      const choice = planChoice(text);
-
-      if (!choice) {
-        ElMessage.info("请选择「先借 16G」或「等待 32G」，也可以直接这样回复");
-        return;
-      }
-
-      text = choice;
+    if (value !== "loan" && value !== "wait") return;
+    busy.value = true;
+    try {
+      await ElMessageBox.confirm("本次将记录「" + spokenChoice(value) + "」。", "核对设备方案", {
+        confirmButtonText: "确认" + spokenChoice(value), cancelButtonText: "重新选择",
+      });
+    } catch {
+      return;
+    } finally {
+      busy.value = false;
     }
+    if (run.value?.id !== r.id || run.value.rev !== r.rev || choiceOnly.value !== "device") {
+      ElMessage.warning("任务已变化，请核对最新状态。");
+      return;
+    }
+    if (r.mode === "handoff") return send07("design", value);
+    await act("input", { value });
+  }
 
+  async function resume(value?: string) {
+    if (choiceOnly.value) return;
+    const text = (value ?? humanDraft.value).trim();
+    if (!text) return;
     await act("input", { value: text });
-
     humanDraft.value = "";
   }
 
@@ -1465,7 +1482,7 @@ export function useTraceStudio() {
   });
 
   // 发起任务或恢复任务
-  async function send07(role: string, choice?: string) {
+  async function send07(role: string, choice?: "loan" | "wait") {
     if (busy.value) return;
 
     const r = run.value;
@@ -1566,6 +1583,9 @@ export function useTraceStudio() {
     submit,
     act,
     resume,
+    confirmOption,
+    choiceOnly,
+    choiceNote,
     retryNode,
     forkNode,
     rerunGraph,

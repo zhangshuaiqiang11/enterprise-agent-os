@@ -54,6 +54,7 @@ from packages.orchestration.planner import (
     WORDS,
     find_roles,
     safe_goal,
+    InvalidPlan,
 )
 
 router = APIRouter(
@@ -277,7 +278,14 @@ async def recent(
                 "summary": next(
                     (
                         str(value)
-                        for key in ("text", "goal", "role_input", "role", "review_id", "topic")
+                        for key in (
+                            "text",
+                            "goal",
+                            "role_input",
+                            "role",
+                            "review_id",
+                            "topic",
+                        )
                         if (value := (r.doc.get("state") or {}).get(key))
                     ),
                     r.doc["name"],
@@ -521,7 +529,7 @@ def advance(r):
             "waiting_approval",
             interrupt={
                 "node": node,
-                "message": "请确认是否批准。可选择建议项，也可以直接输入批准、驳回或补充说明。",
+                "message": "请使用批准或驳回按钮，并在确认后提交决定。",
                 "options": [
                     {
                         "label": "批准",
@@ -783,47 +791,6 @@ def as_role(text):
         return "HR"
 
     return raw
-
-
-def as_decision(text):
-
-    raw = text.strip()
-
-    low = raw.lower()
-
-    if (
-        low
-        in {
-            "approve",
-            "approved",
-            "yes",
-            "批准",
-            "同意",
-            "通过",
-        }
-        or "批准" in raw
-        or "同意" in raw
-    ):
-
-        return "approve"
-
-    if (
-        low
-        in {
-            "reject",
-            "rejected",
-            "no",
-            "驳回",
-            "拒绝",
-            "不通过",
-        }
-        or "驳回" in raw
-        or "拒绝" in raw
-    ):
-
-        return "reject"
-
-    return None
 
 
 def node_index(node):
@@ -1176,53 +1143,44 @@ async def control(
                 interrupt=None,
             )
 
-        # 人工审批：建议项或自由输入
+        # 人工审批只接受明确的决策指令
+        elif status == "waiting_approval":
 
-        elif status == "waiting_approval" and action in (
-            "approve",
-            "reject",
-            "input",
-        ):
-
+            # 1. 再次检查当前用户的审批权限
             required = {
                 "review:read",
                 "review:approve",
             }
 
             if not required.issubset(user.permissions):
-
-                raise HTTPException(status_code=403)
-
-            text, _payload = as_text(
-                body.value,
-                action if action != "input" else "",
-            )
-
-            decision = action if action in ("approve", "reject") else as_decision(text)
-
-            if not decision:
-
                 raise HTTPException(
-                    status_code=409,
-                    detail="请输入批准或驳回，也可以附带说明",
+                    status_code=403,
+                    detail="无审批权限",
                 )
 
-            if decision == "approve":
+            # 2. 禁止使用自然语言生成审批决定
+            if action not in ("approve", "reject") or body.value is not None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="请明确选择批准或驳回",
+                )
 
+            # 3. 批准后继续执行原工作流
+            if action == "approve":
                 act(
                     "running",
-                    decision=decision,
-                    comment=text,
+                    decision=action,
+                    comment=None,
                     pos=4,
                     interrupt=None,
                 )
 
+            # 4. 驳回后终止当前审批
             else:
-
                 act(
                     "rejected",
-                    decision=decision,
-                    comment=text,
+                    decision=action,
+                    comment=None,
                     skipped=steps[4:],
                     interrupt=None,
                 )
@@ -1302,7 +1260,7 @@ async def control(
 
             state["interrupt"] = {
                 "node": steps[index],
-                "message": "请确认是否批准。可选择建议项，也可以直接输入批准、驳回或补充说明。",
+                "message": "请使用批准或驳回按钮，并在确认后提交决定。",
                 "options": [
                     {
                         "label": "批准",
@@ -1868,7 +1826,15 @@ async def start_plan(
     user=Depends(viewer),
 ):
     # 提取允许进入规划和观测系统的目标
-    goal = safe_goal(body.text)
+    # 创建运行记录前，先校验意图和办理范围
+    try:
+        goal = safe_goal(body.text)
+
+    except InvalidPlan as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
     # Day04-10 完整协作入口
 
     if body.full:
@@ -2002,13 +1968,19 @@ class Start07(BaseModel):
 # 恢复任务
 class Reply07(BaseModel):
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
     choice: Literal[
         "loan",
         "wait",
-        "bad",
     ]
 
-    rev: int
+    rev: int = Field(
+        strict=True,
+        ge=0,
+    )
 
 
 # =====================================================

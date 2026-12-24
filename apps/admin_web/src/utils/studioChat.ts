@@ -1,4 +1,4 @@
-import type { ChatStep, InterruptOption, Point } from "../types/studio";
+import type { ChatStep, InterruptOption, Point, Run } from "../types/studio";
 
 export const roles10: Record<string, string> = {
   hr:"报到", device:"设备选型", account:"账号方案", kb:"知识指南",
@@ -32,6 +32,7 @@ const chatUserKinds = new Set([
 ]);
 
 export function interruptPrompt(event: Point) {
+  if (event.status === "waiting_approval") return approvalNotice;
   const interrupt = event.snapshot?.interrupt;
 
   if (interrupt && typeof interrupt === "object" && !Array.isArray(interrupt)) {
@@ -48,12 +49,8 @@ export function interruptPrompt(event: Point) {
     return "请选择你的岗位。可选前端、设计、HR、HRBP，也可以直接输入其他岗位。";
   }
 
-  if (
-    event.status === "waiting_approval" ||
-    event.node === "采购审批" ||
-    event.node === "human_review"
-  ) {
-    return "请确认是否批准。可以直接回复批准、驳回或补充说明。";
+  if (event.node === "采购审批" || event.node === "human_review") {
+    return approvalNotice;
   }
 
   return "";
@@ -101,6 +98,10 @@ export function userChatBody(event: Point) {
   }
 
   const decision = String(state.decision || event.kind);
+
+  if (state.comment === "approve" || state.comment === "reject") {
+    return decision === "approve" ? "批准" : "驳回";
+  }
 
   if (decision === "approve" || event.kind === "approve") {
     return String(state.comment || "批准");
@@ -198,6 +199,10 @@ export function deviceAdvice(state: Record<string, unknown>) {
     ].join("");
   }
 
+  if (state.decision === "approve") {
+    return "审批已通过，建议采购" + device + "。尚无采购或领用回执。";
+  }
+
   if (result === "建议采购" || state.stock === false) {
     return [
       `按岗位「${role}」，建议设备是 ${device}。`,
@@ -273,23 +278,12 @@ export function spokenChoice(value: string) {
   return value;
 }
 
-export function planChoice(text: string) {
-  const raw = text.trim().toLowerCase().replace(/^\//, "");
+export const approvalNotice = "请点「批准」或「驳回」并再次确认。文字不会提交审批。";
 
-  if (
-    ["loan", "先借 16g", "先借16g", "借16g", "借 16g", "先借16", "借16"].includes(raw) ||
-    /先借|借\s*16/.test(text)
-  ) {
-    return "loan";
-  }
-
-  if (
-    ["wait", "等待 32g", "等待32g", "等32g", "等 32g", "等待32", "等32"].includes(raw) ||
-    /等待|等\s*32/.test(text)
-  ) {
-    return "wait";
-  }
-
+export function decisionKind(r?: Run) {
+  if (r?.status === "waiting_approval") return "approval";
+  if (r?.status === "waiting_input" && (r.mode === "handoff" ||
+      (r.mode === "plan" && r.state.full === true))) return "device";
   return "";
 }
 

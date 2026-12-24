@@ -1,4 +1,5 @@
 import json
+import re
 
 from graphlib import TopologicalSorter
 from typing import Literal
@@ -192,7 +193,12 @@ def find_roles(raw):
     found = [role for role in ROLES if role in upper]
 
     # HR 被 HRBP 包含时只保留更具体的岗位
-    return [role for role in found if not any(role != other and role in other for other in found)]
+    return [
+        role
+        for role in found
+        if not any(role != other and role in other for other in found)
+    ]
+
 
 # =====================================================
 # 每个Agent允许读取的标签、上游结果
@@ -228,16 +234,126 @@ RULES = {
 # =====================================================
 
 
-def safe_goal(raw):
+def safe_goal(raw: str) -> str:
 
-    words = (
-        "远程",
-        "重度编译",
-        "出差",
-        *WORDS.values(),
+    # 1. 统一英文大小写，去除空白字符
+    text = re.sub(
+        r"\s+",
+        "",
+        raw.upper(),
     )
 
-    return "入职 " + " ".join([*find_roles(raw), *(word for word in words if word in raw)])
+    # 2. 提取当前业务支持的岗位
+    roles = re.findall(
+        "|".join(ROLES),
+        text,
+    )
+
+    if len(roles) != 1:
+        raise InvalidPlan("请明确一个入职岗位")
+
+    # 3. 提取允许传递的业务标签
+    tags = [
+        tag
+        for tag in (
+            "远程",
+            "重度编译",
+            "出差",
+        )
+        if tag in text
+    ]
+
+    # 4. 移除已经提取的岗位和标签
+    for word in [roles[0], *tags]:
+        text = text.replace(word, "")
+
+    # 5. 分别保存需要办理和明确排除的任务
+    include = set()
+    exclude = set()
+
+    # 用户明确表示“只需要”的范围
+    only = None
+
+    # 6. 将输入拆成不同业务短句
+    for part in re.split(
+        r"[，,；;。]",
+        text,
+    ):
+
+        # 移除已知的业务描述
+        part = re.sub(
+            r"^(?:我是|请帮我|帮我|请)?"
+            r"(?:岗位|岗|工程师|师)?"
+            r"(?:新人|新员工)?"
+            r"(?:入职)?",
+            "",
+            part,
+        ).removesuffix("建议")
+
+        if not part:
+            continue
+
+        # 7. 完整匹配业务动作与任务对象
+        match = re.fullmatch(
+            r"(不需要|不要|不用|无需|只需要|只要|仅需|需要|给出|申请|安排|办理)?"
+            r"(?:开通|开|申请|办理)?"
+            r"((?:设备|账号|知识库)"
+            r"(?:[、和及与]?(?:设备|账号|知识库))*)",
+            part,
+        )
+
+        # 无法识别的条件禁止静默丢弃
+        if not match:
+            raise InvalidPlan("范围不明确，请分开写要办与不办的项目")
+
+        op, names = match.groups()
+
+        # 提取当前短句涉及的任务
+        items = {word for word in WORDS.values() if word in names}
+
+        # 8. 区分正向请求和排除请求
+        if op in {
+            "不需要",
+            "不要",
+            "不用",
+            "无需",
+        }:
+            exclude.update(items)
+
+        else:
+
+            if op in {
+                "只需要",
+                "只要",
+                "仅需",
+            }:
+
+                if only is not None:
+                    raise InvalidPlan("请把仅需的项目写在同一组")
+
+                only = items
+
+            include.update(items)
+
+    # 9. 检查办理范围冲突
+    if include & exclude or (only is not None and only != include):
+        raise InvalidPlan("办理范围有冲突，请重新确认")
+
+    # 10. 防止没有明确业务目标就开始执行
+    if not include and (exclude or "入职" not in text):
+        raise InvalidPlan("请明确要办理的项目")
+
+    # 11. 按固定顺序生成可信的规划目标
+    tasks = [word for word in WORDS.values() if word in include]
+
+    return " ".join(
+        [
+            "入职",
+            roles[0],
+            *tags,
+            *tasks,
+        ]
+    )
 
 
 # =====================================================

@@ -17,7 +17,8 @@ import {
   deviceAdvice,
   interruptPrompt,
   isChatUser,
-  planChoice,
+  approvalNotice,
+  decisionKind,
   readChatIntent,
   roleChoices,
   roleLabel,
@@ -49,7 +50,7 @@ type Deps = {
   draft: Ref<string>;
   list: Ref<Row[]>;
   resume: (value?: string) => Promise<unknown>;
-  replyHandoff: (choice: string) => Promise<unknown>;
+  confirmOption: (value: string) => Promise<unknown>;
   submit: () => Promise<unknown>;
   submitPlan: (payload: Record<string, unknown>) => Promise<unknown>;
 };
@@ -145,16 +146,14 @@ export function useStudioChat(deps: Deps) {
       return [];
     }
 
-    if (chatAsk.value?.options.length) {
-      return chatAsk.value.options;
-    }
-
-    if (run.value?.mode === "handoff" && run.value.status === "waiting_input") {
+    if (decisionKind(run.value) === "device") {
       return [
         { label: "先借 16G", value: "loan" },
         { label: "等待 32G", value: "wait" },
       ];
     }
+    if (decisionKind(run.value) === "approval") return interrupt.value?.options ?? [];
+    if (chatAsk.value?.options.length) return chatAsk.value.options;
 
     if (!interrupt.value) {
       return [];
@@ -223,7 +222,7 @@ export function useStudioChat(deps: Deps) {
         returned.status === "waiting_approval" ||
         phase === "waiting_approval"
       ) {
-        return "请确认是否批准。可以直接回复批准、驳回或补充说明。";
+        return approvalNotice;
       }
 
       if (returned.status === "completed") {
@@ -729,6 +728,8 @@ export function useStudioChat(deps: Deps) {
       return;
     }
 
+    if (decisionKind(run.value)) return deps.confirmOption(option.value);
+
     if (chatAsk.value) {
       pushLocal("user", option.label);
 
@@ -755,11 +756,6 @@ export function useStudioChat(deps: Deps) {
       return;
     }
 
-    if (run.value?.mode === "handoff" && run.value.status === "waiting_input") {
-      await deps.replyHandoff(option.value);
-      return;
-    }
-
     await deps.resume(option.value);
   }
 
@@ -770,38 +766,10 @@ export function useStudioChat(deps: Deps) {
       return;
     }
 
-    if (run.value?.mode === "handoff" && run.value.status === "waiting_input") {
-      const choice = planChoice(text);
-      chatDraft.value = "";
-      if (!choice) {
-        pushLocal("user", text);
-        pushLocal(
-          "assistant",
-          "32G 目前缺货。请选择先借 16G，或者等待 32G。"
-        );
-        return;
-      }
-      await deps.replyHandoff(choice);
-      return;
-    }
+    // 回车、粘贴及旧输入框事件都不能提交待确认动作。
+    if (decisionKind(run.value)) return;
 
     if (graphId.value === "plan") {
-      if (full10.value && run.value?.status === "waiting_input") {
-        if (!planChoice(text)) {
-          pushLocal("user", text);
-          chatDraft.value = "";
-          pushLocal(
-            "assistant",
-            /24\s*g/i.test(text)
-              ? "这次没有 24G 这个方案。32G 目前缺货，你可以先借 16G，或者等 32G。"
-              : "32G 目前缺货。请选择先借 16G，或者等待 32G。"
-          );
-          return;
-        }
-
-        chatDraft.value = "";
-        return deps.resume(text);
-      }
       const live = text.startsWith("/live ");
       return deps.submitPlan({
         text: live ? text.slice(6) : text,
