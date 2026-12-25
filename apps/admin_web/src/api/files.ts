@@ -1,0 +1,169 @@
+import http from './http'
+
+export type MediaKind = 'text' | 'document' | 'image' | 'audio'
+export type FileStatus = 'draft' | 'published' | 'archived'
+export type FileAction = 'file:read' | 'file:bind' | 'file:sandbox'
+
+export interface AssetVersion {
+  id: string
+  file_id: string
+  version: number
+  bucket: string
+  object_key: string
+  etag: string | null
+  size_bytes: number
+  sha256: string
+  mime_type: string
+  metadata: Record<string, unknown>
+  uploaded_by: string
+  created_at: string | null
+}
+
+export interface AssetFileItem {
+  id: string
+  tenant_id: string
+  project_id: string
+  owner_id: string
+  filename: string
+  media_kind: MediaKind
+  mime_type: string
+  status: FileStatus
+  current_version: number
+  created_at: string | null
+  updated_at: string | null
+  latest_version?: AssetVersion
+}
+
+export interface AssetGrant {
+  user_id: string
+  action: FileAction
+  granted_by: string
+  created_at: string | null
+}
+
+export interface AssetDetailResult {
+  file: AssetFileItem
+  versions: AssetVersion[]
+  grants: AssetGrant[]
+}
+
+export interface TaskBindingItem {
+  run_id: string
+  file_id: string
+  project_id: string
+  pinned_version: number
+  latest_version: number | null
+  version_drift: boolean
+  filename: string | null
+  media_kind: MediaKind | null
+  status: FileStatus | null
+  sha256: string | null
+  size_bytes: number | null
+  metadata: Record<string, unknown>
+  agent_chain: string[]
+  bound_at: string | null
+}
+
+export interface SandboxAuditReport {
+  run_id: string
+  report: {
+    file_count: number
+    total_bytes: number
+    total_shots: number
+    all_verified: boolean
+    items: Array<{
+      file_id: string
+      version: number
+      filename: string
+      media_kind: MediaKind
+      size_bytes: number
+      sha256_verified: boolean
+      shot_count: number | null
+      metadata: Record<string, unknown>
+    }>
+    errors: Array<{ file_id: string; error: string }>
+  }
+}
+
+export async function listFilesApi(params?: {
+  project_id?: string
+  media_kind?: string
+  status?: string
+}) {
+  const { data } = await http.get<{ total: number; items: AssetFileItem[] }>('/files', { params })
+  return data
+}
+
+export async function uploadFileApi(payload: {
+  file: File
+  project_id: string
+  file_id?: string
+  publish?: boolean
+}) {
+  const form = new FormData()
+  form.append('file', payload.file)
+  form.append('project_id', payload.project_id)
+  if (payload.file_id) form.append('file_id', payload.file_id)
+  form.append('publish', String(Boolean(payload.publish)))
+  const { data } = await http.post<AssetFileItem>('/files', form)
+  return data
+}
+
+export async function getFileDetailApi(fileId: string) {
+  const { data } = await http.get<AssetDetailResult>(`/files/${encodeURIComponent(fileId)}`)
+  return data
+}
+
+export async function updateFileStatusApi(fileId: string, status: FileStatus) {
+  const { data } = await http.patch<AssetFileItem>(
+    `/files/${encodeURIComponent(fileId)}/status`,
+    { status },
+  )
+  return data
+}
+
+export async function grantFileAccessApi(
+  fileId: string,
+  payload: { user_id: string; action: FileAction },
+) {
+  const { data } = await http.post<AssetGrant>(
+    `/files/${encodeURIComponent(fileId)}/grants`,
+    payload,
+  )
+  return data
+}
+
+export async function downloadFileBlobApi(fileId: string, version?: number) {
+  const response = await http.get<Blob>(`/files/${encodeURIComponent(fileId)}/content`, {
+    params: version ? { version } : undefined,
+    responseType: 'blob',
+  })
+  return {
+    blob: response.data,
+    sha256: response.headers['x-file-sha256'] as string | undefined,
+    version: response.headers['x-file-version'] as string | undefined,
+  }
+}
+
+export async function bindFileToTaskApi(payload: {
+  run_id: string
+  file_id: string
+  version?: number
+}) {
+  const { data } = await http.post('/files/bindings', payload)
+  return data
+}
+
+export async function listTaskBindingsApi(runId: string) {
+  const { data } = await http.get<{ total: number; items: TaskBindingItem[] }>(
+    `/files/bindings/${encodeURIComponent(runId)}`,
+  )
+  return data
+}
+
+export async function runSandboxAuditApi(runId: string) {
+  const { data } = await http.post<SandboxAuditReport>(
+    `/files/bindings/${encodeURIComponent(runId)}/sandbox-audit`,
+  )
+  return data
+}

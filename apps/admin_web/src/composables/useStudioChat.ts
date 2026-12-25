@@ -1,5 +1,7 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
 
+import { ElMessage } from "element-plus";
+
 import http from "../api/http";
 
 import type {
@@ -49,6 +51,8 @@ type Deps = {
   graphId: Ref<string>;
   draft: Ref<string>;
   list: Ref<Row[]>;
+  sessionRead?: (key: string) => string;
+  sessionWrite?: (key: string, value: string) => void;
   resume: (value?: string) => Promise<unknown>;
   confirmOption: (value: string) => Promise<unknown>;
   submit: () => Promise<unknown>;
@@ -76,9 +80,21 @@ export function useStudioChat(deps: Deps) {
 
   const applyingRole = ref(false);
 
-  const autoRoleRuns = ref<Record<string, true>>(
-    JSON.parse(sessionStorage.getItem("studio_auto_role") || "{}")
-  );
+  function readAutoRoleRuns(): Record<string, true> {
+    try {
+      const raw = deps.sessionRead
+        ? deps.sessionRead("auto_role")
+        : "";
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  const autoRoleRuns = ref<Record<string, true>>(readAutoRoleRuns());
 
   const chatNote = ref(0);
 
@@ -713,10 +729,7 @@ export function useStudioChat(deps: Deps) {
       [id]: true,
     };
 
-    sessionStorage.setItem(
-      "studio_auto_role",
-      JSON.stringify(autoRoleRuns.value)
-    );
+    deps.sessionWrite?.("auto_role", JSON.stringify(autoRoleRuns.value));
   }
 
   watch(
@@ -804,13 +817,21 @@ export function useStudioChat(deps: Deps) {
     }
 
     // 回车、粘贴及旧输入框事件都不能提交待确认动作。
-    if (decisionKind(run.value)) return;
+    if (decisionKind(run.value)) {
+      ElMessage.info("当前任务正在等待点击选项确认，文字不会直接提交。");
+      return;
+    }
 
-    if (run.value?.mode === "plan" && ["completed", "partial"].includes(run.value.status)) {
+    // 仅当当前图仍是 plan 且处于已完成/部分完成态时，才走只读追问分支
+    if (
+      graphId.value === "plan" &&
+      run.value?.mode === "plan" &&
+      ["completed", "partial"].includes(run.value.status)
+    ) {
       return deps.ask(text);
     }
     if (run.value?.mode === "handoff" && run.value.status !== "waiting_input") {
-      // 独立交接不可误投给上一个业务图。
+      ElMessage.info("当前交接演练已结束，请点击左侧「新对话」再发起任务。");
       return;
     }
     if (graphId.value === "plan") {
@@ -820,9 +841,30 @@ export function useStudioChat(deps: Deps) {
         live,
       });
     }
-    chatDraft.value = "";
+
+    const intentPreview = readChatIntent(text);
+    if (intentPreview.kind === "file_audit") {
+      pushLocal("user", text);
+      pushLocal(
+        "assistant",
+        "已识别为文件/多模态附件核对请求。请从左侧菜单进入「文件与附件」上传并绑定版本，再触发 OpenSandbox 安全核对。"
+      );
+      chatDraft.value = "";
+      return;
+    }
+
+    // 仅对需要原样 JSON 提交的模式预校验语法，避免提交前清空用户输入丢失文本
+    if (text.startsWith("{")) {
+      try {
+        JSON.parse(text);
+      } catch {
+        ElMessage.warning("JSON 格式不正确，请检查逗号、引号或括号。");
+        return;
+      }
+    }
 
     if (chatAsk.value) {
+      chatDraft.value = "";
       pushLocal("user", text);
 
       const intent = readChatIntent(text);
@@ -850,10 +892,8 @@ export function useStudioChat(deps: Deps) {
         return;
       }
 
-      if (
-        intent.kind === "ambiguous" ||
-        /我是\s*hr|岗位.*hr|hr.*岗位/i.test(text)
-      ) {
+      // 明确表达「我是 HR」才进入 HR 岗位流程，单独输入 HR 继续二次确认避免误判
+      if (/我是\s*hr|岗位.*hr|hr.*岗位/i.test(text)) {
         await startLabChat("HR");
         return;
       }
@@ -864,6 +904,7 @@ export function useStudioChat(deps: Deps) {
     }
 
     if (interrupt.value) {
+      chatDraft.value = "";
       if (run.value?.status === "waiting_input") {
         const intent = readChatIntent(text);
 
@@ -884,7 +925,7 @@ export function useStudioChat(deps: Deps) {
         }
 
         if (intent.kind === "ambiguous") {
-          await deps.resume("HR");
+          askHrIntent();
           return;
         }
       }
@@ -894,9 +935,9 @@ export function useStudioChat(deps: Deps) {
       return;
     }
 
-    pushLocal("user", text);
-
     if (graphId.value === "lab") {
+      chatDraft.value = "";
+      pushLocal("user", text);
       const intent = readChatIntent(text);
 
       if (intent.kind === "ambiguous") {
@@ -932,6 +973,10 @@ export function useStudioChat(deps: Deps) {
     }
 
     await deps.submit();
+    // 只有提交请求返回后且没有被切换草稿时，才清空输入框，避免失败丢稿
+    if (chatDraft.value.trim() === text) {
+      chatDraft.value = "";
+    }
   }
 
   return {

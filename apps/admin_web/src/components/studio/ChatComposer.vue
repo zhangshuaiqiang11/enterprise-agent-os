@@ -34,8 +34,6 @@ function send() {
   }
 
   emit("submit");
-
-  focus();
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -46,6 +44,10 @@ function onKeydown(event: KeyboardEvent) {
   event.preventDefault();
 
   if (event.isComposing || event.keyCode === 229) {
+    return;
+  }
+
+  if (props.notice || props.busy || !draft.value.trim()) {
     return;
   }
 
@@ -94,7 +96,13 @@ defineExpose({ focus });
         @keydown="onKeydown"
       />
 
-      <button class="send" type="submit" aria-label="发送" :disabled="busy || !draft.trim()">
+      <button
+        class="send"
+        type="submit"
+        :aria-label="busy ? '正在发送' : '发送'"
+        :title="busy ? '正在处理上一条消息，请稍候' : !draft.trim() ? '请输入消息内容' : '发送（Enter）'"
+        :disabled="busy || !draft.trim()"
+      >
         ↑
       </button>
     </form>
@@ -200,6 +208,8 @@ defineExpose({ focus });
   field-sizing: content;
   border: 0;
   resize: none;
+  min-height: 40px;
+  max-height: 160px;
   min-block-size: calc(1lh + 16px);
   max-block-size: calc(6lh + 16px);
   padding: 8px 0;

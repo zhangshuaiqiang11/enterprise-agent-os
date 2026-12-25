@@ -1,5 +1,5 @@
 import { h } from "vue";
-import { ElMessageBox } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import http from "../api/http";
 
 export type Profile = {
@@ -36,9 +36,15 @@ export async function planScope(input: Record<string, unknown>) {
     ]), "补充入职信息", {
       confirmButtonText:"下一步", cancelButtonText:"返回修改", closeOnClickModal:false,
       beforeClose(action, box, done) {
-        if (action === "confirm" && ((!position && !payload.position) || (!grade && !payload.grade))) {
-          box.confirmButtonText = "请先补齐选项";
-          return;
+        if (action === "confirm") {
+          const missing: string[] = [];
+          if (!position && !payload.position) missing.push("新人岗位");
+          if (!grade && !payload.grade) missing.push("新人职级");
+          if (missing.length) {
+            box.confirmButtonText = "请补齐后再点";
+            ElMessage.warning(`请先选择：${missing.join("、")}`);
+            return;
+          }
         }
         done();
       },

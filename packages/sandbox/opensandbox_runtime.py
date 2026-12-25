@@ -1,0 +1,410 @@
+import asyncio
+import base64
+from dataclasses import dataclass, field
+import hashlib
+import json
+import os
+from pathlib import PurePosixPath
+import re
+
+from collections.abc import Awaitable, Callable
+from datetime import timedelta
+
+from opensandbox import Sandbox
+from opensandbox.config import ConnectionConfig
+from opensandbox.models import WriteEntry
+from opensandbox.models.execd import RunCommandOpts
+
+Emit = Callable[..., Awaitable[None]]
+
+IMAGE = "python:3.12-slim"
+WORKSPACE_INPUT_DIR = "/workspace/inputs"
+MAX_TOTAL_ATTACHMENT_BYTES = 50 * 1024 * 1024
+SAFE_STAGED_NAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+
+COUNT_CODE = """
+from pathlib import Path
+
+rows = Path("/tmp/board.txt").read_text(
+    encoding="utf-8"
+).splitlines()
+
+print(sum(row.startswith("镜头") for row in rows))
+"""
+
+SLOW_CODE = """
+import time
+
+time.sleep(5)
+
+print("finished")
+"""
+
+AUDIT_CODE = """
+import hashlib
+import json
+from pathlib import Path
+
+manifest = json.loads(Path("/workspace/manifest.json").read_text(encoding="utf-8"))
+items = []
+total_shots = 0
+total_bytes = 0
+errors = []
+
+for entry in manifest:
+    p = Path(entry["path"])
+    if not p.exists():
+        errors.append({"file_id": entry["file_id"], "error": "MISSING_IN_SANDBOX"})
+        continue
+    raw = p.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    verified = (digest == entry["sha256"])
+    if not verified:
+        errors.append({"file_id": entry["file_id"], "error": "SHA256_MISMATCH"})
+    shots = None
+    if entry["media_kind"] == "text":
+        text = raw.decode("utf-8", errors="replace")
+        shots = sum(1 for row in text.splitlines() if row.lstrip().startswith("镜头"))
+        total_shots += shots
+    total_bytes += len(raw)
+    items.append({
+        "file_id": entry["file_id"],
+        "version": entry["version"],
+        "filename": entry["filename"],
+        "media_kind": entry["media_kind"],
+        "size_bytes": len(raw),
+        "sha256_verified": verified,
+        "shot_count": shots,
+        "metadata": entry.get("metadata", {}),
+    })
+
+print(json.dumps({
+    "file_count": len(items),
+    "total_bytes": total_bytes,
+    "total_shots": total_shots,
+    "all_verified": len(errors) == 0 and len(items) == len(manifest),
+    "items": items,
+    "errors": errors,
+}, ensure_ascii=False))
+"""
+
+
+class CommandTimedOut(RuntimeError):
+    pass
+
+
+class CleanupFailed(RuntimeError):
+    pass
+
+
+class SandboxCreateTimedOut(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class SandboxAttachment:
+    file_id: str
+    version: int
+    filename: str
+    media_kind: str
+    mime_type: str
+    sha256: str
+    data: bytes
+    metadata: dict = field(default_factory=dict)
+
+
+def _safe_staged_path(index: int, att: SandboxAttachment) -> str:
+    ext = PurePosixPath(att.filename).suffix.lower()
+    if not re.match(r"^\.[a-z0-9]{1,8}$", ext):
+        ext = ""
+    safe_id = SAFE_STAGED_NAME_RE.sub("_", att.file_id)[:32]
+    return f"{WORKSPACE_INPUT_DIR}/{index:02d}-{safe_id}-v{att.version}{ext}"
+
+
+def connection_config() -> ConnectionConfig:
+    return ConnectionConfig(
+        domain=os.environ.get("OPEN_SANDBOX_DOMAIN", "127.0.0.1:18081"),
+        api_key=os.environ["OPEN_SANDBOX_API_KEY"],
+        request_timeout=timedelta(seconds=180),
+        use_server_proxy=True,
+    )
+
+
+async def run_attachment_audit(
+    attachments: list[SandboxAttachment],
+    run_id: str,
+    emit: Emit,
+    timeout_seconds: int = 20,
+    on_create_timeout: Callable[[str], Awaitable[None]] | None = None,
+) -> dict:
+    """Stage authorized, SHA-256 verified multimodal attachments into OpenSandbox and audit."""
+    if not attachments:
+        raise ValueError("NO_ATTACHMENTS")
+
+    total = sum(len(a.data) for a in attachments)
+    if total > MAX_TOTAL_ATTACHMENT_BYTES:
+        raise ValueError("ATTACHMENTS_TOO_LARGE")
+
+    manifest = []
+    write_entries = []
+    for index, att in enumerate(attachments, start=1):
+        actual = hashlib.sha256(att.data).hexdigest()
+        if actual != att.sha256:
+            raise ValueError(f"INTEGRITY_MISMATCH:{att.file_id}")
+        staged_path = _safe_staged_path(index, att)
+        manifest.append(
+            {
+                "file_id": att.file_id,
+                "version": att.version,
+                "filename": att.filename,
+                "media_kind": att.media_kind,
+                "mime_type": att.mime_type,
+                "sha256": att.sha256,
+                "path": staged_path,
+                "metadata": att.metadata,
+            }
+        )
+        # 二进制多模态附件按 base64 字符串或原始 bytes 安全写入，避免编码损坏
+        payload = att.data if att.media_kind != "text" else att.data.decode("utf-8")
+        if isinstance(payload, bytes):
+            encoded = base64.b64encode(payload).decode("ascii")
+            write_entries.append((staged_path, encoded, True))
+        else:
+            write_entries.append((staged_path, payload, False))
+
+    await emit("sandbox.creating", backend="docker", file_count=len(attachments), total_bytes=total)
+
+    try:
+        sandbox = await asyncio.wait_for(
+            Sandbox.create(
+                IMAGE,
+                timeout=timedelta(minutes=5),
+                ready_timeout=timedelta(seconds=120),
+                connection_config=connection_config(),
+                resource={"cpu": "1", "memory": "512Mi"},
+                entrypoint=["sleep", "600"],
+                metadata={
+                    "app": "enterprise-agent-os",
+                    "lesson": "day05-03",
+                    "run_id": run_id,
+                },
+            ),
+            timeout=150,
+        )
+    except TimeoutError as exc:
+        # 钩子预留给 Day 05/06 回收器：创建超时后按 metadata.run_id 查询遗留实例
+        await emit("sandbox.create.timeout", run_id=run_id)
+        if on_create_timeout is not None:
+            await on_create_timeout(run_id)
+        raise SandboxCreateTimedOut("SANDBOX_CREATE_TIMEOUT") from exc
+
+    try:
+        info = await sandbox.get_info()
+        await emit("sandbox.created", sandbox_id=sandbox.id, state=info.status.state)
+
+        # 确保输入目录存在
+        await sandbox.commands.run(
+            ["mkdir", "-p", WORKSPACE_INPUT_DIR],
+            opts=RunCommandOpts(timeout=timedelta(seconds=5)),
+        )
+
+        # 写入文本与二进制附件 + 清单
+        text_writes = [
+            WriteEntry(
+                path="/workspace/manifest.json",
+                data=json.dumps(manifest, ensure_ascii=False),
+                mode=600,
+            )
+        ]
+        for path, content, is_b64 in write_entries:
+            if not is_b64:
+                text_writes.append(WriteEntry(path=path, data=content, mode=600))
+            else:
+                text_writes.append(WriteEntry(path=path + ".b64", data=content, mode=600))
+        await sandbox.files.write_files(text_writes)
+
+        # 在沙箱内解码二进制附件，保证原始字节与 SHA-256 严格一致
+        has_binary = any(is_b64 for _, _, is_b64 in write_entries)
+        if has_binary:
+            decode_code = (
+                "import base64, json\n"
+                "from pathlib import Path\n"
+                "for item in json.loads(Path('/workspace/manifest.json').read_text(encoding='utf-8')):\n"
+                "    b64 = Path(item['path'] + '.b64')\n"
+                "    if b64.exists():\n"
+                "        Path(item['path']).write_bytes(base64.b64decode(b64.read_text(encoding='ascii')))\n"
+                "        b64.unlink()\n"
+            )
+            await sandbox.commands.run(
+                ["python3", "-c", decode_code],
+                opts=RunCommandOpts(timeout=timedelta(seconds=15)),
+            )
+
+        await emit(
+            "sandbox.attachment.staged",
+            file_count=len(attachments),
+            total_bytes=total,
+        )
+
+        await emit("sandbox.command.start", timeout_seconds=timeout_seconds)
+        try:
+            result = await asyncio.wait_for(
+                sandbox.commands.run(
+                    ["python3", "-c", AUDIT_CODE],
+                    opts=RunCommandOpts(timeout=timedelta(seconds=timeout_seconds)),
+                ),
+                timeout=timeout_seconds + 20,
+            )
+        except TimeoutError as exc:
+            await emit("sandbox.command.wait_timeout")
+            raise CommandTimedOut("CLIENT_WAIT_TIMEOUT") from exc
+
+        if result.error:
+            if "timeout" in result.error.name.lower():
+                await emit("sandbox.command.timeout")
+                raise CommandTimedOut("COMMAND_TIMEOUT")
+            raise RuntimeError("COMMAND_FAILED")
+
+        if result.exit_code not in (None, 0):
+            raise RuntimeError("COMMAND_EXIT_NONZERO")
+
+        report = json.loads(result.text.strip())
+        await emit(
+            "sandbox.command.completed",
+            file_count=report["file_count"],
+            total_shots=report["total_shots"],
+            all_verified=report["all_verified"],
+        )
+        return report
+    finally:
+        try:
+            await sandbox.destroy()
+        except Exception as exc:
+            await emit(
+                "sandbox.cleanup.failed",
+                sandbox_id=sandbox.id,
+                error_type=type(exc).__name__,
+            )
+            raise CleanupFailed("SANDBOX_CLEANUP_FAILED") from exc
+        else:
+            await emit("sandbox.destroyed", sandbox_id=sandbox.id)
+
+
+async def run_board(
+    data: bytes,
+    run_id: str,
+    emit: Emit,
+    slow: bool = False,
+) -> int:
+
+    if len(data) > 65536:
+        raise ValueError("INPUT_TOO_LARGE")
+
+    text = data.decode("utf-8")
+
+    await emit("sandbox.creating", backend="docker")
+
+    sandbox = await Sandbox.create(
+        IMAGE,
+        timeout=timedelta(minutes=5),
+        ready_timeout=timedelta(seconds=120),
+        connection_config=connection_config(),
+        resource={
+            "cpu": "1",
+            "memory": "512Mi",
+        },
+        entrypoint=["sleep", "600"],
+        metadata={
+            "app": "enterprise-agent-os",
+            "lesson": "day05-02",
+            "run_id": run_id,
+        },
+    )
+
+    try:
+        info = await sandbox.get_info()
+
+        await emit(
+            "sandbox.created",
+            sandbox_id=sandbox.id,
+            state=info.status.state,
+        )
+
+        await sandbox.files.write_files(
+            [
+                WriteEntry(
+                    path="/tmp/board.txt",
+                    data=text,
+                    mode=600,
+                )
+            ]
+        )
+
+        await emit(
+            "sandbox.file.ready",
+            size=len(data),
+        )
+
+        code = SLOW_CODE if slow else COUNT_CODE
+
+        seconds = 1 if slow else 10
+
+        await emit(
+            "sandbox.command.start",
+            timeout_seconds=seconds,
+        )
+
+        try:
+            result = await asyncio.wait_for(
+                sandbox.commands.run(
+                    ["python3", "-c", code],
+                    opts=RunCommandOpts(
+                        timeout=timedelta(seconds=seconds),
+                    ),
+                ),
+                timeout=seconds + 20,
+            )
+
+        except TimeoutError as exc:
+            await emit("sandbox.command.wait_timeout")
+            raise CommandTimedOut("CLIENT_WAIT_TIMEOUT") from exc
+
+        if result.error:
+            if "timeout" in result.error.name.lower():
+                await emit("sandbox.command.timeout")
+                raise CommandTimedOut("COMMAND_TIMEOUT")
+
+            raise RuntimeError("COMMAND_FAILED")
+
+        if result.exit_code not in (None, 0):
+            raise RuntimeError("COMMAND_EXIT_NONZERO")
+
+        if slow:
+            raise RuntimeError("EXPECTED_TIMEOUT_NOT_OBSERVED")
+
+        shots = int(result.text.strip())
+
+        await emit(
+            "sandbox.command.completed",
+            shots=shots,
+        )
+
+        return shots
+
+    finally:
+        try:
+            await sandbox.destroy()
+
+        except Exception as exc:
+            await emit(
+                "sandbox.cleanup.failed",
+                sandbox_id=sandbox.id,
+                error_type=type(exc).__name__,
+            )
+            raise CleanupFailed("SANDBOX_CLEANUP_FAILED") from exc
+
+        else:
+            await emit(
+                "sandbox.destroyed",
+                sandbox_id=sandbox.id,
+            )

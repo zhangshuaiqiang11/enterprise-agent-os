@@ -312,6 +312,8 @@ export function useTraceStudio() {
     narrow.value = narrowMedia?.matches ?? false;
     if (!narrow.value) historyOpen.value = false;
   }
+  const cache = studioSession(auth.user);
+
   const {
     threadIndex,
     chatQuery,
@@ -335,6 +337,8 @@ export function useTraceStudio() {
     graphId,
     draft,
     list,
+    sessionRead: cache.read,
+    sessionWrite: cache.write,
     resume,
     confirmOption,
     submit,
@@ -342,17 +346,19 @@ export function useTraceStudio() {
     ask,
   });
 
-  const cache = studioSession(auth.user);
   const draftKey = computed(() => "draft:" + (active.value || "new:" + graphId.value));
   chatDraft.value = cache.read(draftKey.value);
   watch(draftKey, k => { chatDraft.value = cache.read(k); }, { flush: "sync" });
   watch(chatDraft, v => { cache.write(draftKey.value, v); }, { flush: "sync" });
-  const canAsk = computed(() => run.value?.mode === "plan" &&
-    ["completed", "partial"].includes(run.value.status));
+  const canAsk = computed(() =>
+    graphId.value === "plan" &&
+    run.value?.mode === "plan" &&
+    ["completed", "partial"].includes(run.value.status)
+  );
   const readOnlyNote = computed(() => {
-    if (active.value && !run.value) return "正在读取对话，加载失败请刷新。";
+    if (active.value && !run.value) return "正在读取对话，如长时间无响应请点击刷新。";
     if (run.value?.mode === "handoff" && !choiceOnly.value)
-      return "此记录为独立交接演练。请用完整入职协作体验进度追问。";
+      return "此记录为已结束的独立交接演练。请点击左侧「新对话」再发起新任务。";
     return "";
   });
 
@@ -714,9 +720,12 @@ export function useTraceStudio() {
   // =====================================================
 
   async function submitPlan(payload: Record<string, unknown>) {
-    if (busy.value || run.value?.status === "running" || choiceOnly.value) {
-      ElMessage.warning("请等待完成或先取消");
-
+    if (busy.value || run.value?.status === "running") {
+      ElMessage.warning("当前任务仍在执行中，请等待完成或先点击取消。");
+      return;
+    }
+    if (choiceOnly.value) {
+      ElMessage.warning("当前任务正在等待选项确认，请先完成确认或新建对话。");
       return;
     }
 
@@ -737,8 +746,13 @@ export function useTraceStudio() {
       void open(data.id);
 
       await history();
-    } catch {
-      // 使用现有HTTP错误拦截器
+    } catch (error) {
+      // 用户主动取消确认弹窗时保持安静；其他异常给出明确提示，不再静默吞错
+      if (error !== "cancel" && error !== "close") {
+        if (error instanceof Error && error.message && !error.message.includes("请求编号")) {
+          ElMessage.warning(error.message);
+        }
+      }
     } finally {
       busy.value = false;
     }

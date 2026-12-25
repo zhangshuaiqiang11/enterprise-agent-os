@@ -1,0 +1,464 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import {
+  bindFileToTaskApi,
+  downloadFileBlobApi,
+  getFileDetailApi,
+  grantFileAccessApi,
+  listFilesApi,
+  listTaskBindingsApi,
+  runSandboxAuditApi,
+  updateFileStatusApi,
+  uploadFileApi,
+  type AssetDetailResult,
+  type AssetFileItem,
+  type FileAction,
+  type FileStatus,
+  type SandboxAuditReport,
+  type TaskBindingItem,
+} from '../api/files'
+import { useAuthStore } from '../stores/auth'
+
+const auth = useAuthStore()
+const router = useRouter()
+
+const loading = ref(false)
+const uploading = ref(false)
+const auditing = ref(false)
+
+const items = ref<AssetFileItem[]>([])
+const filterProject = ref('')
+const filterKind = ref('')
+const filterStatus = ref('')
+
+const uploadDialog = ref(false)
+const uploadProject = ref('drama-ep03')
+const uploadTargetId = ref('')
+const uploadPublish = ref(true)
+const selectedFile = ref<File | null>(null)
+
+const detailDrawer = ref(false)
+const detail = ref<AssetDetailResult | null>(null)
+
+const grantDialog = ref(false)
+const grantFileId = ref('')
+const grantUserId = ref('')
+const grantAction = ref<FileAction>('file:read')
+
+const bindRunId = ref('')
+const bindings = ref<TaskBindingItem[]>([])
+const auditResult = ref<SandboxAuditReport | null>(null)
+
+const canWrite = computed(
+  () => auth.hasPermission('file:write') || auth.hasPermission('file:manage'),
+)
+
+const statusLabel: Record<FileStatus, string> = {
+  draft: '草稿',
+  published: '已发布',
+  archived: '已归档',
+}
+
+const statusTagType: Record<FileStatus, 'info' | 'success' | 'warning'> = {
+  draft: 'info',
+  published: 'success',
+  archived: 'warning',
+}
+
+const kindLabel: Record<string, string> = {
+  text: '文本/分镜',
+  document: 'PDF 文档',
+  image: '角色图片',
+  audio: '配音音频',
+}
+
+function formatBytes(size?: number | null) {
+  if (!size && size !== 0) return '—'
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function metadataSummary(meta?: Record<string, unknown>) {
+  if (!meta) return '—'
+  const parts: string[] = []
+  if (typeof meta.shot_count === 'number') parts.push(`${meta.shot_count} 个镜头`)
+  if (typeof meta.line_count === 'number') parts.push(`${meta.line_count} 行`)
+  if (typeof meta.estimated_pages === 'number') parts.push(`约 ${meta.estimated_pages} 页`)
+  if (typeof meta.width === 'number' && typeof meta.height === 'number') {
+    parts.push(`${meta.width}×${meta.height}`)
+  }
+  if (typeof meta.duration_seconds === 'number') parts.push(`${meta.duration_seconds}s`)
+  if (typeof meta.sample_rate === 'number') parts.push(`${meta.sample_rate}Hz`)
+  return parts.join(' · ') || '基础校验通过'
+}
+
+async function loadFiles() {
+  loading.value = true
+  try {
+    const res = await listFilesApi({
+      project_id: filterProject.value.trim() || undefined,
+      media_kind: filterKind.value || undefined,
+      status: filterStatus.value || undefined,
+    })
+    items.value = res.items
+  } finally {
+    loading.value = false
+  }
+}
+
+function openUpload(target?: AssetFileItem) {
+  uploadTargetId.value = target?.id ?? ''
+  uploadProject.value = target?.project_id ?? (filterProject.value.trim() || 'drama-ep03')
+  uploadPublish.value = !target
+  selectedFile.value = null
+  uploadDialog.value = true
+}
+
+function onPickFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  selectedFile.value = input.files?.[0] ?? null
+}
+
+async function submitUpload() {
+  if (!selectedFile.value) {
+    ElMessage.warning('请先选择要上传的文件。')
+    return
+  }
+  if (!uploadProject.value.trim()) {
+    ElMessage.warning('请填写项目标识，例如 drama-ep03。')
+    return
+  }
+  uploading.value = true
+  try {
+    await uploadFileApi({
+      file: selectedFile.value,
+      project_id: uploadProject.value.trim(),
+      file_id: uploadTargetId.value || undefined,
+      publish: uploadPublish.value,
+    })
+    ElMessage.success(uploadTargetId.value ? '新版本已上传' : '文件已上传并完成签名校验')
+    uploadDialog.value = false
+    await loadFiles()
+  } finally {
+    uploading.value = false
+  }
+}
+
+async function openDetail(row: AssetFileItem) {
+  detail.value = await getFileDetailApi(row.id)
+  detailDrawer.value = true
+}
+
+async function setStatus(row: AssetFileItem, status: FileStatus) {
+  await updateFileStatusApi(row.id, status)
+  ElMessage.success(`状态已更新为「${statusLabel[status]}」`)
+  await loadFiles()
+}
+
+function openGrant(row: AssetFileItem) {
+  grantFileId.value = row.id
+  grantUserId.value = ''
+  grantAction.value = 'file:read'
+  grantDialog.value = true
+}
+
+async function submitGrant() {
+  if (!grantUserId.value.trim()) {
+    ElMessage.warning('请填写同租户目标用户 ID。')
+    return
+  }
+  await grantFileAccessApi(grantFileId.value, {
+    user_id: grantUserId.value.trim(),
+    action: grantAction.value,
+  })
+  ElMessage.success('ACL 授权已生效')
+  grantDialog.value = false
+}
+
+async function downloadVersion(file: AssetFileItem, version?: number) {
+  const { blob, sha256 } = await downloadFileBlobApi(file.id, version)
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = file.filename
+  link.click()
+  URL.revokeObjectURL(url)
+  if (sha256) {
+    ElMessage.success(`已开始安全下载（SHA-256 前缀 ${sha256.slice(0, 12)}）`)
+  }
+}
+
+async function loadBindings() {
+  const id = bindRunId.value.trim()
+  if (!id) {
+    ElMessage.warning('请先输入 Studio Run ID。')
+    return
+  }
+  const res = await listTaskBindingsApi(id)
+  bindings.value = res.items
+}
+
+async function bindFile(row: AssetFileItem, version?: number) {
+  const id = bindRunId.value.trim()
+  if (!id) {
+    ElMessage.warning('请先在上方填写要绑定的 Studio Run ID。')
+    return
+  }
+  await bindFileToTaskApi({
+    run_id: id,
+    file_id: row.id,
+    version: version ?? row.current_version,
+  })
+  ElMessage.success(`已将 ${row.filename} v${version ?? row.current_version} 锁定绑定到任务`)
+  await loadBindings()
+}
+
+async function triggerAudit() {
+  const id = bindRunId.value.trim()
+  if (!id) {
+    ElMessage.warning('请先填写 Studio Run ID。')
+    return
+  }
+  auditing.value = true
+  try {
+    auditResult.value = await runSandboxAuditApi(id)
+    ElMessage.success('OpenSandbox 多模态核对完成')
+  } finally {
+    auditing.value = false
+  }
+}
+
+onMounted(() => {
+  void loadFiles()
+})
+</script>
+
+<template>
+  <section class="file-page">
+    <header class="page-head">
+      <div>
+        <h2>文件与多模态附件</h2>
+        <p>MinIO 对象隔离 · Magic Bytes 真类型校验 · 不可变版本 · 任务版本锁定 · OpenSandbox 核对</p>
+      </div>
+      <div class="head-actions">
+        <el-button @click="loadFiles">刷新</el-button>
+        <el-button v-if="canWrite" type="primary" @click="openUpload()">上传文件</el-button>
+      </div>
+    </header>
+
+    <el-card shadow="never" class="toolbar-card">
+      <div class="filters">
+        <el-input v-model="filterProject" placeholder="项目 ID（如 drama-ep03）" clearable style="width: 220px" />
+        <el-select v-model="filterKind" placeholder="媒体类型" clearable style="width: 150px">
+          <el-option v-for="(label, k) in kindLabel" :key="k" :label="label" :value="k" />
+        </el-select>
+        <el-select v-model="filterStatus" placeholder="发布状态" clearable style="width: 140px">
+          <el-option v-for="(label, s) in statusLabel" :key="s" :label="label" :value="s" />
+        </el-select>
+        <el-button @click="loadFiles">筛选</el-button>
+      </div>
+
+      <div class="bind-bar">
+        <el-input v-model="bindRunId" placeholder="绑定目标 Studio Run ID" clearable style="width: 280px" />
+        <el-button @click="loadBindings">查看已绑定</el-button>
+        <el-button type="success" :loading="auditing" @click="triggerAudit">触发沙箱核对</el-button>
+        <el-button text @click="router.push('/studio')">前往运行观测中心</el-button>
+      </div>
+    </el-card>
+
+    <el-table v-loading="loading" :data="items" border stripe>
+      <el-table-column prop="filename" label="文件名" min-width="200" />
+      <el-table-column prop="project_id" label="项目" width="140" />
+      <el-table-column label="类型" width="110">
+        <template #default="{ row }">{{ kindLabel[row.media_kind] || row.media_kind }}</template>
+      </el-table-column>
+      <el-table-column label="版本" width="80">
+        <template #default="{ row }">v{{ row.current_version }}</template>
+      </el-table-column>
+      <el-table-column label="大小" width="100">
+        <template #default="{ row }">{{ formatBytes(row.latest_version?.size_bytes) }}</template>
+      </el-table-column>
+      <el-table-column label="多模态元数据" min-width="190">
+        <template #default="{ row }">{{ metadataSummary(row.latest_version?.metadata) }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="90">
+        <template #default="{ row }">
+          <el-tag :type="statusTagType[row.status as FileStatus]" size="small">
+            {{ statusLabel[row.status as FileStatus] || row.status }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="320" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openDetail(row)">版本</el-button>
+          <el-button link @click="downloadVersion(row)">下载</el-button>
+          <el-button link type="success" :disabled="row.status !== 'published'" @click="bindFile(row)">
+            绑定任务
+          </el-button>
+          <el-button v-if="canWrite" link @click="openUpload(row)">新版本</el-button>
+          <el-button
+            v-if="row.status !== 'published'"
+            link
+            type="warning"
+            @click="setStatus(row, 'published')"
+          >
+            发布
+          </el-button>
+          <el-button v-else link type="info" @click="setStatus(row, 'draft')">撤回</el-button>
+          <el-button link @click="openGrant(row)">授权</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-card v-if="bindings.length" shadow="never" class="section-card">
+      <template #header>
+        <b>任务已绑定附件（Run: {{ bindRunId }}）</b>
+      </template>
+      <el-table :data="bindings" size="small" border>
+        <el-table-column prop="filename" label="文件名" />
+        <el-table-column label="锁定版本" width="120">
+          <template #default="{ row }">
+            v{{ row.pinned_version }}
+            <el-tag v-if="row.version_drift" type="warning" size="small">最新 v{{ row.latest_version }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="sha256" label="SHA-256" min-width="220" show-overflow-tooltip />
+        <el-table-column label="委派链" min-width="200">
+          <template #default="{ row }">{{ row.agent_chain.join(' → ') }}</template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+
+    <el-card v-if="auditResult" shadow="never" class="section-card">
+      <template #header>
+        <b>沙箱核对结果 · {{ auditResult.report.all_verified ? '全部校验通过' : '存在异常' }}</b>
+      </template>
+      <p>
+        附件数：{{ auditResult.report.file_count }} · 总大小：{{ formatBytes(auditResult.report.total_bytes) }}
+        · 分镜总数：{{ auditResult.report.total_shots }}
+      </p>
+    </el-card>
+
+    <el-dialog v-model="uploadDialog" :title="uploadTargetId ? '上传新版本' : '上传多模态文件'" width="460px">
+      <el-form label-width="90px">
+        <el-form-item label="项目 ID">
+          <el-input v-model="uploadProject" :disabled="Boolean(uploadTargetId)" placeholder="drama-ep03" />
+        </el-form-item>
+        <el-form-item label="选择文件">
+          <input type="file" @change="onPickFile" />
+        </el-form-item>
+        <el-form-item label="立即发布">
+          <el-switch v-model="uploadPublish" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="uploadDialog = false">取消</el-button>
+        <el-button type="primary" :loading="uploading" @click="submitUpload">上传</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="grantDialog" title="同租户 ACL 授权" width="420px">
+      <el-form label-width="90px">
+        <el-form-item label="目标用户">
+          <el-input v-model="grantUserId" placeholder="user-002" />
+        </el-form-item>
+        <el-form-item label="授权动作">
+          <el-select v-model="grantAction" style="width: 100%">
+            <el-option label="file:read（读取）" value="file:read" />
+            <el-option label="file:bind（绑定任务）" value="file:bind" />
+            <el-option label="file:sandbox（送入沙箱）" value="file:sandbox" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="grantDialog = false">取消</el-button>
+        <el-button type="primary" @click="submitGrant">确认授权</el-button>
+      </template>
+    </el-dialog>
+
+    <el-drawer v-model="detailDrawer" title="文件版本与授权记录" size="520px">
+      <template v-if="detail">
+        <h3>{{ detail.file.filename }}</h3>
+        <p class="muted">{{ detail.file.id }} · {{ detail.file.project_id }} · {{ detail.file.mime_type }}</p>
+        <el-table :data="detail.versions" size="small" border style="margin-top: 12px">
+          <el-table-column label="版本" width="70">
+            <template #default="{ row }">v{{ row.version }}</template>
+          </el-table-column>
+          <el-table-column label="大小" width="90">
+            <template #default="{ row }">{{ formatBytes(row.size_bytes) }}</template>
+          </el-table-column>
+          <el-table-column prop="sha256" label="SHA-256" show-overflow-tooltip />
+          <el-table-column label="操作" width="120">
+            <template #default="{ row }">
+              <el-button link @click="downloadVersion(detail!.file, row.version)">下载</el-button>
+              <el-button
+                link
+                type="success"
+                :disabled="detail!.file.status !== 'published'"
+                @click="bindFile(detail!.file, row.version)"
+              >
+                绑定
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <h4 style="margin-top: 20px">ACL 授权名单</h4>
+        <el-tag v-for="g in detail.grants" :key="`${g.user_id}-${g.action}`" style="margin: 0 8px 8px 0">
+          {{ g.user_id }} · {{ g.action }}
+        </el-tag>
+      </template>
+    </el-drawer>
+  </section>
+</template>
+
+<style scoped>
+.file-page {
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.page-head h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.page-head p,
+.muted {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.head-actions,
+.filters,
+.bind-bar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.toolbar-card :deep(.el-card__body) {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.section-card {
+  margin-top: 4px;
+}
+</style>

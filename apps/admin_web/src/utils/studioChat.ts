@@ -130,10 +130,22 @@ function spokenRole(text: string) {
     return "";
   }
 
-  return matched[1]
-    .replace(/(?:需要|想要|想问|请问).*$/, "")
+  const candidate = matched[1]
+    .replace(/(?:需要|想要|想问|请问|想了解|咨询|统计|核对|检查|查询).*$/, "")
     .replace(/[的呢啊呀吧\s]+$/, "")
     .trim();
+
+  // 排除动词短语，避免「我做个咨询」「我做一下测试」被误判为岗位
+  if (
+    !candidate ||
+    /^(?:个|一下|一点|一些|完|好|这|那|咨询|测试|检查|核对|统计|查询|入职)/.test(
+      candidate
+    )
+  ) {
+    return "";
+  }
+
+  return candidate;
 }
 
 function canonicalRole(role: string) {
@@ -220,23 +232,42 @@ export function readChatIntent(text: string) {
 
   const low = raw.toLowerCase();
 
+  const asks =
+    /[？?]|怎么|如何|什么|为什么|多少|请问|咨询|问一下|政策|流程是什么|报销/.test(
+      raw
+    );
+
+  // 文化传媒/多模态文件核对意图优先识别，避免被误投给审批或入职图
+  if (/(分镜|附件|配音|角色图片|minio|沙箱核对|交付清单)/i.test(raw)) {
+    return {
+      kind: "file_audit" as const,
+      value: raw,
+    };
+  }
+
+  const mentionsHr = /(^|[^a-z])hrbp?([^a-z]|$)|人事|人力资源/i.test(raw);
+
+  // 先识别疑问句，避免「我是HR，请问年假怎么休」或「前端报销政策」被当成岗位声明
+  if (asks && mentionsHr) {
+    return {
+      kind: "question" as const,
+      value: raw,
+    };
+  }
+
+  if (asks) {
+    return {
+      kind: "question" as const,
+      value: raw,
+    };
+  }
+
   const said = spokenRole(raw);
 
   if (said) {
     return {
       kind: "role" as const,
       value: canonicalRole(said),
-    };
-  }
-
-  const asks = /[？?]|怎么|如何|什么|请问|咨询|问一下|政策/.test(raw);
-
-  const mentionsHr = /(^|[^a-z])hrbp?([^a-z]|$)|人事|人力资源/i.test(raw);
-
-  if (asks && mentionsHr) {
-    return {
-      kind: "question" as const,
-      value: raw,
     };
   }
 

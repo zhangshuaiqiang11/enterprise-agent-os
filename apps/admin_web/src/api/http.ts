@@ -40,6 +40,11 @@ http.interceptors.request.use((config) => {
       `Bearer ${accessToken}`
   }
 
+  // 上传 FormData 时必须移除默认的 application/json，让浏览器自动生成 multipart boundary
+  if (config.data instanceof FormData) {
+    delete config.headers['Content-Type']
+  }
+
   return config
 })
 
@@ -79,7 +84,10 @@ http.interceptors.response.use(
 
     const followUp = error.config?.url?.endsWith('/follow-ups') ||
       error.config?.url?.endsWith('/plan/preview') || error.config?.url?.endsWith('/studio/plan')
+    const isFileApi = Boolean(error.config?.url?.startsWith('/files'))
     if (followUp && (status === 409 || status === 422) && typeof detail === 'string') {
+      message = detail
+    } else if (isFileApi && [403, 404, 409, 413, 415, 422, 502, 504].includes(status) && typeof detail === 'string') {
       message = detail
     } else if (status === 401) {
       if (isLogin) {

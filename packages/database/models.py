@@ -15,6 +15,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy import (
     CheckConstraint,
     Integer,
+    UniqueConstraint,
     text,
 )
 from packages.database.session import Base
@@ -318,4 +319,187 @@ class AgentPreference(Base):
 
     expires: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
+    )
+
+
+# =====================================================
+# Day05-03 统一文件资产、版本、ACL 与任务绑定
+# =====================================================
+
+
+class AssetFile(Base):
+
+    __tablename__ = "asset_files"
+
+    __table_args__ = (
+        CheckConstraint(
+            "media_kind IN ('text', 'document', 'image', 'audio')",
+            name="ck_asset_files_media_kind",
+        ),
+        CheckConstraint(
+            "status IN ('draft', 'published', 'archived')",
+            name="ck_asset_files_status",
+        ),
+        CheckConstraint(
+            "current_version >= 1",
+            name="ck_asset_files_version",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.tenants.id"),
+        index=True,
+    )
+
+    project_id: Mapped[str] = mapped_column(
+        String(64),
+        index=True,
+    )
+
+    owner_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.users.id"),
+        index=True,
+    )
+
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+
+    media_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+
+    mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    status: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        server_default=text("'draft'"),
+    )
+
+    current_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class AssetFileVersion(Base):
+
+    __tablename__ = "asset_file_versions"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "file_id",
+            "version",
+            name="uq_asset_file_versions_file_version",
+        ),
+        CheckConstraint(
+            "version >= 1 AND size_bytes >= 0",
+            name="ck_asset_file_versions_size",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    file_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.asset_files.id", ondelete="CASCADE"),
+        index=True,
+    )
+
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    bucket: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    object_key: Mapped[str] = mapped_column(
+        String(512),
+        unique=True,
+        nullable=False,
+    )
+
+    etag: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    sha256: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+
+    mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+    uploaded_by: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+
+class AssetFileGrant(Base):
+
+    __tablename__ = "asset_file_grants"
+
+    file_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.asset_files.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+    action: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    granted_by: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+
+class TaskFileBinding(Base):
+
+    __tablename__ = "task_file_bindings"
+
+    __table_args__ = (
+        CheckConstraint(
+            "pinned_version >= 1",
+            name="ck_task_file_bindings_version",
+        ),
+    )
+
+    run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    file_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.asset_files.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    owner_id: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    pinned_version: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    agent_chain: Mapped[list] = mapped_column(JSON, nullable=False)
+
+    bound_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
     )

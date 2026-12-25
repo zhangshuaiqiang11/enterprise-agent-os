@@ -28,6 +28,20 @@ AGENT_POLICIES = {
         agent_id="lab-editor",
         allowed_actions=frozenset({"lab:asset:read"}),
     ),
+    "producer-agent": AgentPolicy(
+        agent_id="producer-agent",
+        allowed_actions=frozenset(
+            {"file:read", "file:bind", "file:sandbox"}
+        ),
+    ),
+    "file-agent": AgentPolicy(
+        agent_id="file-agent",
+        allowed_actions=frozenset({"file:read"}),
+    ),
+    "sandbox-agent": AgentPolicy(
+        agent_id="sandbox-agent",
+        allowed_actions=frozenset({"file:read", "file:sandbox"}),
+    ),
 }
 
 # 允许的 Agent 委派关系
@@ -35,6 +49,8 @@ DELEGATION_EDGES = frozenset(
     {
         ("customer-service", "pricing-agent"),
         ("lab-producer", "lab-editor"),
+        ("producer-agent", "file-agent"),
+        ("producer-agent", "sandbox-agent"),
     }
 )
 

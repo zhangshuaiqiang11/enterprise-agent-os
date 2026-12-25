@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   Grid,
   Checked,
+  FolderOpened,
   SwitchButton,
   Fold,
   Expand,
@@ -85,6 +86,10 @@ function logout() {
         >
           <el-icon><Checked /></el-icon>
           <template #title>审批中心</template>
+        </el-menu-item>
+        <el-menu-item index="/files">
+          <el-icon><FolderOpened /></el-icon>
+          <template #title>文件与附件</template>
         </el-menu-item>
         <el-menu-item index="/studio">
           <el-icon><Grid /></el-icon>

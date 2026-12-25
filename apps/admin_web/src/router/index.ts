@@ -37,6 +37,12 @@ import {
             component: () =>
               import('../views/TraceStudio.vue'),
           },
+
+          {
+            path: 'files',
+            component: () =>
+              import('../views/FileCenter.vue'),
+          },
         
           {
             path: 'agents',

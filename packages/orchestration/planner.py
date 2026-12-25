@@ -168,7 +168,9 @@ ROLES = tuple(sorted(JOBS, key=len, reverse=True))
 
 
 def find_roles(raw):
-    return re.findall("|".join(ROLES), raw.upper())
+    if not ROLES:
+        return []
+    return re.findall("|".join(map(re.escape, ROLES)), raw.upper())
 
 
 # 按岗位生成只读建议。不得依据输入的职级直接分配权限。
