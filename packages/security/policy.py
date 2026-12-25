@@ -13,17 +13,30 @@ class AgentPolicy:
 # 后续接入 Agent 注册中心与策略管理
 AGENT_POLICIES = {
     "customer-service": AgentPolicy(
-        agent_id="customer-service", allowed_actions=frozenset({"quote:read"})
+        agent_id="customer-service",
+        allowed_actions=frozenset({"quote:read"}),
     ),
     "pricing-agent": AgentPolicy(
         agent_id="pricing-agent",
         allowed_actions=frozenset({"quote:read", "quote:cost"}),
     ),
+    "lab-producer": AgentPolicy(
+        agent_id="lab-producer",
+        allowed_actions=frozenset({"lab:asset:read"}),
+    ),
+    "lab-editor": AgentPolicy(
+        agent_id="lab-editor",
+        allowed_actions=frozenset({"lab:asset:read"}),
+    ),
 }
 
-
 # 允许的 Agent 委派关系
-DELEGATION_EDGES = frozenset({("customer-service", "pricing-agent")})
+DELEGATION_EDGES = frozenset(
+    {
+        ("customer-service", "pricing-agent"),
+        ("lab-producer", "lab-editor"),
+    }
+)
 
 
 @dataclass(frozen=True)
