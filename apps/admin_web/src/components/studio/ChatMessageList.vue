@@ -2,6 +2,7 @@
 import { nextTick, onMounted, ref, watch } from "vue";
 
 import type { ChatMessage, ChatStep, Evidence } from "../../types/studio";
+import { renderMarkdownSafe } from "../../utils/markdown";
 
 const props = defineProps<{
   messages: ChatMessage[];
@@ -127,7 +128,12 @@ defineExpose({ follow });
             <small>{{ item.time }}</small>
           </header>
 
-          <p>{{ item.body }}</p>
+          <div
+            v-if="item.role === 'assistant'"
+            class="markdown-body"
+            v-html="renderMarkdownSafe(item.body)"
+          ></div>
+          <p v-else>{{ item.body }}</p>
 
           <button
             v-if="item.evidence"
@@ -340,6 +346,69 @@ defineExpose({ follow });
   line-height: 1.7;
   white-space: pre-wrap;
 }
+
+.markdown-body {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.markdown-body :deep(p) {
+  margin: 0 0 0.65em;
+  white-space: normal;
+}
+
+.markdown-body :deep(h1),
+.markdown-body :deep(h2),
+.markdown-body :deep(h3),
+.markdown-body :deep(h4) {
+  margin: 0.8em 0 0.4em;
+  line-height: 1.35;
+}
+
+.markdown-body :deep(ul),
+.markdown-body :deep(ol) {
+  margin: 0.4em 0 0.65em;
+  padding-left: 1.6em;
+}
+
+.markdown-body :deep(pre) {
+  overflow-x: auto;
+  padding: 10px 12px;
+  background: #f3f4f6;
+  border-radius: 8px;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.markdown-body :deep(code) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: #f3f4f6;
+  border-radius: 4px;
+  padding: 0.1em 0.25em;
+}
+
+.markdown-body :deep(pre code) { padding: 0; }
+.markdown-body :deep(blockquote) {
+  margin: 0.6em 0;
+  padding-left: 0.8em;
+  border-left: 3px solid #cbd5e1;
+  color: #475569;
+}
+.markdown-body :deep(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.markdown-body :deep(th),
+.markdown-body :deep(td) {
+  padding: 5px 9px;
+  border: 1px solid #dbe2ea;
+}
+.markdown-body :deep(a) { color: #1d4ed8; text-decoration: underline; }
+.markdown-body > :deep(:first-child) { margin-top: 0; }
+.markdown-body > :deep(:last-child) { margin-bottom: 0; }
 
 .chat-steps {
   margin-top: 8px;
