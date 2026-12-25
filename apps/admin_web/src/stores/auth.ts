@@ -45,6 +45,8 @@ export const useAuthStore = defineStore(
       ].every(hasPermission),
     )
 
+    const canManageIam = computed(() => hasPermission('iam:manage'))
+
     let restorePromise: Promise<void> | null = null
 
     function logout() {
@@ -107,6 +109,7 @@ export const useAuthStore = defineStore(
       user,
       isLoggedIn,
       canReview,
+      canManageIam,
       login,
       logout,
       refreshUser,

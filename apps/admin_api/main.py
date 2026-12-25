@@ -55,6 +55,10 @@ from apps.admin_api.routers.files import (
     router as files_router,
 )
 
+from apps.admin_api.routers.iam import (
+    router as iam_router,
+)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -73,6 +77,7 @@ app.include_router(mcp_auth_router)
 app.include_router(operations_router)
 app.include_router(studio_router)
 app.include_router(files_router)
+app.include_router(iam_router)
 register_request_middleware(app)
 
 

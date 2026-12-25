@@ -55,6 +55,12 @@ const canWrite = computed(
   () => auth.hasPermission('file:write') || auth.hasPermission('file:manage'),
 )
 
+const missingFilePermissions = computed(() =>
+  ['file:read', 'file:write', 'file:bind', 'file:sandbox'].filter(
+    (perm) => !auth.hasPermission(perm) && !auth.hasPermission('file:manage'),
+  ),
+)
+
 const statusLabel: Record<FileStatus, string> = {
   draft: '草稿',
   published: '已发布',
@@ -248,6 +254,15 @@ onMounted(() => {
         <el-button v-if="canWrite" type="primary" @click="openUpload()">上传文件</el-button>
       </div>
     </header>
+
+    <el-alert
+      v-if="missingFilePermissions.length"
+      type="warning"
+      show-icon
+      :closable="false"
+      :title="`当前账号（${auth.user?.username || '未登录'}）缺少文件权限：${missingFilePermissions.join('、')}`"
+      description="请在数据库 iam.role_permissions 中为当前角色授予对应权限后重新登录，即可上传、绑定并触发沙箱核对。"
+    />
 
     <el-card shadow="never" class="toolbar-card">
       <div class="filters">

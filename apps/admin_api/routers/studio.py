@@ -47,6 +47,13 @@ from packages.database.models import (
     AgentPreference as Pref,
 )
 
+from packages.orchestration.intent import (
+    build_chat_reply,
+    classify_intent,
+    extract_chat_history,
+    generate_chat_reply,
+)
+
 from packages.orchestration.planner import (
     execute,
     CAT,
@@ -360,7 +367,17 @@ def answer_followup(doc, question):
             resume,
             receipt or resume,
         )
-    raise HTTPException(422, "可追问设备进度、上次选择或缺货情况。新任务请点新对话")
+    # 非预设追问：走通用意图识别，不抛 422 阻断同一 thread_id 内的多轮对话
+    parsed = classify_intent(question)
+    reply = build_chat_reply(parsed)
+    events = doc.get("events") or []
+    first_ev = events[0] if events else {"seq": 1}
+    last_ev = events[-1] if events else first_ev
+    return (
+        f"【{parsed['label']}】{reply}",
+        first_ev,
+        last_ev,
+    )
 
 
 @router.post("/{key}/follow-ups")
@@ -430,6 +447,7 @@ async def recent(
                     (
                         str(value)
                         for key in (
+                            "raw_text",
                             "text",
                             "goal",
                             "role_input",
@@ -1999,6 +2017,131 @@ def plan_profile(body):
     return info, goal
 
 
+class IntentBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=2000)
+    run_id: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/intent")
+async def parse_intent(body: IntentBody, user=Depends(viewer)):
+    """General intent classification endpoint. Accepts any free-form text."""
+    return classify_intent(body.text)
+
+
+@router.post("/chat")
+async def general_chat(
+    body: IntentBody,
+    request: Request,
+    user=Depends(viewer),
+):
+    """Accept ANY natural language input; append to existing run_id if provided for multi-turn."""
+    parsed = classify_intent(body.text)
+    user_ctx = {
+        "username": user.username,
+        "tenant_id": user.tenant_id,
+        "roles": list(user.roles),
+    }
+
+    if body.run_id:
+        # 先只读历史消息，避免在持有行锁期间等待外部 LLM 响应
+        async with SessionLocal() as db:
+            existing = await db.scalar(scope(user).where(Run.id == body.run_id))
+            if existing is None or existing.doc.get("deleted"):
+                raise HTTPException(404, "对话记录不存在")
+            if existing.doc.get("mode") != "chat":
+                raise HTTPException(409, "当前会话不是自由对话模式")
+            history = extract_chat_history(existing.doc.get("events") or [])
+
+        reply, meta = await generate_chat_reply(parsed, history=history, user_context=user_ctx)
+
+        async with SessionLocal.begin() as db:
+            r = await db.scalar(scope(user).where(Run.id == body.run_id).with_for_update())
+            if r is None or r.doc.get("deleted"):
+                raise HTTPException(404, "对话记录不存在")
+            event(
+                r,
+                "用户提问",
+                "chat.user",
+                "running",
+                actor=user.user_id,
+                raw_text=body.text,
+                text=body.text,
+            )
+            event(
+                r,
+                "意图识别",
+                "intent.parsed",
+                "running",
+                intent=parsed["intent"],
+                intent_label=parsed["label"],
+                confidence=parsed["confidence"],
+                reason=parsed["reason"],
+                suggested_route=parsed["suggested_route"],
+                slots=parsed["slots"],
+            )
+            event(
+                r,
+                "助手回复",
+                "chat.reply",
+                "completed",
+                answer=reply,
+                **meta,
+            )
+            flag_modified(r, "doc")
+        return {
+            "id": body.run_id,
+            "intent": parsed,
+            "reply": reply,
+        }
+
+    reply, meta = await generate_chat_reply(parsed, history=[], user_context=user_ctx)
+
+    key = await create(
+        user,
+        request,
+        "智能对话",
+        "chat",
+        raw_text=body.text,
+        text=body.text,
+        intent=parsed["intent"],
+        intent_label=parsed["label"],
+        confidence=parsed["confidence"],
+        suggested_route=parsed["suggested_route"],
+    )
+
+    async with SessionLocal.begin() as db:
+        r = await db.scalar(scope(user).where(Run.id == key).with_for_update())
+        if r is not None:
+            event(
+                r,
+                "意图识别",
+                "intent.parsed",
+                "running",
+                intent=parsed["intent"],
+                intent_label=parsed["label"],
+                confidence=parsed["confidence"],
+                reason=parsed["reason"],
+                suggested_route=parsed["suggested_route"],
+                slots=parsed["slots"],
+            )
+            event(
+                r,
+                "助手回复",
+                "chat.reply",
+                "completed",
+                answer=reply,
+                **meta,
+            )
+            flag_modified(r, "doc")
+
+    return {
+        "id": key,
+        "intent": parsed,
+        "reply": reply,
+    }
+
+
 @router.post("/plan/preview")
 async def preview_plan(body: PlanBody, user=Depends(viewer)):
     info, _ = plan_profile(body)
@@ -2015,6 +2158,8 @@ async def start_plan(
     bg: BackgroundTasks,
     user=Depends(viewer),
 ):
+    # 保留用户原始提问，绝不用归一化 goal 覆盖
+    raw_user_text = body.text
     # 提取允许进入规划和观测系统的目标
     info, goal = plan_profile(body)
     if not info["position"] or not info["grade"]:
@@ -2054,9 +2199,12 @@ async def start_plan(
             "10 · 入职协作",
             "plan",
             full=True,
+            raw_text=raw_user_text,
             goal=goal,
             profile=info,
-            text=body.text,
+            text=raw_user_text,
+            intent="onboarding",
+            intent_label="入职规划",
             live=False,
             scenario=body.scenario,
             token_budget=body.token_budget,
@@ -2106,9 +2254,12 @@ async def start_plan(
         request,
         "入职规划",
         "plan",
+        raw_text=raw_user_text,
         goal=goal,
         profile=info,
-        text=body.text,
+        text=raw_user_text,
+        intent="onboarding",
+        intent_label="入职规划",
         token_budget=body.token_budget,
         live=body.live,
         concurrency=body.concurrency,

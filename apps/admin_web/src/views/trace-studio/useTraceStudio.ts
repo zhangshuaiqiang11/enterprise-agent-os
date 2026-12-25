@@ -343,6 +343,7 @@ export function useTraceStudio() {
     confirmOption,
     submit,
     submitPlan,
+    submitGeneralChat,
     ask,
   });
 
@@ -713,6 +714,33 @@ export function useTraceStudio() {
     if (path.value) jump10(hit.seq, true);
     else if (auditRows.value.some((row) => row.e.node === id)) showAudit(id);
     else auditOpen.value = false;
+  }
+
+  // 通用对话入口：接收任何自由输入，在同一 chat 会话内支持多轮追加，原样保存并记录意图识别 Trace
+  async function submitGeneralChat(text: string) {
+    if (busy.value) {
+      ElMessage.warning("正在处理上一条消息，请稍候。");
+      return;
+    }
+    busy.value = true;
+    try {
+      const sameChatThread =
+        active.value && run.value?.id === active.value && run.value.mode === "chat"
+          ? active.value
+          : undefined;
+      const { data } = await http.post<{ id: string }>("/studio/chat", {
+        text,
+        ...(sameChatThread ? { run_id: sameChatThread } : {}),
+      });
+      chatDraft.value = "";
+      clearChatLocal();
+      await open(data.id);
+      await history();
+    } catch {
+      // 由 HTTP 拦截器提示错误，保留用户输入
+    } finally {
+      busy.value = false;
+    }
   }
 
   // =====================================================
@@ -1121,7 +1149,11 @@ export function useTraceStudio() {
         clearChatLocal();
       } else {
         applyGraph(
-          data.mode === "plan" ? "plan" : data.mode === "live" ? data.name : "lab"
+          data.mode === "plan" || data.mode === "chat"
+            ? "plan"
+            : data.mode === "live"
+              ? data.name
+              : "lab"
         );
       }
 

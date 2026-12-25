@@ -58,6 +58,7 @@ type Deps = {
   submit: () => Promise<unknown>;
   ask: (question: string) => Promise<void>;
   submitPlan: (payload: Record<string, unknown>) => Promise<unknown>;
+  submitGeneralChat?: (text: string) => Promise<unknown>;
 };
 
 export function useStudioChat(deps: Deps) {
@@ -407,16 +408,20 @@ export function useStudioChat(deps: Deps) {
       const frame = event.snapshot?.frame as Record<string, unknown> | undefined;
 
       if (event.kind === "start") {
-        const profile = r.state.profile;
-        const said = profile
-          ? [profile.department, profile.position, profile.grade, profile.delegated ? "代办" : "本人",
-             ...profile.tags, "入职 · " + ["HR 报到", ...profile.include].join("、")].join(" · ")
-          : String(r.state.text || r.state.goal || "").trim();
+        // 永远原样展示用户输入的原始提问，不用结构化规划槽位覆盖用户的消息气泡
+        const original = String(
+          r.state.raw_text ||
+            event.snapshot?.raw_text ||
+            r.state.text ||
+            event.snapshot?.text ||
+            r.state.goal ||
+            ""
+        ).trim();
         out.push({
           id: event.seq,
           role: "user",
           title: "你",
-          body: said || "已提交入职规划",
+          body: original || "已提交入职规划",
           time: ago(event.at),
           at: event.at,
         });
@@ -506,9 +511,60 @@ export function useStudioChat(deps: Deps) {
     return out;
   }
 
+  function generalChatMessages(r: Run): ChatMessage[] {
+    const out: ChatMessage[] = [];
+    let bucket: Point[] = [];
+
+    for (const event of r.events || []) {
+      if (event.kind === "start" || event.kind === "chat.user") {
+        const rawText = String(
+          event.snapshot?.raw_text ||
+            event.snapshot?.text ||
+            (event.kind === "start" ? r.state.raw_text || r.state.text : "") ||
+            ""
+        );
+        out.push({
+          id: event.seq,
+          role: "user",
+          title: "你",
+          body: rawText,
+          time: ago(event.at),
+          at: event.at,
+        });
+        bucket = [];
+        continue;
+      }
+
+      bucket.push(event);
+
+      if (event.kind === "chat.reply") {
+        const answer = String(event.snapshot?.answer || r.state.answer || "");
+        const steps = stepsOf(bucket, false);
+        out.push({
+          id: "event-" + event.seq,
+          evidence: evidence(r, bucket, event),
+          role: "assistant",
+          // 气泡正文保持干净对话感；意图识别结果收纳到「本轮执行路径」和「处理过程」里查看
+          title: "助手",
+          body: answer,
+          time: ago(event.at),
+          at: event.at,
+          ...(steps.length ? { steps } : {}),
+        });
+        bucket = [];
+      }
+    }
+
+    return out;
+  }
+
   function turnsForRun(r: Run | undefined, includeLocalSkip = false): ChatMessage[] {
     if (!r) {
       return [];
+    }
+
+    if (r.mode === "chat") {
+      return generalChatMessages(r);
     }
 
     if (r.mode === "plan") {
@@ -834,23 +890,40 @@ export function useStudioChat(deps: Deps) {
       ElMessage.info("当前交接演练已结束，请点击左侧「新对话」再发起任务。");
       return;
     }
-    if (graphId.value === "plan") {
+    if (graphId.value === "plan" || run.value?.mode === "chat") {
       const live = text.startsWith("/live ");
+      const rawText = live ? text.slice(6).trim() : text;
+      if (!rawText) {
+        ElMessage.warning("请输入具体内容。");
+        return;
+      }
+      // 先走通用意图识别层：任何自然语言都可输入，只有明确为入职规划才进 DAG 确认
+      if (deps.submitGeneralChat) {
+        try {
+          const { data: parsed } = await http.post<{
+            intent: string;
+            label: string;
+            confidence: string;
+            reason: string;
+            suggested_route: string;
+          }>("/studio/intent", { text: rawText });
+          if (parsed.intent !== "onboarding") {
+            return deps.submitGeneralChat(rawText);
+          }
+        } catch {
+          // 意图解析异常时回退到原流程
+          return deps.submitGeneralChat?.(rawText);
+        }
+      }
       return deps.submitPlan({
-        text: live ? text.slice(6) : text,
+        text: rawText,
         live,
       });
     }
 
     const intentPreview = readChatIntent(text);
-    if (intentPreview.kind === "file_audit") {
-      pushLocal("user", text);
-      pushLocal(
-        "assistant",
-        "已识别为文件/多模态附件核对请求。请从左侧菜单进入「文件与附件」上传并绑定版本，再触发 OpenSandbox 安全核对。"
-      );
-      chatDraft.value = "";
-      return;
+    if (intentPreview.kind === "file_audit" && deps.submitGeneralChat) {
+      return deps.submitGeneralChat(text);
     }
 
     // 仅对需要原样 JSON 提交的模式预校验语法，避免提交前清空用户输入丢失文本

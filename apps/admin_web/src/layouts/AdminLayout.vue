@@ -7,6 +7,7 @@ import {
   Grid,
   Checked,
   FolderOpened,
+  Key,
   SwitchButton,
   Fold,
   Expand,
@@ -90,6 +91,13 @@ function logout() {
         <el-menu-item index="/files">
           <el-icon><FolderOpened /></el-icon>
           <template #title>文件与附件</template>
+        </el-menu-item>
+        <el-menu-item
+          v-if="auth.canManageIam"
+          index="/iam"
+        >
+          <el-icon><Key /></el-icon>
+          <template #title>权限管理</template>
         </el-menu-item>
         <el-menu-item index="/studio">
           <el-icon><Grid /></el-icon>

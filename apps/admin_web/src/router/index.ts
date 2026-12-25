@@ -43,6 +43,15 @@ import {
             component: () =>
               import('../views/FileCenter.vue'),
           },
+
+          {
+            path: 'iam',
+            component: () =>
+              import('../views/IamCenter.vue'),
+            meta: {
+              requiresIam: true,
+            },
+          },
         
           {
             path: 'agents',
@@ -89,6 +98,13 @@ import {
     if (
       to.meta.requiresReview &&
       !auth.canReview
+    ) {
+      return '/agents'
+    }
+
+    if (
+      to.meta.requiresIam &&
+      !auth.canManageIam
     ) {
       return '/agents'
     }

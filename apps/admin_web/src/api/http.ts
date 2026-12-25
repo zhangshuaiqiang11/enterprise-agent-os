@@ -85,9 +85,10 @@ http.interceptors.response.use(
     const followUp = error.config?.url?.endsWith('/follow-ups') ||
       error.config?.url?.endsWith('/plan/preview') || error.config?.url?.endsWith('/studio/plan')
     const isFileApi = Boolean(error.config?.url?.startsWith('/files'))
+    const isIamApi = Boolean(error.config?.url?.startsWith('/iam'))
     if (followUp && (status === 409 || status === 422) && typeof detail === 'string') {
       message = detail
-    } else if (isFileApi && [403, 404, 409, 413, 415, 422, 502, 504].includes(status) && typeof detail === 'string') {
+    } else if ((isFileApi || isIamApi) && [403, 404, 409, 413, 415, 422, 502, 504].includes(status) && typeof detail === 'string') {
       message = detail
     } else if (status === 401) {
       if (isLogin) {
