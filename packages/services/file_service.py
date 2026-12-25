@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 VALID_STATUSES = frozenset({"draft", "published", "archived"})
 DEFAULT_FILE_CHAIN = ("producer-agent", "file-agent")
 DEFAULT_SANDBOX_CHAIN = ("producer-agent", "sandbox-agent")
+DEFAULT_BIND_CHAIN = ("producer-agent",)
 GRANTABLE_ACTIONS = frozenset({"file:read", "file:bind", "file:sandbox"})
 
 
@@ -418,7 +419,7 @@ class FileService:
         run_id: str,
         file_id: str,
         version: int | None = None,
-        agent_chain: tuple[str, ...] = DEFAULT_SANDBOX_CHAIN,
+        agent_chain: tuple[str, ...] = DEFAULT_BIND_CHAIN,
     ) -> TaskFileBinding:
         run = await self.db.scalar(
             select(StudioRun).where(

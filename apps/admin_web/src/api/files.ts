@@ -65,24 +65,39 @@ export interface TaskBindingItem {
 }
 
 export interface SandboxAuditReport {
+  file_count: number
+  total_bytes: number
+  total_shots: number
+  all_verified: boolean
+  items: Array<{
+    file_id: string
+    version: number
+    filename: string
+    media_kind: MediaKind
+    size_bytes: number
+    sha256_verified: boolean
+    shot_count: number | null
+    metadata: Record<string, unknown>
+  }>
+  errors: Array<{ file_id: string; error: string }>
+}
+
+export type SandboxAuditStatus = 'queued' | 'running' | 'completed' | 'failed' | 'denied' | 'partial'
+
+export interface SandboxAuditJob {
   run_id: string
-  report: {
-    file_count: number
-    total_bytes: number
-    total_shots: number
-    all_verified: boolean
-    items: Array<{
-      file_id: string
-      version: number
-      filename: string
-      media_kind: MediaKind
-      size_bytes: number
-      sha256_verified: boolean
-      shot_count: number | null
-      metadata: Record<string, unknown>
-    }>
-    errors: Array<{ file_id: string; error: string }>
-  }
+  task_id: string
+  status: SandboxAuditStatus
+  report: SandboxAuditReport | null
+  error_code: string | null
+}
+
+export interface SandboxAuditSubmission {
+  run_id: string
+  task_id: string
+  status: 'queued'
+  status_url: string
+  events_url: string
 }
 
 export async function listFilesApi(params?: {
@@ -162,7 +177,14 @@ export async function listTaskBindingsApi(runId: string) {
 }
 
 export async function runSandboxAuditApi(runId: string) {
-  const { data } = await http.post<SandboxAuditReport>(
+  const { data } = await http.post<SandboxAuditSubmission>(
+    `/files/bindings/${encodeURIComponent(runId)}/sandbox-audit`,
+  )
+  return data
+}
+
+export async function getSandboxAuditApi(runId: string) {
+  const { data } = await http.get<SandboxAuditJob>(
     `/files/bindings/${encodeURIComponent(runId)}/sandbox-audit`,
   )
   return data

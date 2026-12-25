@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   bindFileToTaskApi,
   downloadFileBlobApi,
   getFileDetailApi,
+  getSandboxAuditApi,
   grantFileAccessApi,
   listFilesApi,
   listTaskBindingsApi,
@@ -16,7 +17,8 @@ import {
   type AssetFileItem,
   type FileAction,
   type FileStatus,
-  type SandboxAuditReport,
+  type SandboxAuditJob,
+  type SandboxAuditStatus,
   type TaskBindingItem,
 } from '../api/files'
 import { useAuthStore } from '../stores/auth'
@@ -49,7 +51,56 @@ const grantAction = ref<FileAction>('file:read')
 
 const bindRunId = ref('')
 const bindings = ref<TaskBindingItem[]>([])
-const auditResult = ref<SandboxAuditReport | null>(null)
+const auditJob = ref<SandboxAuditJob | null>(null)
+const auditQueryError = ref(false)
+const auditInProgress = computed(() =>
+  auditJob.value?.run_id === bindRunId.value.trim() &&
+  (auditJob.value.status === 'queued' || auditJob.value.status === 'running'),
+)
+let auditTimer: ReturnType<typeof setTimeout> | undefined
+let auditGeneration = 0
+let pageActive = true
+
+const auditStatusLabel: Record<SandboxAuditStatus, string> = {
+  queued: '排队中',
+  running: '执行中',
+  completed: '执行完成',
+  failed: '执行失败',
+  denied: '权限不足或文件不可用',
+  partial: '执行未完全结束',
+}
+
+function stopAuditPolling() {
+  auditGeneration += 1
+  if (auditTimer !== undefined) clearTimeout(auditTimer)
+  auditTimer = undefined
+}
+
+async function pollAudit(runId: string, generation: number) {
+  try {
+    const job = await getSandboxAuditApi(runId)
+    if (!pageActive || generation !== auditGeneration) return
+    auditJob.value = job
+    auditQueryError.value = false
+    if (job.status === 'queued' || job.status === 'running') {
+      auditTimer = setTimeout(() => void pollAudit(runId, generation), 2000)
+    }
+  } catch {
+    if (pageActive && generation === auditGeneration) auditQueryError.value = true
+  }
+}
+
+function queryAudit() {
+  const runId = bindRunId.value.trim()
+  if (!runId) {
+    ElMessage.warning('请先填写 Studio Run ID。')
+    return
+  }
+  stopAuditPolling()
+  auditJob.value = null
+  auditQueryError.value = false
+  void pollAudit(runId, auditGeneration)
+}
 
 const canWrite = computed(
   () => auth.hasPermission('file:write') || auth.hasPermission('file:manage'),
@@ -230,8 +281,15 @@ async function triggerAudit() {
   }
   auditing.value = true
   try {
-    auditResult.value = await runSandboxAuditApi(id)
-    ElMessage.success('OpenSandbox 多模态核对完成')
+    stopAuditPolling()
+    auditJob.value = null
+    auditQueryError.value = false
+    const generation = auditGeneration
+    const submitted = await runSandboxAuditApi(id)
+    if (!pageActive || generation !== auditGeneration) return
+    auditJob.value = { ...submitted, report: null, error_code: null }
+    ElMessage.success('审计任务已提交，正在查询执行状态')
+    void pollAudit(id, generation)
   } finally {
     auditing.value = false
   }
@@ -239,6 +297,11 @@ async function triggerAudit() {
 
 onMounted(() => {
   void loadFiles()
+})
+
+onUnmounted(() => {
+  pageActive = false
+  stopAuditPolling()
 })
 </script>
 
@@ -279,7 +342,8 @@ onMounted(() => {
       <div class="bind-bar">
         <el-input v-model="bindRunId" placeholder="绑定目标 Studio Run ID" clearable style="width: 280px" />
         <el-button @click="loadBindings">查看已绑定</el-button>
-        <el-button type="success" :loading="auditing" @click="triggerAudit">触发沙箱核对</el-button>
+        <el-button type="success" :loading="auditing" :disabled="auditInProgress" @click="triggerAudit">触发沙箱核对</el-button>
+        <el-button @click="queryAudit">查询核对状态</el-button>
         <el-button text @click="router.push('/studio')">前往运行观测中心</el-button>
       </div>
     </el-card>
@@ -347,14 +411,41 @@ onMounted(() => {
       </el-table>
     </el-card>
 
-    <el-card v-if="auditResult" shadow="never" class="section-card">
+    <el-alert
+      v-if="auditQueryError"
+      type="warning"
+      title="查询审计状态失败，自动查询已暂停，可点击查询核对状态重试。"
+      :closable="false"
+      show-icon
+    />
+
+    <el-card v-if="auditJob" shadow="never" class="section-card">
       <template #header>
-        <b>沙箱核对结果 · {{ auditResult.report.all_verified ? '全部校验通过' : '存在异常' }}</b>
+        <b>沙箱核对 · {{ auditStatusLabel[auditJob.status] || auditJob.status }}</b>
       </template>
-      <p>
-        附件数：{{ auditResult.report.file_count }} · 总大小：{{ formatBytes(auditResult.report.total_bytes) }}
-        · 分镜总数：{{ auditResult.report.total_shots }}
-      </p>
+      <p class="muted">任务 ID：{{ auditJob.task_id }} · Run ID：{{ auditJob.run_id }}</p>
+      <p v-if="auditJob.error_code">错误代码：{{ auditJob.error_code }}</p>
+      <template v-if="auditJob.report">
+        <p>
+          校验结果：{{ auditJob.report.all_verified ? '全部校验通过' : '存在异常' }} ·
+          附件数：{{ auditJob.report.file_count }} · 总大小：{{ formatBytes(auditJob.report.total_bytes) }} ·
+          分镜总数：{{ auditJob.report.total_shots }}
+        </p>
+        <el-table :data="auditJob.report.items" size="small" border>
+          <el-table-column prop="filename" label="文件名" min-width="160" />
+          <el-table-column prop="version" label="版本" width="80" />
+          <el-table-column label="大小" width="100">
+            <template #default="{ row }">{{ formatBytes(row.size_bytes) }}</template>
+          </el-table-column>
+          <el-table-column label="SHA-256 校验" width="130">
+            <template #default="{ row }">{{ row.sha256_verified ? '通过' : '失败' }}</template>
+          </el-table-column>
+          <el-table-column prop="shot_count" label="镜头数" width="90" />
+        </el-table>
+        <p v-for="item in auditJob.report.errors" :key="`${item.file_id}-${item.error}`">
+          {{ item.file_id }}：{{ item.error }}
+        </p>
+      </template>
     </el-card>
 
     <el-dialog v-model="uploadDialog" :title="uploadTargetId ? '上传新版本' : '上传多模态文件'" width="460px">

@@ -1,5 +1,7 @@
-import asyncio
 from typing import Literal
+from uuid import uuid4
+
+from starlette.concurrency import run_in_threadpool
 
 from fastapi import (
     APIRouter,
@@ -18,15 +20,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apps.admin_api.routers import studio
 from packages.database.models import AssetFile, AssetFileVersion, StudioRun
 from packages.database.session import SessionLocal, get_db
-from packages.sandbox.opensandbox_runtime import (
-    CleanupFailed,
-    CommandTimedOut,
-    SandboxCreateTimedOut,
-    run_attachment_audit,
-)
+from packages.queue.publisher import publish_sandbox_audit
+from packages.queue.state import can_enqueue_job, record_job_event
 from packages.security.auth import get_current_user
 from packages.services.file_service import (
-    DEFAULT_SANDBOX_CHAIN,
+    DEFAULT_BIND_CHAIN,
     FileService,
     FileServiceError,
 )
@@ -139,6 +137,7 @@ async def upload_file(
             publish=publish,
         )
         await db.commit()
+        await db.refresh(file_row)
     except FileServiceError as exc:
         await db.rollback()
         _raise_http(exc)
@@ -206,6 +205,7 @@ async def update_file_status(
     try:
         file_row = await service.update_status(user=user, file_id=file_id, status=body.status)
         await db.commit()
+        await db.refresh(file_row)
     except FileServiceError as exc:
         await db.rollback()
         _raise_http(exc)
@@ -288,7 +288,7 @@ async def bind_file_to_task(
             run_id=body.run_id,
             file_id=body.file_id,
             version=body.version,
-            agent_chain=DEFAULT_SANDBOX_CHAIN,
+            agent_chain=DEFAULT_BIND_CHAIN,
         )
         await db.commit()
     except FileServiceError as exc:
@@ -317,75 +317,92 @@ async def list_task_bindings(
     return {"total": len(items), "items": items}
 
 
-@router.post("/bindings/{run_id}/sandbox-audit")
+@router.get("/bindings/{run_id}/sandbox-audit")
+async def get_bound_sandbox_audit(
+    run_id: str,
+    user: Principal = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    run = await db.scalar(studio.scope(user).where(StudioRun.id == run_id))
+    state = (run.doc.get("state") or {}) if run else {}
+    if not run or not state.get("job_status"):
+        raise HTTPException(404, "审计任务不存在或不可访问。")
+    return {
+        "run_id": run_id,
+        "task_id": state.get("task_id"),
+        "status": state["job_status"],
+        "report": run.doc.get("audit_report"),
+        "error_code": state.get("error_code"),
+    }
+
+
+@router.post("/bindings/{run_id}/sandbox-audit", status_code=202)
 async def run_bound_sandbox_audit(
     run_id: str,
     request: Request,
     user: Principal = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    service = _service(db)
-
-    async def emit(kind: str, **fields):
-        async with SessionLocal.begin() as event_db:
-            run = await event_db.scalar(
-                studio.scope(user).where(StudioRun.id == run_id).with_for_update()
-            )
-            if run is None:
-                return
-            studio.event(run, "沙箱附件核对", kind, "running", **fields)
-
-    async def finish(status: str, **fields):
-        async with SessionLocal.begin() as event_db:
-            run = await event_db.scalar(
-                studio.scope(user).where(StudioRun.id == run_id).with_for_update()
-            )
-            if run is None:
-                return
-            studio.event(run, "day05-files", "sandbox.audit.end", status, **fields)
+    task_id = uuid4().hex
+    async with SessionLocal.begin() as queue_db:
+        run = await queue_db.scalar(
+            studio.scope(user).where(StudioRun.id == run_id).with_for_update()
+        )
+        if run is None:
+            raise HTTPException(404, "目标任务不存在或不可访问。")
+        if not can_enqueue_job(run.doc):
+            raise HTTPException(409, "该任务正在排队、运行、已完成或有待回收沙箱。")
+        try:
+            bindings = await _service(queue_db).list_bindings(user=user, run_id=run_id)
+        except FileServiceError as exc:
+            _raise_http(exc)
+        if not bindings:
+            raise HTTPException(422, "该任务尚未绑定任何文件附件。")
+        frozen_bindings = sorted(
+            [{"file_id": b["file_id"], "version": b["pinned_version"], "sha256": b["sha256"]} for b in bindings],
+            key=lambda b: b["file_id"],
+        )
+        doc = dict(run.doc)
+        state = dict(doc.get("state") or {})
+        for key in ("error_code", "error_type", "file_count", "total_shots", "all_verified"):
+            state.pop(key, None)
+        doc["state"] = state
+        doc.pop("audit_report", None)
+        run.doc = doc
+        record_job_event(
+            run,
+            kind="job.queued",
+            status="queued",
+            actor=user.user_id,
+            task_id=task_id,
+            queue="sandbox",
+            job_bindings=frozen_bindings,
+            file_count=len(bindings),
+        )
 
     try:
-        attachments = await service.load_bound_attachments_for_sandbox(
-            user=user,
-            run_id=run_id,
-            agent_chain=DEFAULT_SANDBOX_CHAIN,
-        )
-    except FileServiceError as exc:
-        await finish("denied", error_code=exc.code)
-        _raise_http(exc)
-
-    await emit(
-        "file.reauth.passed",
-        file_count=len(attachments),
-        pinned_versions=[{"file_id": a.file_id, "version": a.version} for a in attachments],
-    )
-
-    try:
-        report = await run_attachment_audit(
-            attachments=attachments,
-            run_id=run_id,
-            emit=emit,
-        )
-    except SandboxCreateTimedOut:
-        await finish("failed", error_code="SANDBOX_CREATE_TIMEOUT")
-        raise HTTPException(504, "沙箱创建超时，已登记待回收", headers={"X-Run-ID": run_id})
-    except CommandTimedOut:
-        await finish("failed", error_code="COMMAND_TIMEOUT")
-        raise HTTPException(504, "沙箱执行超时", headers={"X-Run-ID": run_id})
-    except CleanupFailed:
-        await finish("partial", error_code="CLEANUP_FAILED")
-        raise HTTPException(502, "沙箱清理失败", headers={"X-Run-ID": run_id})
-    except asyncio.CancelledError:
-        await asyncio.shield(finish("cancelled", error_code="REQUEST_CANCELLED"))
-        raise
+        await run_in_threadpool(publish_sandbox_audit, run_id, task_id=task_id)
     except Exception as exc:
-        await finish("failed", error_code="SANDBOX_ERROR", error_type=type(exc).__name__)
-        raise HTTPException(502, "沙箱执行失败", headers={"X-Run-ID": run_id})
+        async with SessionLocal.begin() as queue_db:
+            run = await queue_db.scalar(
+                studio.scope(user).where(StudioRun.id == run_id).with_for_update()
+            )
+            state = (run.doc.get("state") or {}) if run else {}
+            if run is not None and state.get("job_status") == "queued" and state.get("task_id") == task_id:
+                record_job_event(
+                    run,
+                    kind="job.publish.failed",
+                    status="failed",
+                    actor="api",
+                    error_code="BROKER_UNAVAILABLE",
+                    error_type=type(exc).__name__,
+                )
+        raise HTTPException(503, "任务队列暂不可用，请稍后重试。", headers={"X-Run-ID": run_id}) from exc
 
-    await finish(
-        "completed",
-        file_count=report["file_count"],
-        total_shots=report["total_shots"],
-        all_verified=report["all_verified"],
-    )
-    return {"run_id": run_id, "report": report}
+    return {
+        "run_id": run_id,
+        "task_id": task_id,
+        "status": "queued",
+        "status_url": f"/api/v1/files/bindings/{run_id}/sandbox-audit",
+        "events_url": f"/api/v1/studio/{run_id}/stream",
+    }

@@ -121,6 +121,16 @@ def test_delegation_policy_narrows_file_actions():
     assert rev.reason == "AGENT_SCOPE_DENIED"
 
 
+@pytest.mark.security
+def test_file_binding_and_sandbox_use_the_appropriate_agent_chains():
+    from packages.services.file_service import DEFAULT_BIND_CHAIN, DEFAULT_SANDBOX_CHAIN
+
+    perms = ("agent:invoke", "file:read", "file:bind", "file:sandbox")
+    assert authorize(perms, DEFAULT_BIND_CHAIN, "file:bind", "published", True).allowed
+    assert authorize(perms, DEFAULT_SANDBOX_CHAIN, "file:sandbox", "published", True).allowed
+    assert not authorize(perms, DEFAULT_SANDBOX_CHAIN, "file:bind", "published", True).allowed
+
+
 @pytest.mark.unit
 def test_memory_object_store_streaming_roundtrip():
     store = MemoryObjectStore()
