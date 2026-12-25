@@ -1,3 +1,4 @@
+import { studioSession } from "../utils/studioSession";
 import { computed, ref } from 'vue'
 
 import { defineStore } from 'pinia'
@@ -47,6 +48,7 @@ export const useAuthStore = defineStore(
     let restorePromise: Promise<void> | null = null
 
     function logout() {
+      studioSession(user.value).clear()
       setAccessToken('')
       user.value = null
     }

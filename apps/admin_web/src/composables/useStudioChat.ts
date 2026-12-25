@@ -52,6 +52,7 @@ type Deps = {
   resume: (value?: string) => Promise<unknown>;
   confirmOption: (value: string) => Promise<unknown>;
   submit: () => Promise<unknown>;
+  ask: (question: string) => Promise<void>;
   submitPlan: (payload: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -93,7 +94,7 @@ export function useStudioChat(deps: Deps) {
     localTurns.value = [
       ...localTurns.value,
       {
-        id,
+        id: "local-" + id,
         role,
         title: role === "user" ? "你" : "助手",
         body,
@@ -106,7 +107,7 @@ export function useStudioChat(deps: Deps) {
     if (hidden) {
       setTimeout(() => {
         localTurns.value = localTurns.value.map((item) =>
-          item.id === id ? { ...item, hidden: false } : item
+          item.id === "local-" + id ? { ...item, hidden: false } : item
         );
       }, replyDelay);
     }
@@ -258,6 +259,15 @@ export function useStudioChat(deps: Deps) {
     return "";
   }
 
+  function evidence(r: Run, points: Point[], end: Point) {
+    return {
+      run: r.id,
+      start: points[0]?.seq ?? end.seq,
+      end: end.seq,
+      message: "event-" + end.seq,
+    };
+  }
+
   function handoffMessages(r: Run): ChatMessage[] {
     const out: ChatMessage[] = [];
     let bucket: Point[] = [];
@@ -325,7 +335,8 @@ export function useStudioChat(deps: Deps) {
       if (body) {
         const steps = stepsOf(bucket, false);
         out.push({
-          id: bucket[0].seq,
+          id: "event-" + event.seq,
+          evidence: evidence(r, bucket, event),
           role: "assistant",
           title: "助手",
           body,
@@ -380,7 +391,11 @@ export function useStudioChat(deps: Deps) {
       const frame = event.snapshot?.frame as Record<string, unknown> | undefined;
 
       if (event.kind === "start") {
-        const said = String(r.state.text || r.state.goal || "").trim();
+        const profile = r.state.profile;
+        const said = profile
+          ? [profile.department, profile.position, profile.grade, profile.delegated ? "代办" : "本人",
+             ...profile.tags, "入职 · " + ["HR 报到", ...profile.include].join("、")].join(" · ")
+          : String(r.state.text || r.state.goal || "").trim();
         out.push({
           id: event.seq,
           role: "user",
@@ -402,7 +417,7 @@ export function useStudioChat(deps: Deps) {
           time: ago(event.at),
           at: event.at,
         });
-        bucket = [];
+        bucket = [event];
         notes = [];
         continue;
       }
@@ -424,22 +439,32 @@ export function useStudioChat(deps: Deps) {
       if (event.kind === "interrupt") {
         const q = String(frame?.message || "需要你确认后才能继续。").trim();
         body = notes.length ? `${notes.join("\n")}\n\n${q}` : q;
+      } else if (event.kind === "policy.denied" || event.status === "denied") {
+        body = String(frame?.message || "计划未通过校验。");
+      } else if (event.kind === "memory.review" || event.kind === "run.error") {
+        body = String(frame?.message || "本次执行未完全成功，请查看处理过程。");
       } else if (
         event.kind === "plan.end" ||
         event.kind === "cancel" ||
         event.status === "cancelled" ||
         event.status === "failed"
       ) {
-        body =
-          event.status === "cancelled"
-            ? "已取消这次入职规划。"
+        body = event.status === "cancelled"
+          ? "已取消这次入职规划。"
+          : r.state.full && event.kind === "plan.end"
+            ? String(frame?.message || "本轮已结束，请查看处理过程。")
             : formatPlanEnd(r, frame, notes);
       }
 
       if (body) {
+        if (event.kind === "plan.end" && !r.state.full) {
+          body += "\n以上为入职建议，未执行开户或发放。";
+          if (r.state.profile?.review) body += "\n管理权限须核实任命、团队范围及审批结果。";
+        }
         const steps = stepsOf(bucket, false);
         out.push({
-          id: bucket[0].seq,
+          id: "event-" + event.seq,
+          evidence: evidence(r, bucket, event),
           role: "assistant",
           title: "助手",
           body,
@@ -452,6 +477,16 @@ export function useStudioChat(deps: Deps) {
       }
     }
 
+    if (r.conversation?.id === r.id) {
+      for (const t of r.conversation.turns) {
+        const time = ago(t.at);
+        out.push(
+          { id: "q-" + t.id, role: "user", title: "你", body: t.question, time, at: t.at },
+          { id: "a-" + t.id, role: "assistant", title: "本次记录", body: t.answer, time, at: t.at,
+            evidence: { run: r.id, start: t.start, end: t.end, message: "a-" + t.id } }
+        );
+      }
+    }
     return out;
   }
 
@@ -487,7 +522,8 @@ export function useStudioChat(deps: Deps) {
         const steps = stepsOf(bucket, false);
 
         grouped.push({
-          id: first.seq,
+          id: "event-" + bucket[bucket.length - 1].seq,
+          evidence: evidence(r, bucket, bucket[bucket.length - 1]),
           role: "assistant",
           title: "助手",
           body,
@@ -544,7 +580,8 @@ export function useStudioChat(deps: Deps) {
 
         if (r.mode === "live" && event.kind === "resume") {
           grouped.push({
-            id: event.seq + 0.5,
+            id: "event-" + event.seq,
+            evidence: evidence(r, [event], event),
             role: "assistant",
             title: "助手",
             body:
@@ -588,7 +625,7 @@ export function useStudioChat(deps: Deps) {
       item.body.toLowerCase().includes(query)
     );
 
-    return matched.length ? matched : turns.value;
+    return matched;
   });
 
   const liveSteps = computed(() => {
@@ -769,6 +806,13 @@ export function useStudioChat(deps: Deps) {
     // 回车、粘贴及旧输入框事件都不能提交待确认动作。
     if (decisionKind(run.value)) return;
 
+    if (run.value?.mode === "plan" && ["completed", "partial"].includes(run.value.status)) {
+      return deps.ask(text);
+    }
+    if (run.value?.mode === "handoff" && run.value.status !== "waiting_input") {
+      // 独立交接不可误投给上一个业务图。
+      return;
+    }
     if (graphId.value === "plan") {
       const live = text.startsWith("/live ");
       return deps.submitPlan({
@@ -891,6 +935,7 @@ export function useStudioChat(deps: Deps) {
   }
 
   return {
+    threadIndex,
     chatQuery,
     chatDraft,
     chatChoices,

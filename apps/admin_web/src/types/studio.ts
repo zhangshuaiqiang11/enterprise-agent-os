@@ -19,13 +19,23 @@ export type Point = {
   snapshot: Record<string, unknown>;
 };
 
+export type Evidence = { run: string; start: number; end: number; message: string };
+export type Conversation = {
+  id: string;
+  turns: Array<{
+    id: string; question: string; answer: string; at: string; start: number; end: number;
+  }>;
+};
+
 export type Run = Row & {
+  conversation?: Conversation;
   mode: string;
   request: string;
   rev: number;
   events: Point[];
 
   state: {
+    profile?: import("../utils/planScope").Profile;
     thread?: string;
     pos: number;
     skipped?: string[];
@@ -46,11 +56,12 @@ export type Interrupt = {
 
 export type ChatStep = {
   label: string;
-  state: "done" | "active" | "failed";
+  state: "done" | "active" | "failed" | "skipped" | "waiting" | "partial" | "denied" | "cancelled";
 };
 
 export type ChatMessage = {
-  id: number;
+  id: number | string;
+  evidence?: Evidence;
   role: "user" | "assistant";
   title: string;
   body: string;

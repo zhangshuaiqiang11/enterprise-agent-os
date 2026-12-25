@@ -42,6 +42,12 @@ const {
   narrow,
   focusPane,
   onChatSubmit,
+  canAsk,
+  readOnlyNote,
+  path,
+  pathEvents,
+  inspectReply,
+  backToMessage,
   done10,
   start10,
   jump10,
@@ -122,7 +128,7 @@ const {
           <button :class="{ on: view === 'graph' }" @click="view = 'graph'; focusPane = 'main'">
             流程图
           </button>
-          <button :class="{ on: view === 'chat' }" @click="view = 'chat'">
+          <button :class="{ on: view === 'chat' }" @click="backToMessage()">
             对话
           </button>
         </div>
@@ -197,7 +203,7 @@ const {
     </div>
 
     <div v-if="full10 && run" class="line10">
-      <b>入职协作 · {{ done10 }}/10</b>
+      <b>协作角色 · {{ done10 }}/10</b>
       <progress :value="done10" max="10" aria-label="已完成角色数"></progress>
       <span>{{ chatStatus(run.status) }}</span>
       <template v-if="view === 'graph'">
@@ -241,6 +247,7 @@ const {
 
     <section v-if="is07 && run && view === 'graph'" style="overflow: auto; padding: 20px">
       <h2>多 Agent 协作与控制权移交</h2>
+      <button v-if="path" class="ghost" @click="backToMessage">返回原消息</button>
 
       <p>第 07 课 · {{ run.name }} · {{ run.status }} · rev {{ run.rev }}</p>
 
@@ -324,7 +331,7 @@ const {
 
         <div style="display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0">
           <button
-            v-for="e in run.events"
+            v-for="e in pathEvents" :id="'evt10-' + e.seq"
             :key="e.seq"
             class="ghost"
             :style="{
@@ -487,7 +494,8 @@ const {
                 width="188"
                 height="52"
                 rx="10"
-                stroke="#94a3b8"
+                :stroke="point?.node === n.id ? '#0f766e' : '#94a3b8'"
+                :stroke-width="point?.node === n.id ? 3 : 1"
                 :fill="nodeColor(n.status)"
               />
 
@@ -558,8 +566,10 @@ const {
             :steps="run?.status === 'running' ? liveSteps : []"
             :run-id="run?.id"
             :rev="run?.rev"
+            :is-plan="graphId === 'plan'"
             :can-audit="run?.mode === 'plan' && auditRows.length > 0"
             @jump="run && jump10(run.rev)"
+            @path="inspectReply"
             @audit="showAudit()"
           />
           <button
@@ -570,10 +580,21 @@ const {
           >
             取消规划
           </button>
+          <div v-if="canAsk" class="follow-panel">
+            <div class="follow-caption">
+              <b>追问本次入职</b>
+              <span>只查记录 · 新需求请点新对话</span>
+            </div>
+            <div class="follow-options">
+              <button v-for="q in (full10 ? ['我上次选了什么？', '设备办到哪了？', '为什么要等32G？'] : ['岗位和职级', '本次办理范围', '账号进度'])"
+                :key="q" type="button" :disabled="busy"
+                @click="chatDraft = q">{{ q }}</button>
+            </div>
+          </div>
           <ChatComposer
             v-model="chatDraft"
             :choices="chatChoices"
-            :notice="choiceOnly ? choiceNote : ''"
+            :notice="choiceOnly ? choiceNote : readOnlyNote"
             :busy="busy"
             @submit="onChatSubmit"
             @pick="pickChat"
@@ -648,7 +669,7 @@ const {
             class="turn"
             :class="{ live: run && !final.includes(run.status) }"
           >
-            {{ run ? "TURN 1" : "READY" }}
+            {{ path ? '#' + path.start + '–' + path.end : run ? 'REV ' + run.rev : 'READY' }}
           </span>
         </div>
 
@@ -798,15 +819,20 @@ const {
         </div>
 
         <div v-else class="right-body">
+          <div v-if="path" class="source-toolbar">
+            <b>本条消息依据 · {{ pathEvents.length }} 个事件</b>
+            <button type="button" class="ghost" @click="backToMessage">返回原消息</button>
+            <button type="button" class="ghost" @click="path = undefined">全部事件</button>
+          </div>
           <p v-if="run" class="trace-meta">
-            {{ chatStatus(run.status) }} · 第 {{ run.rev }} 步
+            运行状态 · {{ chatStatus(run.status) }} · rev {{ run.rev }}
             <small>记录 {{ run.id.slice(0, 8) }}</small>
           </p>
           <!-- ===================================== -->
           <!-- Agent并发执行时间瀑布图 -->
           <!-- ===================================== -->
 
-          <div v-if="run?.mode === 'plan' && bars.length">
+          <div v-if="!path && run?.mode === 'plan' && bars.length">
             <b> 各分支用时 · ms </b>
 
             <button
@@ -848,7 +874,7 @@ const {
             </button>
           </div>
           <button
-            v-for="event in run?.events || []"
+            v-for="event in pathEvents"
             :key="event.seq"
             :id="'evt10-' + event.seq"
             class="trace-item"
@@ -862,7 +888,9 @@ const {
           </button>
 
           <section v-if="point" class="event-brief">
-            <b>{{ eventBrief(point).node }}</b>
+            <b>#{{ point.seq }} · {{ eventBrief(point).node }}</b>
+            <small class="ref-line">Span {{ point.span }} · {{ point.kind }}</small>
+            <small class="ref-line">Request {{ run?.request }}</small>
             <p>{{ eventBrief(point).phase }}</p>
             <p v-if="eventBrief(point).message">{{ eventBrief(point).message }}</p>
             <details>

@@ -1,40 +1,63 @@
-// 只接受能完整解释的范围。含歧义、未支持条件或冲突时保留草稿。
-const tasks = ["设备", "账号", "知识库"];
-const roles = /前端|后端|测试|运维|算法|数据|产品|设计|运营|市场|销售|客服|HRBP|HR|财务|法务|行政|采购|专利代理|商标/g;
+import { h } from "vue";
+import { ElMessageBox } from "element-plus";
+import http from "../api/http";
 
-export function planScope(text: unknown) {
-  if (typeof text !== "string" || !text.trim() || text.length > 300) {
-    throw new Error("请输入 1 至 300 字的入职需求。");
+export type Profile = {
+  position: string | null; department: string | null; grade: string | null;
+  positions: { name: string; department: string }[]; grades: string[];
+  delegated: boolean; review: boolean;
+  include: string[]; omit: string[]; tags: string[];
+  advice?: Record<string, string>;
+};
+
+// 目录与业务校验都在服务端。待补的信息在本次确认中保留原文。
+export async function planScope(input: Record<string, unknown>) {
+  const payload = { ...input };
+  const preview = async () => (await http.post<Profile>("/studio/plan/preview", payload)).data;
+  let info = await preview();
+  if (!info.position || !info.grade) {
+    const position = info.position;
+    const grade = info.grade;
+    const select = (label: string, name: "position" | "grade", options: string[][]) =>
+      h("label", {style:"display:block;margin-top:14px"}, [
+        label,
+        h("select", {
+          style:"display:block;width:100%;padding:10px;margin-top:5px;border:1px solid #a5b8c5;border-radius:8px;background:white;color:#163541",
+          onChange: (event: Event) => { payload[name] = (event.target as HTMLSelectElement).value; },
+        }, [h("option", {value:""}, "请选择"), ...options.map(([v, t]) => h("option", {value:v}, t))]),
+      ]);
+    await ElMessageBox.confirm(h("div", [
+      h("b", [info.department, position, grade].filter(Boolean).join(" · ") || "还需确认岗位与职级"),
+      h("p", "已保留办理范围 · " + ["HR 报到", ...info.include].join("、")),
+      info.omit.length ? h("p", "不办理 · " + info.omit.join("、")) : null,
+      position ? null : select("新人岗位", "position", info.positions.map(p => [p.name, p.department + " · " + p.name])),
+      grade ? null : select("新人职级", "grade", info.grades.map(g => [g,g])),
+      h("p", {style:"font-size:12px;color:#607083;margin-top:12px"}, "填写新人的岗位和职级。管理权限需另行核验。"),
+    ]), "补充入职信息", {
+      confirmButtonText:"下一步", cancelButtonText:"返回修改", closeOnClickModal:false,
+      beforeClose(action, box, done) {
+        if (action === "confirm" && ((!position && !payload.position) || (!grade && !payload.grade))) {
+          box.confirmButtonText = "请先补齐选项";
+          return;
+        }
+        done();
+      },
+    });
+    info = await preview();
   }
-  let raw = text.toUpperCase().replace(/\s+/g, "");
-  const jobs = raw.match(roles) || [];
-  if (jobs.length !== 1) throw new Error("请写明一个岗位，例如「前端入职，只要账号，不需要设备」。");
-  const tags = ["远程", "重度编译", "出差"].filter(t => raw.includes(t));
-  raw = raw.replace(roles, "").replace(/远程|重度编译|出差/g, "");
-  const yes = new Set<string>();
-  const no = new Set<string>();
-  let only: string[] | undefined;
-  for (const part of raw.split(/[，,；;。]/)) {
-    const words = part.replace(/^(?:我是|请帮我|帮我|请)?(?:岗位|岗|工程师|师)?(?:新人|新员工)?(?:入职)?/, "")
-      .replace(/建议$/, "");
-    if (!words) continue;
-    const group = words.match(/^(不需要|不要|不用|无需|只需要|只要|仅需|需要|给出|申请|安排|办理)?(?:开通|开|申请|办理)?((?:设备|账号|知识库)(?:(?:、|和|及|与)?(?:设备|账号|知识库))*)$/);
-    if (!group) throw new Error("有条件无法确认。请把岗位、要办和不办的项目分开写，例如「前端入职，只要账号，不需要设备」。");
-    const target = /^(不需要|不要|不用|无需)$/.test(group[1] || "") ? no : yes;
-    const items = tasks.filter(task => group[2].includes(task));
-    if (/^(只需要|只要|仅需)$/.test(group[1] || "")) {
-      if (only) throw new Error("请把仅需的项目写在同一组。");
-      only = items;
-    }
-    for (const task of items) target.add(task);
-  }
-  if (only && yes.size !== only.length) throw new Error("仅需范围与其他办理项不一致，请修改。");
-  if (tasks.some(t => yes.has(t) && no.has(t))) throw new Error("同一项目同时出现在办理和排除项中，请修改。");
-  if (!yes.size && (no.size || !raw.includes("入职"))) throw new Error("请明确要办理的项目，可选设备、账号和知识库。");
-  const include = tasks.filter(t => yes.has(t));
-  const omit = tasks.filter(t => !yes.has(t));
-  return {
-    text: ["入职", jobs[0], ...tags, ...include].join(" "),
-    role: jobs[0], include, omit, tags,
-  };
+  if (!info.position || !info.grade) throw new Error("岗位或职级尚未确认");
+  payload.position = info.position;
+  payload.grade = info.grade;
+  const lines = [
+    [info.department, info.position, info.grade, info.delegated ? "代办" : "本人"].join(" · "),
+    "规划范围 · " + ["HR 报到", ...info.include].join("、"),
+    info.omit.length ? "不办理 · " + info.omit.join("、") : "",
+    info.tags.length ? "条件 · " + info.tags.join("、") : "",
+    ...Object.values(info.advice || {}),
+    info.review ? "管理范围须通过组织任命和权限审批核验。" : "",
+    payload.live ? "将调用真实模型，仅生成建议。" : "离线规划，仅生成建议。",
+  ].filter(Boolean);
+  await ElMessageBox.confirm(h("div", lines.map(line => h("p", {style:"margin:6px 0"}, line))),
+    "核对入职范围", {confirmButtonText:"按此范围生成方案", cancelButtonText:"返回修改", closeOnClickModal:false});
+  return payload;
 }

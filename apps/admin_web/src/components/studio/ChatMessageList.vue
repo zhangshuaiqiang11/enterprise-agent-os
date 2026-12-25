@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from "vue";
 
-import type { ChatMessage, ChatStep } from "../../types/studio";
+import type { ChatMessage, ChatStep, Evidence } from "../../types/studio";
 
 const props = defineProps<{
   messages: ChatMessage[];
@@ -11,10 +11,12 @@ const props = defineProps<{
   runId?: string;
   rev?: number;
   canAudit: boolean;
+  isPlan?: boolean;
 }>();
 
 const emit = defineEmits<{
   jump: [];
+  path: [evidence: Evidence];
   audit: [];
 }>();
 
@@ -22,6 +24,11 @@ const stepText: Record<ChatStep["state"], string> = {
   done: "完成",
   active: "进行中",
   failed: "失败",
+  skipped: "已跳过",
+  waiting: "等待",
+  partial: "部分完成",
+  denied: "已拒绝",
+  cancelled: "已取消",
 };
 
 const stream = ref<HTMLElement>();
@@ -91,7 +98,11 @@ defineExpose({ follow });
     <div ref="stream" class="chat-stream" @scroll.passive="onScroll">
       <div v-if="!total && !thinking" class="chat-empty">
         <b>开始对话</b>
-        <p>直接输入你的问题或业务编号。需要确认时，在下方回复即可。</p>
+        <template v-if="isPlan">
+          <p>例如「流程入职，只要账号，不要设备」</p>
+          <p>也可以说「我是 HR，帮专利翻译主管办理入职，账号和知识库」</p>
+        </template>
+        <p v-else>直接输入你的问题或业务编号。需要确认时，在下方回复即可。</p>
       </div>
 
       <div v-else-if="total && !messages.length" class="chat-empty">
@@ -102,6 +113,7 @@ defineExpose({ follow });
       <article
         v-for="item in messages"
         :key="item.role + item.id"
+        :id="item.evidence ? 'reply-' + item.evidence.message : undefined"
         class="chat-row"
         :class="item.role"
       >
@@ -117,6 +129,15 @@ defineExpose({ follow });
 
           <p>{{ item.body }}</p>
 
+          <button
+            v-if="item.evidence"
+            class="source-link"
+            type="button"
+            @click="emit('path', item.evidence)"
+          >
+            {{ item.title === '本次记录' ? '查看引用依据' : '本轮执行路径' }}
+            #{{ item.evidence.start }}<template v-if="item.evidence.start !== item.evidence.end">–{{ item.evidence.end }}</template> ↗
+          </button>
           <details v-if="item.steps?.length" class="chat-steps">
             <summary>处理过程 · {{ item.steps.length }} 步</summary>
 
@@ -152,6 +173,14 @@ defineExpose({ follow });
 </template>
 
 <style scoped>
+.source-link {
+  display: block; margin-top: 10px; padding: 5px 9px;
+  color: #135f59; background: #edf8f5; border: 1px solid #c5e5dc;
+  border-radius: 7px; font-size: 12px; cursor: pointer;
+}
+.source-link:hover { background: #daf2eb; }
+.chat-row:focus-within .chat-bubble { outline: 2px solid #b2dcd6; }
+
 .chat-main {
   position: relative;
   flex: 1;

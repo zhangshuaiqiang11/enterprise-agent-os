@@ -14,7 +14,8 @@ import ChatMessageList from "../../components/studio/ChatMessageList.vue";
 
 import { useStudioChat } from "../../composables/useStudioChat";
 
-import type { Interrupt, Point, Row, Run } from "../../types/studio";
+import { studioSession } from "../../utils/studioSession";
+import type { Conversation, Evidence, Interrupt, Point, Row, Run } from "../../types/studio";
 
 import { approvalNotice, decisionKind, roles10, spokenChoice } from "../../utils/studioChat";
 import { planScope } from "../../utils/planScope";
@@ -144,7 +145,9 @@ export function useTraceStudio() {
   const nodes = computed(() => graphs[graphId.value] || graphs["secure-review"]);
 
   const point = computed(
-    () => run.value?.events[(selected.value || run.value.rev) - 1]
+    () => selected.value
+      ? run.value?.events.find(e => e.seq === selected.value)
+      : run.value?.events.at(-1)
   );
 
   const currentNode = computed(
@@ -310,6 +313,7 @@ export function useTraceStudio() {
     if (!narrow.value) historyOpen.value = false;
   }
   const {
+    threadIndex,
     chatQuery,
     chatDraft,
     chatChoices,
@@ -335,7 +339,92 @@ export function useTraceStudio() {
     confirmOption,
     submit,
     submitPlan,
+    ask,
   });
+
+  const cache = studioSession(auth.user);
+  const draftKey = computed(() => "draft:" + (active.value || "new:" + graphId.value));
+  chatDraft.value = cache.read(draftKey.value);
+  watch(draftKey, k => { chatDraft.value = cache.read(k); }, { flush: "sync" });
+  watch(chatDraft, v => { cache.write(draftKey.value, v); }, { flush: "sync" });
+  const canAsk = computed(() => run.value?.mode === "plan" &&
+    ["completed", "partial"].includes(run.value.status));
+  const readOnlyNote = computed(() => {
+    if (active.value && !run.value) return "正在读取对话，加载失败请刷新。";
+    if (run.value?.mode === "handoff" && !choiceOnly.value)
+      return "此记录为独立交接演练。请用完整入职协作体验进度追问。";
+    return "";
+  });
+
+  async function ask(question: string) {
+    const r = run.value;
+    if (!r || !canAsk.value || busy.value || r.id !== active.value) return;
+    if (question.length > 120) {
+      ElMessage.warning("请将追问控制在 120 字内。");
+      return;
+    }
+    if (!crypto.randomUUID) {
+      ElMessage.warning("请通过 localhost 或 HTTPS 访问工作台。");
+      return;
+    }
+    const count = r.conversation?.turns.length || 0;
+    const retryKey = "pending:" + r.id;
+    const signature = JSON.stringify([count, question]);
+    const pending = cache.read(retryKey);
+    const clientId = pending.slice(32) === signature ? pending.slice(0, 32)
+      : crypto.randomUUID().replaceAll("-", "");
+    cache.write(retryKey, clientId + signature);
+    busy.value = true;
+    try {
+      const { data } = await http.post<Conversation>("/studio/" + r.id + "/follow-ups", {
+        question, client_id: clientId, expected_turns: count,
+      });
+      if (data.id !== r.id || !data.turns.some(t => t.id === clientId)) {
+        ElMessage.warning("回执与当前追问不匹配，请刷新核对。");
+        return;
+      }
+      if (active.value !== r.id || run.value?.id !== r.id) return;
+      cache.write(retryKey, "");
+      if ((run.value.conversation?.turns.length || 0) <= data.turns.length) {
+        run.value.conversation = data;
+        indexRun(run.value);
+      }
+      if (chatDraft.value.trim() === question) chatDraft.value = "";
+      chatQuery.value = "";
+      chatList.value?.follow();
+      await history();
+    } catch {
+      // HTTP 拦截器提示失败。保留草稿和请求编号供重试。
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  const path = ref<Evidence>();
+  const pathEvents = computed(() => {
+    const range = path.value;
+    const all = run.value?.events ?? [];
+    return range ? all.filter(e => e.seq >= range.start && e.seq <= range.end) : all;
+  });
+  function inspectReply(range: Evidence) {
+    const r = run.value;
+    if (!r || r.id !== range.run || range.start > range.end ||
+        ![range.start, range.end].every(n => r.events.some(e => e.seq === n))) {
+      ElMessage.warning("对应事件不可用，请刷新原对话。");
+      return;
+    }
+    path.value = range;
+    jump10(range.end, true);
+  }
+  async function backToMessage() {
+    const id = path.value?.message;
+    path.value = undefined;
+    view.value = "chat";
+    await nextTick();
+    await nextTick();
+    if (id) document.getElementById("reply-" + id)?.scrollIntoView({block:"center"});
+  }
+
   const chatList = useTemplateRef<InstanceType<typeof ChatMessageList>>("chatList");
   function onChatSubmit() {
     chatList.value?.follow();
@@ -353,7 +442,8 @@ export function useTraceStudio() {
     await submitPlan({text:"设计岗入职，设备、账号和知识库", full:true, live:false,
       concurrency:2, scenario:fault10.value});
   }
-  function jump10(seq:number) {
+  function jump10(seq: number, keepRange = false) {
+    if (!keepRange) path.value = undefined;
     view.value = "graph";
     pane.value = "trace";
     auditOpen.value = false;
@@ -366,7 +456,8 @@ export function useTraceStudio() {
   const planNodes = computed(() => {
     const dag = run.value?.state.dag as Dag | undefined;
 
-    const states = (run.value?.state.states || {}) as Record<string, string>;
+    const states = ((path.value && point.value?.snapshot.states) ||
+      run.value?.state.states || {}) as Record<string, string>;
 
     const rows = dag ? [["planner"], ...dag.layers, ["summary"]] : [["planner"]];
 
@@ -588,6 +679,7 @@ export function useTraceStudio() {
     skipped: "依赖未满足",
   };
   function showAudit(node = "") {
+    path.value = undefined;
     view.value = "graph";
     pane.value = "trace";
     auditOpen.value = true;
@@ -603,7 +695,7 @@ export function useTraceStudio() {
     pane.value = "trace";
     focusPane.value = "trace";
 
-    const hit = [...(run.value?.events || [])]
+    const hit = [...pathEvents.value]
       .reverse()
       .find((event) => event.node === id);
 
@@ -612,7 +704,8 @@ export function useTraceStudio() {
     }
 
     selected.value = hit.seq;
-    if (auditRows.value.some((row) => row.e.node === id)) showAudit(id);
+    if (path.value) jump10(hit.seq, true);
+    else if (auditRows.value.some((row) => row.e.node === id)) showAudit(id);
     else auditOpen.value = false;
   }
 
@@ -627,37 +720,16 @@ export function useTraceStudio() {
       return;
     }
 
-    let scope: ReturnType<typeof planScope>;
-    try {
-      scope = planScope(payload.text);
-    } catch (err) {
-      ElMessage.warning(err instanceof Error ? err.message : "请核对入职需求");
-      return;
-    }
-    if (payload.full && (scope.role !== "设计" || scope.omit.length || scope.tags.length)) {
-      ElMessage.warning("完整演练固定为设计岗、设备、账号和知识库。自选范围请使用普通入职规划。");
-      return;
-    }
     const original = run.value?.id;
     busy.value = true;
     try {
-      const summary = [
-        scope.role + "岗" + (scope.tags.length ? " · " + scope.tags.join("、") : ""),
-        "本次包含 HR 报到" + (scope.include.length ? "、" + scope.include.join("、") : ""),
-        scope.omit.length ? "不办理 " + scope.omit.join("、") : "",
-        payload.live ? "将调用真实模型" : "离线规划",
-      ].filter(Boolean).join("。");
-      await ElMessageBox.confirm(summary, "核对入职范围", {
-        confirmButtonText: "按此范围生成方案",
-        cancelButtonText: "返回修改",
-        closeOnClickModal: false,
-      });
+      const confirmed = await planScope(payload);
       if (run.value?.id !== original || graphId.value !== "plan") return;
       const { data } = await http.post<{
         id: string;
       }>(
         "/studio/plan",
-        { ...payload, text: scope.text }
+        confirmed
       );
 
       chatDraft.value = "";
@@ -921,6 +993,8 @@ export function useTraceStudio() {
       return;
     }
     clearChatLocal();
+    cache.write("last", "new:" + id);
+    path.value = undefined;
     applyGraph(id);
 
     active.value = "";
@@ -995,7 +1069,10 @@ export function useTraceStudio() {
     return run.value;
   }
 
-  async function open(id: string) {
+  async function open(id: string, keepLocal = false) {
+    path.value = undefined;
+    if (!keepLocal) clearChatLocal();
+    humanDraft.value = "";
     abort?.abort();
 
     abort = new AbortController();
@@ -1017,6 +1094,13 @@ export function useTraceStudio() {
         return;
       }
 
+      cache.write("last", id);
+      const pending = cache.read("pending:" + id).slice(0, 32);
+      const saved = data.conversation?.turns.find(t => t.id === pending);
+      if (saved) {
+        if (chatDraft.value.trim() === saved.question) chatDraft.value = "";
+        cache.write("pending:" + id, "");
+      }
       step07.value = null;
 
       if (data.mode === "handoff") {
@@ -1123,10 +1207,8 @@ export function useTraceStudio() {
       const { data } = await http.post("/studio/lab?mode=" + mode);
 
       markAutoRole(data.id);
-
       await history();
-
-      void open(data.id);
+      void open(data.id, true);
     } finally {
       busy.value = false;
     }
@@ -1373,6 +1455,9 @@ export function useTraceStudio() {
   }
 
   function fresh() {
+    path.value = undefined;
+    cache.write("last", "new:" + graphId.value);
+    chatQuery.value = "";
     abort?.abort();
 
     active.value = "";
@@ -1380,6 +1465,7 @@ export function useTraceStudio() {
     run.value = undefined;
 
     selected.value = 0;
+    chatDraft.value = "";
 
     link.value = "";
 
@@ -1401,6 +1487,11 @@ export function useTraceStudio() {
       }
 
       const removed = new Set(ids);
+      for (const id of ids) {
+        cache.write("draft:" + id, "");
+        cache.write("pending:" + id, "");
+        delete threadIndex.value[id];
+      }
 
       await history();
 
@@ -1428,6 +1519,8 @@ export function useTraceStudio() {
 
     try {
       await http.post("/studio/delete", { clear_all: true });
+      cache.clear();
+      threadIndex.value = {};
 
       await history();
 
@@ -1453,7 +1546,13 @@ export function useTraceStudio() {
 
     await history();
 
-    if (!active.value && list.value[0]) {
+    if (active.value) return;
+    const last = cache.read("last");
+    if (last.startsWith("new:")) {
+      applyGraph(last.slice(4));
+    } else if (last && list.value.some(row => row.id === last)) {
+      void open(last);
+    } else if (!last && list.value[0]) {
       void open(list.value[0].id);
     }
   });
@@ -1556,6 +1655,12 @@ export function useTraceStudio() {
     narrow,
     focusPane,
     onChatSubmit,
+    canAsk,
+    readOnlyNote,
+    path,
+    pathEvents,
+    inspectReply,
+    backToMessage,
     done10,
     start10,
     jump10,

@@ -162,42 +162,37 @@ WORDS = {
     "kb": "知识库",
 }
 
-ROLES = (
-    "前端",
-    "后端",
-    "测试",
-    "运维",
-    "算法",
-    "数据",
-    "产品",
-    "设计",
-    "运营",
-    "市场",
-    "销售",
-    "客服",
-    "HRBP",
-    "HR",
-    "财务",
-    "法务",
-    "行政",
-    "采购",
-    "专利代理",
-    "商标",
-)
+from .onboarding import JOBS
+
+ROLES = tuple(sorted(JOBS, key=len, reverse=True))
 
 
 def find_roles(raw):
+    return re.findall("|".join(ROLES), raw.upper())
 
-    upper = raw.upper()
 
-    found = [role for role in ROLES if role in upper]
+# 按岗位生成只读建议。不得依据输入的职级直接分配权限。
+for job, (department, system) in JOBS.items():
+    CAT["account"][job] = f"申请{system}基础账号，范围待核验"
+    CAT["kb"][job] = f"{department} · {job}入职指南"
 
-    # HR 被 HRBP 包含时只保留更具体的岗位
-    return [
-        role
-        for role in found
-        if not any(role != other and role in other for other in found)
-    ]
+
+def allowed_catalog(name, role):
+    if name == "account":
+        key = (
+            "design"
+            if role == "设计"
+            else ("git" if role in {"前端", "后端", "测试", "算法"} else role)
+        )
+        return {key: CAT[name][key]}
+    if name == "kb":
+        key = (
+            "design"
+            if role == "设计"
+            else ("dev" if role in {"前端", "后端", "测试", "算法"} else role)
+        )
+        return {k: CAT[name][k] for k in (key, "remote")}
+    return CAT[name]
 
 
 # =====================================================
@@ -389,6 +384,9 @@ def project(
     }
 
     fields = ["role"]
+    if name in {"hr", "account"}:
+        data["grade"] = facts.get("grade", "未注明")
+        fields.append("grade")
 
     filtered = ["raw_text"]
 
@@ -438,7 +436,7 @@ def project(
     # 3. 注入当前Agent自己的偏好
     # =============================================
 
-    if pref in CAT[name]:
+    if pref in allowed_catalog(name, role):
 
         data["preference"] = pref
 
@@ -451,7 +449,7 @@ def project(
     audit = {
         "fields": fields,
         "filtered": filtered,
-        "options": list(CAT[name]),
+        "options": list(allowed_catalog(name, role)),
         "memory": source,
         "tokens": {
             "limit": budget * 15 // 100,
@@ -675,7 +673,7 @@ class Subagent:
 
         self.task = task
 
-        self.catalog = CAT[task.target]
+        self.catalog = allowed_catalog(task.target, task.payload["role"])
 
     async def invoke(
         self,
@@ -713,16 +711,10 @@ class Subagent:
         else:
 
             ux = t.payload["role"] == "设计"
-
-            key = (
-                t.payload.get("preference")
-                or {
-                    "hr": "office",
-                    "device": ("pro" if ux else "normal"),
-                    "account": ("design" if ux else "git"),
-                    "kb": ("design" if ux else "dev"),
-                }[t.target]
-            )
+            fallback = next(iter(self.catalog))
+            if t.target == "device":
+                fallback = "pro" if ux else "normal"
+            key = t.payload.get("preference") or fallback
         # 禁止选择能力范围之外的结果
         if key not in self.catalog:
 
@@ -756,6 +748,7 @@ async def execute(
     scenario="normal",
     token_budget=10000,
     recall=None,
+    grade="未注明",
 ):
 
     node = "planner"
@@ -803,6 +796,7 @@ async def execute(
 
         facts = {
             "role": roles[0],
+            "grade": grade,
             "tags": [
                 tag
                 for tag in (

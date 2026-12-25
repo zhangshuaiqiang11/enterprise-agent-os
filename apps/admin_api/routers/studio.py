@@ -251,6 +251,157 @@ async def read(
         return r.doc
 
 
+class FollowUp(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    client_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    question: str = Field(min_length=1, max_length=120)
+    expected_turns: int = Field(ge=0, strict=True)
+
+
+def answer_followup(doc, question):
+    # 只从这次运行的事件取证
+    events = doc["events"]
+    q = "".join(question.split()).rstrip("？?。")
+    profile = doc["state"].get("profile") or {}
+    if not doc["state"].get("full"):
+        start = events[0]
+        if (
+            q in {"什么岗位", "岗位和职级", "我的岗位是什么", "我是哪个部门的"}
+            and profile
+        ):
+            return (
+                f'{profile["department"]} · {profile["position"]} · {profile["grade"]}。'
+                "这是本次申报信息，不代表系统授权。",
+                start,
+                start,
+            )
+        if q in {"要办什么", "本次办理范围", "要办哪些", "需要设备吗"} and profile:
+            items = "、".join(["HR 报到", *profile["include"]])
+            omit = "、".join(profile["omit"]) or "无"
+            return f"本次规划包含{items}。未列入：{omit}。", start, start
+        if q in {"账号开了吗", "账号申请成功了吗", "账号进度", "账号怎么办"}:
+            end = next((e for e in reversed(events) if e["kind"] == "plan.end"), None)
+            if end:
+                value = end["snapshot"]["frame"].get("outputs", {}).get("account")
+                note = f"账号建议为{value}" if value else "没有成功生成账号建议"
+                check = (
+                    "需核验管理任命、团队范围及审批记录。"
+                    if profile.get("review")
+                    else "请按岗位最小权限核验。"
+                )
+                return f"{note}。{check}本次没有开通回执。", end, end
+        raise HTTPException(
+            422, "可问岗位和职级、本次办理范围、账号进度。其他需求请新建对话"
+        )
+
+    resume = next(
+        (
+            e
+            for e in reversed(events)
+            if e["kind"] == "resume" and e["node"] == "it-support"
+        ),
+        None,
+    )
+    if not resume:
+        raise HTTPException(409, "没有找到员工的设备选择")
+
+    code = (resume["snapshot"].get("frame") or {}).get("message")
+    choice = {"loan": "先借 16GB", "wait": "等待 32GB"}.get(code)
+    if not choice:
+        raise HTTPException(409, "设备选择无法核实")
+
+    expected = "HR 已记录设备方案：" + choice.removesuffix("B")
+    receipt = next(
+        (
+            e
+            for e in events
+            if e["seq"] > resume["seq"]
+            and e["kind"] == "memory.submit"
+            and (e["snapshot"].get("frame") or {}).get("message") == expected
+        ),
+        None,
+    )
+    if q in {
+        "我选的是什么",
+        "我选了什么",
+        "我刚才选了什么",
+        "我上次选了什么",
+        "上次选了什么",
+    }:
+        return f"你在这次入职中选择了{choice}。", resume, resume
+    if q in {"为什么要等", "为什么要等32G", "为什么要等32GB", "为什么缺货"}:
+        stock = next(
+            (
+                e
+                for e in reversed(events)
+                if e["seq"] < resume["seq"]
+                and e["kind"] == "graph.delegate"
+                and (e["snapshot"].get("frame") or {}).get("message") == "32GB 缺货"
+            ),
+            None,
+        )
+        if not stock:
+            raise HTTPException(409, "缺少当时的库存核验记录")
+        return "当时库存核验显示 32GB 缺货。缺货原因和当前库存未知。", stock, stock
+    if q in {
+        "我的设备进度",
+        "设备现在怎么样了",
+        "设备进度",
+        "设备到哪了",
+        "设备办到哪了",
+        "我的设备现在办到哪了",
+        "我刚才申请的电脑现在怎么样了",
+        "电脑申请成功了吗",
+        "什么时候到货",
+    }:
+        result = "HR 已记录" if receipt else "已提交选择，尚未核实 HR 回执，方案为"
+        return (
+            f"{result}{choice}。本次记录中没有采购、到货或领用凭据。",
+            resume,
+            receipt or resume,
+        )
+    raise HTTPException(422, "可追问设备进度、上次选择或缺货情况。新任务请点新对话")
+
+
+@router.post("/{key}/follow-ups")
+async def follow_up(key: str, body: FollowUp, user=Depends(viewer)):
+    async with SessionLocal.begin() as db:
+        row = await db.scalar(scope(user).where(Run.id == key).with_for_update())
+        if row is None or row.doc.get("deleted"):
+            raise HTTPException(404, "运行记录不存在")
+        doc = row.doc
+        if doc["mode"] != "plan" or doc["status"] not in {"completed", "partial"}:
+            raise HTTPException(409, "请先完成入职协作")
+
+        chat = doc.setdefault("conversation", {"id": row.id, "turns": []})
+        turns = chat["turns"]
+        for turn in turns:
+            if turn["id"] == body.client_id:
+                if turn["question"] != body.question:
+                    raise HTTPException(409, "请求编号被重复使用")
+                return chat
+
+        if body.expected_turns != len(turns):
+            raise HTTPException(409, "对话有更新，请刷新后再试")
+        if len(turns) >= 50:
+            raise HTTPException(422, "本次演练已达 50 轮追问上限")
+
+        answer, first, last = answer_followup(doc, body.question)
+        row.updated = datetime.now(timezone.utc)
+        turns.append(
+            {
+                "id": body.client_id,
+                "question": body.question,
+                "answer": answer,
+                "at": row.updated.isoformat(),
+                "start": first["seq"],
+                "end": last["seq"],
+            }
+        )
+        flag_modified(row, "doc")
+        return chat
+
+
 # =====================================================
 # 7. 查询最近30条Trace
 # =====================================================
@@ -1479,7 +1630,8 @@ async def reviewed(
 
 
 class PlanBody(BaseModel):
-
+    position: str | None = Field(default=None, max_length=24)
+    grade: str | None = Field(default=None, max_length=16)
     full: bool = Field(
         default=False,
         strict=True,
@@ -1576,6 +1728,7 @@ async def run_plan(
     user,
     request_id,
     body,
+    delegated=False,
 ):
 
     # =================================================
@@ -1603,7 +1756,8 @@ async def run_plan(
         name,
         role,
     ):
-
+        if delegated:
+            return None, "none"
         # 本次请求显式指定偏好
 
         if name in body.remember:
@@ -1780,6 +1934,7 @@ async def run_plan(
                         concurrency=body.concurrency,
                         token_budget=body.token_budget,
                         recall=recall,
+                        grade=body.grade,
                     )
 
             else:
@@ -1793,6 +1948,7 @@ async def run_plan(
                     scenario=body.scenario,
                     token_budget=body.token_budget,
                     recall=recall,
+                    grade=body.grade,
                 )
     except Exception as exc:
 
@@ -1813,6 +1969,40 @@ async def run_plan(
 # =====================================================
 # 21. 创建Planner运行任务
 # =====================================================
+from packages.orchestration.onboarding import identify
+from packages.orchestration.planner import allowed_catalog
+
+
+def plan_profile(body):
+    try:
+        info, rest = identify(body.text, body.position, body.grade)
+        # 候选岗位共用同一段任务原文，选择后重新校验。
+        job = info["position"] or info["positions"][0]["name"]
+        goal = safe_goal(job + rest)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    if body.full and not info["grade"] and "普通员工" in info["grades"]:
+        info["grade"] = "普通员工"
+    info["include"] = [w for w in WORDS.values() if w in goal]
+    info["omit"] = [w for w in WORDS.values() if w not in goal]
+    info["tags"] = [w for w in ("远程", "重度编译", "出差") if w in goal]
+    if info["position"]:
+        info["advice"] = {
+            w: next(iter(allowed_catalog(k, info["position"]).values()))
+            for k, w in WORDS.items()
+            if k in {"account", "kb"} and w in goal
+        }
+    info["review"] = info["grade"] not in (None, "普通员工", "专业骨干")
+    if info["review"] and "账号" in info.get("advice", {}):
+        info["advice"]["账号"] += "。管理权限需核验组织任命、团队范围和审批记录"
+    return info, goal
+
+
+@router.post("/plan/preview")
+async def preview_plan(body: PlanBody, user=Depends(viewer)):
+    info, _ = plan_profile(body)
+    return info
 
 
 @router.post(
@@ -1826,15 +2016,15 @@ async def start_plan(
     user=Depends(viewer),
 ):
     # 提取允许进入规划和观测系统的目标
-    # 创建运行记录前，先校验意图和办理范围
-    try:
-        goal = safe_goal(body.text)
+    info, goal = plan_profile(body)
+    if not info["position"] or not info["grade"]:
+        raise HTTPException(422, "请先确认新人岗位和职级")
+    if body.full and (info["delegated"] or info["grade"] not in (None, "普通员工")):
+        raise HTTPException(422, "完整演练仅支持设计岗普通员工本人")
+    if info["delegated"] and (body.remember or body.full):
+        raise HTTPException(422, "代办不使用个人偏好或完整演练")
 
-    except InvalidPlan as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=str(exc),
-        ) from exc
+    body = body.model_copy(update={"text": goal, "grade": info["grade"] or "普通员工"})
     # Day04-10 完整协作入口
 
     if body.full:
@@ -1865,6 +2055,7 @@ async def start_plan(
             "plan",
             full=True,
             goal=goal,
+            profile=info,
             text=body.text,
             live=False,
             scenario=body.scenario,
@@ -1888,7 +2079,7 @@ async def start_plan(
     # 检查记忆是否属于当前业务范围
     for name, choice in body.remember.items():
         if (name != "hr" and WORDS[name] not in goal) or (
-            choice != "clear" and choice not in CAT[name]
+            choice != "clear" and choice not in allowed_catalog(name, info["position"])
         ):
 
             raise HTTPException(
@@ -1916,6 +2107,7 @@ async def start_plan(
         "入职规划",
         "plan",
         goal=goal,
+        profile=info,
         text=body.text,
         token_budget=body.token_budget,
         live=body.live,
@@ -1926,13 +2118,7 @@ async def start_plan(
         },
     )
 
-    bg.add_task(
-        run_plan,
-        key,
-        user,
-        request.state.request_id,
-        body,
-    )
+    bg.add_task(run_plan, key, user, request.state.request_id, body, info["delegated"])
 
     return {
         "id": key,

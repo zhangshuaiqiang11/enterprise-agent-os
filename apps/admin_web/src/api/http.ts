@@ -77,7 +77,11 @@ http.interceptors.response.use(
 
     let message = '请求失败，请稍后重试'
 
-    if (status === 401) {
+    const followUp = error.config?.url?.endsWith('/follow-ups') ||
+      error.config?.url?.endsWith('/plan/preview') || error.config?.url?.endsWith('/studio/plan')
+    if (followUp && (status === 409 || status === 422) && typeof detail === 'string') {
+      message = detail
+    } else if (status === 401) {
       if (isLogin) {
         message = '账号或密码错误'
       } else {

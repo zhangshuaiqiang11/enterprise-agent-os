@@ -346,7 +346,16 @@ export function stepsOf(events: Point[], running: boolean): ChatStep[] {
 
     const label = stepLabel(event.node);
 
-    const state = ["failed", "denied"].includes(event.status) ? "failed" : "done";
+    const phase = (event.snapshot?.frame as {phase?: string} | undefined)?.phase;
+    const status = phase || event.status;
+    const state: ChatStep["state"] =
+      event.kind === "agent.skip" || status === "skipped" ? "skipped" :
+      event.kind === "agent.error" || status === "failed" ? "failed" :
+      status === "denied" || status === "rejected" ? "denied" :
+      status === "partial" ? "partial" :
+      status === "cancelled" ? "cancelled" :
+      event.kind === "interrupt" || status.startsWith("waiting") || status === "pending" ? "waiting" :
+      phase === "running" && running ? "active" : "done";
 
     last = steps.find((step) => step.label === label);
 
