@@ -1,7 +1,4 @@
 from typing import Literal
-from uuid import uuid4
-
-from starlette.concurrency import run_in_threadpool
 
 from fastapi import (
     APIRouter,
@@ -10,18 +7,22 @@ from fastapi import (
     Form,
     HTTPException,
     Query,
-    Request,
+    Header,
     UploadFile,
 )
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.admin_api.routers import studio
-from packages.database.models import AssetFile, AssetFileVersion, StudioRun
-from packages.database.session import SessionLocal, get_db
-from packages.queue.publisher import publish_sandbox_audit
-from packages.queue.state import can_enqueue_job, record_job_event
+from packages.database.models import AssetFile, AssetFileVersion, StudioRun, AuditAttempt
+from packages.database.session import get_db
+from packages.queue.jobs import (
+    MAX_ATTEMPTS, NAMESPACE, RETRYABLE, cancel, current_attempt, db_time, enqueue, key_digest,
+)
+from packages.queue.state import can_enqueue_job
 from packages.security.auth import get_current_user
 from packages.services.file_service import (
     DEFAULT_BIND_CHAIN,
@@ -317,92 +318,129 @@ async def list_task_bindings(
     return {"total": len(items), "items": items}
 
 
+class AuditControl(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str = Field(min_length=1, max_length=64)
+
+
+def _receipt(job, replayed=False):
+    return {
+        "run_id": job.run_id, "task_id": job.id, "status": job.status,
+        "attempt": job.number, "replayed": replayed,
+        "status_url": f"/api/v1/files/bindings/{job.run_id}/sandbox-audit",
+        "events_url": f"/api/v1/studio/{job.run_id}/stream",
+    }
+
+
+async def _owned_run(db, user, run_id, *, lock=False):
+    stmt = studio.scope(user).where(StudioRun.id == run_id)
+    # Read the status and the report from the same revision. Writers always lock the run first.
+    run = await db.scalar(stmt.with_for_update(read=not lock))
+    if run is None:
+        raise HTTPException(404, "审计任务不存在或不可访问")
+    return run
+
+
 @router.get("/bindings/{run_id}/sandbox-audit")
 async def get_bound_sandbox_audit(
-    run_id: str,
-    user: Principal = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    run_id: str, user: Principal = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
-    run = await db.scalar(studio.scope(user).where(StudioRun.id == run_id))
-    state = (run.doc.get("state") or {}) if run else {}
-    if not run or not state.get("job_status"):
-        raise HTTPException(404, "审计任务不存在或不可访问。")
+    run = await _owned_run(db, user, run_id)
+    state = run.doc.get("state") or {}
+    if not state.get("job_status"):
+        raise HTTPException(404, "审计任务不存在或不可访问")
+    job = await db.get(AuditAttempt, state["task_id"])
+    if job and (job.run_id != run.id or job.namespace != NAMESPACE):
+        raise HTTPException(404, "审计任务不存在或不可访问")
+    status = job.status if job else state["job_status"]
     return {
-        "run_id": run_id,
-        "task_id": state.get("task_id"),
-        "status": state["job_status"],
-        "report": run.doc.get("audit_report"),
-        "error_code": state.get("error_code"),
+        "run_id": run_id, "task_id": state["task_id"], "status": status,
+        "report": run.doc.get("audit_report") if status == "completed" else None,
+        "error_code": job.error if job else state.get("error_code"),
+        "attempt": job.number if job else 1, "max_attempts": MAX_ATTEMPTS,
+        "can_retry": bool(job and status in RETRYABLE and job.number < MAX_ATTEMPTS),
+        "cleanup_pending": status in {"recovering", "cancelling"},
+        "next_retry_at": job.available_at if job and job.retry_of and status == "queued" else None,
     }
+
+
+async def _submit(db, run_id, user, key, retry_of=None):
+    digest = key_digest(user, key)
+    async with db.begin_nested():
+        run = await _owned_run(db, user, run_id, lock=True)
+        try:
+            bindings = await _service(db).list_bindings(user=user, run_id=run_id)
+        except FileServiceError as exc:
+            _raise_http(exc)
+        frozen = sorted(
+            [{"file_id": b["file_id"], "version": b["pinned_version"], "sha256": b["sha256"]}
+             for b in bindings], key=lambda b: b["file_id"],
+        )
+        if digest:
+            existing = await db.scalar(select(AuditAttempt).where(AuditAttempt.request_key == digest))
+            if existing:
+                if (existing.run_id, existing.bindings, existing.retry_of) != (run_id, frozen, retry_of):
+                    raise HTTPException(409, "同一幂等键对应的任务或附件已变更")
+                return _receipt(existing, replayed=True)
+        if not bindings:
+            raise HTTPException(422, "该任务尚未绑定任何文件附件")
+        previous = await current_attempt(db, run)
+        if retry_of:
+            if not previous or previous.id != retry_of or previous.status not in RETRYABLE:
+                raise HTTPException(409, "执行轮次已变化或当前状态不可重试")
+            if frozen != previous.bindings:
+                raise HTTPException(409, "重试须使用原附件与版本，请确认新版本后重新提交")
+        if not can_enqueue_job(run.doc) or run.doc.get("status") not in studio.terminal:
+            raise HTTPException(409, "请等待原流程结束或查询当前审计状态")
+        if previous and previous.status not in RETRYABLE:
+            raise HTTPException(409, "当前状态不可再次提交")
+        number = previous.number + 1 if previous else 1
+        if number > MAX_ATTEMPTS:
+            raise HTTPException(409, "本次运行已达到最大执行次数")
+        job = enqueue(db, run, frozen, await db_time(db), actor=user.user_id,
+                      number=number, request_key=digest, retry_of=retry_of)
+        try:
+            await db.flush()
+        except IntegrityError as exc:
+            # Different runs can race for the same tenant/user-scoped key.
+            if getattr(exc.orig, "sqlstate", None) == "23505":
+                raise HTTPException(409, "幂等键或执行轮次已使用") from exc
+            raise
+        return _receipt(job)
 
 
 @router.post("/bindings/{run_id}/sandbox-audit", status_code=202)
 async def run_bound_sandbox_audit(
-    run_id: str,
-    request: Request,
-    user: Principal = Depends(get_current_user),
+    run_id: str, user: Principal = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    idempotency_key: str | None = Header(default=None, min_length=1, max_length=128),
+):
+    receipt = await _submit(db, run_id, user, idempotency_key)
+    await db.commit()
+    return receipt
+
+
+@router.post("/bindings/{run_id}/sandbox-audit/retry", status_code=202)
+async def retry_bound_sandbox_audit(
+    run_id: str, body: AuditControl, user: Principal = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    idempotency_key: str | None = Header(default=None, min_length=1, max_length=128),
+):
+    receipt = await _submit(db, run_id, user, idempotency_key, retry_of=body.task_id)
+    await db.commit()
+    return receipt
+
+
+@router.post("/bindings/{run_id}/sandbox-audit/cancel", status_code=202)
+async def cancel_bound_sandbox_audit(
+    run_id: str, body: AuditControl, user: Principal = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task_id = uuid4().hex
-    async with SessionLocal.begin() as queue_db:
-        run = await queue_db.scalar(
-            studio.scope(user).where(StudioRun.id == run_id).with_for_update()
-        )
-        if run is None:
-            raise HTTPException(404, "目标任务不存在或不可访问。")
-        if not can_enqueue_job(run.doc):
-            raise HTTPException(409, "该任务正在排队、运行、已完成或有待回收沙箱。")
-        try:
-            bindings = await _service(queue_db).list_bindings(user=user, run_id=run_id)
-        except FileServiceError as exc:
-            _raise_http(exc)
-        if not bindings:
-            raise HTTPException(422, "该任务尚未绑定任何文件附件。")
-        frozen_bindings = sorted(
-            [{"file_id": b["file_id"], "version": b["pinned_version"], "sha256": b["sha256"]} for b in bindings],
-            key=lambda b: b["file_id"],
-        )
-        doc = dict(run.doc)
-        state = dict(doc.get("state") or {})
-        for key in ("error_code", "error_type", "file_count", "total_shots", "all_verified"):
-            state.pop(key, None)
-        doc["state"] = state
-        doc.pop("audit_report", None)
-        run.doc = doc
-        record_job_event(
-            run,
-            kind="job.queued",
-            status="queued",
-            actor=user.user_id,
-            task_id=task_id,
-            queue="sandbox",
-            job_bindings=frozen_bindings,
-            file_count=len(bindings),
-        )
-
-    try:
-        await run_in_threadpool(publish_sandbox_audit, run_id, task_id=task_id)
-    except Exception as exc:
-        async with SessionLocal.begin() as queue_db:
-            run = await queue_db.scalar(
-                studio.scope(user).where(StudioRun.id == run_id).with_for_update()
-            )
-            state = (run.doc.get("state") or {}) if run else {}
-            if run is not None and state.get("job_status") == "queued" and state.get("task_id") == task_id:
-                record_job_event(
-                    run,
-                    kind="job.publish.failed",
-                    status="failed",
-                    actor="api",
-                    error_code="BROKER_UNAVAILABLE",
-                    error_type=type(exc).__name__,
-                )
-        raise HTTPException(503, "任务队列暂不可用，请稍后重试。", headers={"X-Run-ID": run_id}) from exc
-
-    return {
-        "run_id": run_id,
-        "task_id": task_id,
-        "status": "queued",
-        "status_url": f"/api/v1/files/bindings/{run_id}/sandbox-audit",
-        "events_url": f"/api/v1/studio/{run_id}/stream",
-    }
+    async with db.begin_nested():
+        run = await _owned_run(db, user, run_id, lock=True)
+        job = await current_attempt(db, run)
+        if not job or job.id != body.task_id:
+            raise HTTPException(409, "执行轮次已变化，请刷新后再操作")
+        cancel(run, job, user.user_id, await db_time(db))
+    await db.commit()
+    return _receipt(job)

@@ -33,3 +33,8 @@ allowed_host_paths = []
 [store]
 type = "sqlite"
 path = "~/.config/enterprise-agent-os/opensandbox-day05.db"
+
+[egress]
+image = "opensandbox/egress:release-1.3.1"
+mode = "dns+nft"
+disable_ipv6 = true

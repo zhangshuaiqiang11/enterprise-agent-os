@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   bindFileToTaskApi,
+  cancelSandboxAuditApi,
   downloadFileBlobApi,
   getFileDetailApi,
   getSandboxAuditApi,
   grantFileAccessApi,
   listFilesApi,
   listTaskBindingsApi,
+  retrySandboxAuditApi,
   runSandboxAuditApi,
   updateFileStatusApi,
   uploadFileApi,
@@ -22,13 +24,15 @@ import {
   type TaskBindingItem,
 } from '../api/files'
 import { useAuthStore } from '../stores/auth'
+import { studioSession } from '../utils/studioSession'
 
 const auth = useAuthStore()
 const router = useRouter()
 
 const loading = ref(false)
 const uploading = ref(false)
-const auditing = ref(false)
+type AuditAction = 'submit' | 'cancel' | 'retry'
+const auditing = ref<AuditAction | null>(null)
 
 const items = ref<AssetFileItem[]>([])
 const filterProject = ref('')
@@ -53,10 +57,17 @@ const bindRunId = ref('')
 const bindings = ref<TaskBindingItem[]>([])
 const auditJob = ref<SandboxAuditJob | null>(null)
 const auditQueryError = ref(false)
-const auditInProgress = computed(() =>
-  auditJob.value?.run_id === bindRunId.value.trim() &&
-  (auditJob.value.status === 'queued' || auditJob.value.status === 'running'),
-)
+const auditUnconfirmed = ref(false)
+const auditRunId = computed(() => bindRunId.value.trim())
+const canCancel = computed(() => auditJob.value &&
+  ['queued', 'running', 'recovering'].includes(auditJob.value.status))
+const outOfAttempts = computed(() => {
+  const job = auditJob.value
+  return job?.attempt && job.max_attempts && job.attempt >= job.max_attempts &&
+    ['failed', 'denied', 'cancelled'].includes(job.status)
+})
+const canSubmit = computed(() => !auditJob.value || (!outOfAttempts.value &&
+  ['failed', 'denied', 'cancelled'].includes(auditJob.value.status)))
 let auditTimer: ReturnType<typeof setTimeout> | undefined
 let auditGeneration = 0
 let pageActive = true
@@ -64,10 +75,13 @@ let pageActive = true
 const auditStatusLabel: Record<SandboxAuditStatus, string> = {
   queued: '排队中',
   running: '执行中',
+  cancelling: '正在取消',
+  recovering: '正在恢复',
+  cancelled: '已取消',
   completed: '执行完成',
   failed: '执行失败',
   denied: '权限不足或文件不可用',
-  partial: '执行未完全结束',
+  partial: '沙箱状态待核实',
 }
 
 function stopAuditPolling() {
@@ -76,13 +90,23 @@ function stopAuditPolling() {
   auditTimer = undefined
 }
 
+watch(auditRunId, () => {
+  stopAuditPolling()
+  bindings.value = []
+  auditJob.value = null
+  auditQueryError.value = false
+  auditUnconfirmed.value = false
+  auditing.value = null
+}, { flush: 'sync' })
+
 async function pollAudit(runId: string, generation: number) {
   try {
     const job = await getSandboxAuditApi(runId)
     if (!pageActive || generation !== auditGeneration) return
     auditJob.value = job
     auditQueryError.value = false
-    if (job.status === 'queued' || job.status === 'running') {
+    auditUnconfirmed.value = false
+    if (['queued', 'running', 'cancelling', 'recovering'].includes(job.status)) {
       auditTimer = setTimeout(() => void pollAudit(runId, generation), 2000)
     }
   } catch {
@@ -97,7 +121,6 @@ function queryAudit() {
     return
   }
   stopAuditPolling()
-  auditJob.value = null
   auditQueryError.value = false
   void pollAudit(runId, auditGeneration)
 }
@@ -255,7 +278,7 @@ async function loadBindings() {
     return
   }
   const res = await listTaskBindingsApi(id)
-  bindings.value = res.items
+  if (auditRunId.value === id) bindings.value = res.items
 }
 
 async function bindFile(row: AssetFileItem, version?: number) {
@@ -269,29 +292,64 @@ async function bindFile(row: AssetFileItem, version?: number) {
     file_id: row.id,
     version: version ?? row.current_version,
   })
+  if (id !== auditRunId.value) return
   ElMessage.success(`已将 ${row.filename} v${version ?? row.current_version} 锁定绑定到任务`)
   await loadBindings()
 }
 
-async function triggerAudit() {
-  const id = bindRunId.value.trim()
+// Persist only pending requests in this user's tab. A lost response can be
+// replayed after refresh without turning one click into two executions.
+const pendingKeys = new Map<string, string>()
+async function changeAudit(action: AuditAction) {
+  const id = auditRunId.value
   if (!id) {
     ElMessage.warning('请先填写 Studio Run ID。')
     return
   }
-  auditing.value = true
+  if (auditing.value) return
+  const taskId = auditJob.value?.run_id === id ? auditJob.value.task_id : ''
+  if (action === 'submit' && !canSubmit.value) return
+  if (action !== 'submit' && !taskId) return
+  if (action === 'cancel' && !canCancel.value) return
+  if (action === 'retry' && !auditJob.value?.can_retry) return
+  const session = studioSession(auth.user)
+  const scope = JSON.stringify(['audit', id, action, action === 'retry' ? taskId : null])
+  function forgetKey() {
+    pendingKeys.delete(scope)
+    session.write(scope, '')
+  }
+  stopAuditPolling()
+  const generation = auditGeneration
+  auditQueryError.value = false
+  auditing.value = action
+  auditUnconfirmed.value = false
+  let refresh = true
   try {
-    stopAuditPolling()
-    auditJob.value = null
-    auditQueryError.value = false
-    const generation = auditGeneration
-    const submitted = await runSandboxAuditApi(id)
-    if (!pageActive || generation !== auditGeneration) return
-    auditJob.value = { ...submitted, report: null, error_code: null }
-    ElMessage.success('审计任务已提交，正在查询执行状态')
-    void pollAudit(id, generation)
+    if (action === 'cancel') {
+      await cancelSandboxAuditApi(id, taskId)
+    } else {
+      const key = session.read(scope) || pendingKeys.get(scope) || crypto.randomUUID()
+      pendingKeys.set(scope, key)
+      session.write(scope, key)
+      if (action === 'retry') {
+        await retrySandboxAuditApi(id, taskId, key)
+      } else {
+        const submitted = await runSandboxAuditApi(id, key)
+        if (pageActive && generation === auditGeneration) {
+          auditJob.value = { ...submitted, report: null, error_code: null }
+        }
+      }
+      forgetKey()
+    }
+  } catch (error) {
+    // An explicit validation or permission rejection did not start an attempt.
+    const status = (error as { status?: number }).status
+    if (status && [400, 403, 404, 409, 422].includes(status)) forgetKey()
+    else if (pageActive && generation === auditGeneration) auditUnconfirmed.value = true
+    refresh = action !== 'submit' || status === 409
   } finally {
-    auditing.value = false
+    if (refresh && pageActive && generation === auditGeneration) await pollAudit(id, generation)
+    if (pageActive && generation === auditGeneration) auditing.value = null
   }
 }
 
@@ -342,10 +400,64 @@ onUnmounted(() => {
       <div class="bind-bar">
         <el-input v-model="bindRunId" placeholder="绑定目标 Studio Run ID" clearable style="width: 280px" />
         <el-button @click="loadBindings">查看已绑定</el-button>
-        <el-button type="success" :loading="auditing" :disabled="auditInProgress" @click="triggerAudit">触发沙箱核对</el-button>
-        <el-button @click="queryAudit">查询核对状态</el-button>
+        <el-button type="success" :loading="auditing === 'submit'" :disabled="!!auditing || !canSubmit" @click="changeAudit('submit')">触发沙箱核对</el-button>
+        <el-button :disabled="!!auditing" @click="queryAudit">查询核对状态</el-button>
         <el-button text @click="router.push('/studio')">前往运行观测中心</el-button>
       </div>
+    </el-card>
+
+    <el-alert
+      v-if="auditUnconfirmed"
+      type="warning"
+      title="操作结果未确认，请先查询核对状态。重复发送同一请求时会沿用原请求编号。"
+      :closable="false"
+      show-icon
+    />
+    <el-alert
+      v-if="auditQueryError"
+      type="warning"
+      title="查询审计状态失败，自动查询已暂停，可点击查询核对状态重试。"
+      :closable="false"
+      show-icon
+    />
+
+    <el-card v-if="auditJob" shadow="never" class="section-card">
+      <template #header>
+        <div class="audit-header" aria-live="polite">
+          <b>沙箱核对 · {{ auditStatusLabel[auditJob.status] || auditJob.status }}</b>
+          <span v-if="auditJob.attempt" class="muted">第 {{ auditJob.attempt }} 次执行<span v-if="auditJob.max_attempts">，最多 {{ auditJob.max_attempts }} 次</span></span>
+          <el-button v-if="canCancel" type="danger" plain size="small" :loading="auditing === 'cancel'" :disabled="!!auditing" @click="changeAudit('cancel')">取消核对</el-button>
+          <el-button v-if="auditJob.can_retry" type="primary" plain size="small" :loading="auditing === 'retry'" :disabled="!!auditing" @click="changeAudit('retry')">重试核对</el-button>
+        </div>
+      </template>
+      <p class="muted">任务 ID：{{ auditJob.task_id }} · Run ID：{{ auditJob.run_id }}</p>
+      <p v-if="auditJob.cleanup_pending">正在核查并回收沙箱，请等待处理完成。</p>
+      <p v-if="auditJob.next_retry_at">预计重试时间 {{ new Date(auditJob.next_retry_at).toLocaleString('zh-CN') }}</p>
+      <p v-if="outOfAttempts">已达到本次运行的执行次数上限，请确认原因后使用新的运行记录。</p>
+      <p v-else-if="auditJob.error_code === 'BINDINGS_CHANGED'">附件绑定已变更。使用新版本请重新提交，重试需要先恢复原绑定。</p>
+      <p v-else-if="auditJob.can_retry">重试会使用原附件和版本。如需更换附件，重新绑定后点击“触发沙箱核对”。</p>
+      <p v-if="auditJob.error_code">错误代码：{{ auditJob.error_code }}</p>
+      <template v-if="auditJob.report">
+        <p>
+          校验结果：{{ auditJob.report.all_verified ? '全部校验通过' : '存在异常' }} ·
+          附件数：{{ auditJob.report.file_count }} · 总大小：{{ formatBytes(auditJob.report.total_bytes) }} ·
+          分镜总数：{{ auditJob.report.total_shots }}
+        </p>
+        <el-table :data="auditJob.report.items" size="small" border>
+          <el-table-column prop="filename" label="文件名" min-width="160" />
+          <el-table-column prop="version" label="版本" width="80" />
+          <el-table-column label="大小" width="100">
+            <template #default="{ row }">{{ formatBytes(row.size_bytes) }}</template>
+          </el-table-column>
+          <el-table-column label="SHA-256 校验" width="130">
+            <template #default="{ row }">{{ row.sha256_verified ? '通过' : '失败' }}</template>
+          </el-table-column>
+          <el-table-column prop="shot_count" label="镜头数" width="90" />
+        </el-table>
+        <p v-for="item in auditJob.report.errors" :key="`${item.file_id}-${item.error}`">
+          {{ item.file_id }}：{{ item.error }}
+        </p>
+      </template>
     </el-card>
 
     <el-table v-loading="loading" :data="items" border stripe>
@@ -409,43 +521,6 @@ onUnmounted(() => {
           <template #default="{ row }">{{ row.agent_chain.join(' → ') }}</template>
         </el-table-column>
       </el-table>
-    </el-card>
-
-    <el-alert
-      v-if="auditQueryError"
-      type="warning"
-      title="查询审计状态失败，自动查询已暂停，可点击查询核对状态重试。"
-      :closable="false"
-      show-icon
-    />
-
-    <el-card v-if="auditJob" shadow="never" class="section-card">
-      <template #header>
-        <b>沙箱核对 · {{ auditStatusLabel[auditJob.status] || auditJob.status }}</b>
-      </template>
-      <p class="muted">任务 ID：{{ auditJob.task_id }} · Run ID：{{ auditJob.run_id }}</p>
-      <p v-if="auditJob.error_code">错误代码：{{ auditJob.error_code }}</p>
-      <template v-if="auditJob.report">
-        <p>
-          校验结果：{{ auditJob.report.all_verified ? '全部校验通过' : '存在异常' }} ·
-          附件数：{{ auditJob.report.file_count }} · 总大小：{{ formatBytes(auditJob.report.total_bytes) }} ·
-          分镜总数：{{ auditJob.report.total_shots }}
-        </p>
-        <el-table :data="auditJob.report.items" size="small" border>
-          <el-table-column prop="filename" label="文件名" min-width="160" />
-          <el-table-column prop="version" label="版本" width="80" />
-          <el-table-column label="大小" width="100">
-            <template #default="{ row }">{{ formatBytes(row.size_bytes) }}</template>
-          </el-table-column>
-          <el-table-column label="SHA-256 校验" width="130">
-            <template #default="{ row }">{{ row.sha256_verified ? '通过' : '失败' }}</template>
-          </el-table-column>
-          <el-table-column prop="shot_count" label="镜头数" width="90" />
-        </el-table>
-        <p v-for="item in auditJob.report.errors" :key="`${item.file_id}-${item.error}`">
-          {{ item.file_id }}：{{ item.error }}
-        </p>
-      </template>
     </el-card>
 
     <el-dialog v-model="uploadDialog" :title="uploadTargetId ? '上传新版本' : '上传多模态文件'" width="460px">
@@ -549,6 +624,7 @@ onUnmounted(() => {
 }
 
 .head-actions,
+.audit-header,
 .filters,
 .bind-bar {
   display: flex;

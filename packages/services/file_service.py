@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
+import asyncio
 import hashlib
 import logging
 from uuid import uuid4
@@ -595,7 +596,7 @@ class FileService:
             if version_row is None:
                 raise FileServiceError("VERSION_NOT_FOUND", "锁定的文件版本已不存在。", 404)
 
-            payload = self.store.read_bytes(version_row.object_key)
+            payload = await asyncio.to_thread(self.store.read_bytes, version_row.object_key)
             actual_sha = hashlib.sha256(payload).hexdigest()
             if actual_sha != version_row.sha256:
                 raise FileServiceError(

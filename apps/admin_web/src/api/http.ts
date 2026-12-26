@@ -130,9 +130,7 @@ http.interceptors.response.use(
 
     ElMessage.error(message)
 
-    return Promise.reject(
-      new Error(message),
-    )
+    return Promise.reject(Object.assign(new Error(message), { status }))
   },
 )
 

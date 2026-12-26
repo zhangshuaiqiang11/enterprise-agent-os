@@ -26,6 +26,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from packages.database.models import StudioRun as Run
 
 from packages.database.session import SessionLocal
+from packages.queue.jobs import ACTIVE, cancel, current_attempt, db_time
 
 from packages.security.auth import (
     get_current_user,
@@ -490,7 +491,13 @@ class DeleteBody(BaseModel):
     clear_all: bool = False
 
 
-def mark_deleted(r: Run):
+async def mark_deleted(db, r: Run):
+    if r.doc["state"].get("job_status") in ACTIVE:
+        job = await current_attempt(db, r)
+        if not job:
+            raise HTTPException(409, "审计任务不属于当前队列")
+        cancel(r, job, r.owner, await db_time(db))
+
 
     r.doc["deleted"] = True
 
@@ -520,7 +527,7 @@ async def batch_delete(
         rows = (await db.scalars(stmt)).all()
 
         for r in rows:
-            mark_deleted(r)
+            await mark_deleted(db, r)
 
         return {"deleted": len(rows)}
 
@@ -538,7 +545,7 @@ async def delete_one(
         if not r:
             raise HTTPException(status_code=404, detail="运行记录不存在")
 
-        mark_deleted(r)
+        await mark_deleted(db, r)
 
         return {"deleted": 1}
 
@@ -1093,6 +1100,14 @@ async def control(
             raise HTTPException(status_code=404)
 
         d = r.doc
+        # Audit controls share cancellation semantics with File Center.
+        if d["state"].get("job_status"):
+            job = await current_attempt(db, r)
+            if not job or body.rev != d["rev"] or body.action != "cancel":
+                raise HTTPException(409, "请在文件中心查询当前审计轮次")
+            cancel(r, job, user.user_id, await db_time(db))
+            return r.doc
+
         # Day04-10 综合协作控制
 
         if d["mode"] == "plan" and d["state"].get("full"):
@@ -2163,6 +2178,8 @@ async def save_chat(body: IntentBody, request: Request, user, parsed, reply, met
             r = await db.scalar(scope(user).where(Run.id == body.run_id).with_for_update())
             if r is None or r.doc.get("deleted"):
                 raise HTTPException(404, "对话记录不存在")
+            if r.doc["state"].get("job_status") in ACTIVE:
+                raise HTTPException(409, "附件审计进行中，请另开对话或等待审计结束")
             event(
                 r,
                 "用户提问",

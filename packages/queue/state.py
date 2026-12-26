@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 
-LIVE_OR_FINISHED_STATUSES = frozenset({"queued", "running", "completed", "partial"})
+LIVE_OR_FINISHED_STATUSES = frozenset({"queued", "running", "completed", "partial", "cancelling", "recovering"})
 
 
 def can_enqueue_job(doc: dict[str, Any] | None) -> bool:

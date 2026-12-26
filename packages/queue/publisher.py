@@ -1,9 +1,8 @@
 from typing import Any
 
-from packages.queue.celery_app import celery_app, resolve_broker_url
+from packages.queue.celery_app import celery_app, resolve_broker_url, QUEUE_NAME
 
 TASK_NAME = "day05.sandbox.audit"
-QUEUE_NAME = "sandbox"
 
 
 def publish_sandbox_audit(run_id: str, *, task_id: str | None = None, celery: Any = None) -> Any:

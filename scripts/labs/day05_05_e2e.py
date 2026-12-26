@@ -95,6 +95,7 @@ def main():
         try:
             subprocess.run(['docker','run','-d','--rm','--name',container,'-p',f'127.0.0.1:{redis_port}:6379','redis:7'], check=True, stdout=subprocess.DEVNULL)
             env = os.environ.copy()
+            env['AUDIT_QUEUE_NAMESPACE'] = container
             env['CELERY_BROKER_URL'] = f'redis://127.0.0.1:{redis_port}/0'
             if env.get('DAY05_E2E_USE_ADMIN_DB') == '1':
                 env['PLATFORM_DB_USER'] = env['POSTGRES_USER']
@@ -134,7 +135,7 @@ def main():
                     files={'file':('test.txt','镜头01 新版本\n'.encode(),'text/plain')}),201)
                 expect(client.post('/api/v1/files/bindings',headers=owner_headers,
                     json={'run_id':run_ids[2],'file_id':file_ids[2],'version':2}),201)
-                worker = subprocess.Popen(['uv','run','celery','-A','packages.queue.celery_app:celery_app','worker','-Q','sandbox','--loglevel=WARNING','--concurrency=1'],cwd=ROOT,env=env,stdout=logs,stderr=subprocess.STDOUT)
+                worker = subprocess.Popen(['uv','run','celery','-A','packages.queue.celery_app:celery_app','worker','--loglevel=WARNING','--concurrency=1'],cwd=ROOT,env=env,stdout=logs,stderr=subprocess.STDOUT)
                 processes.append(worker)
                 statuses = {}
                 deadline = time.monotonic()+240

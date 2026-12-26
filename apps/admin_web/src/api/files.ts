@@ -82,7 +82,9 @@ export interface SandboxAuditReport {
   errors: Array<{ file_id: string; error: string }>
 }
 
-export type SandboxAuditStatus = 'queued' | 'running' | 'completed' | 'failed' | 'denied' | 'partial'
+export type SandboxAuditStatus =
+  | 'queued' | 'running' | 'cancelling' | 'recovering'
+  | 'completed' | 'failed' | 'denied' | 'partial' | 'cancelled'
 
 export interface SandboxAuditJob {
   run_id: string
@@ -90,12 +92,17 @@ export interface SandboxAuditJob {
   status: SandboxAuditStatus
   report: SandboxAuditReport | null
   error_code: string | null
+  attempt?: number
+  max_attempts?: number
+  can_retry?: boolean
+  next_retry_at?: string | null
+  cleanup_pending?: boolean
 }
 
 export interface SandboxAuditSubmission {
   run_id: string
   task_id: string
-  status: 'queued'
+  status: SandboxAuditStatus
   status_url: string
   events_url: string
 }
@@ -176,16 +183,28 @@ export async function listTaskBindingsApi(runId: string) {
   return data
 }
 
-export async function runSandboxAuditApi(runId: string) {
+function auditPath(runId: string) {
+  return `/files/bindings/${encodeURIComponent(runId)}/sandbox-audit`
+}
+
+export async function runSandboxAuditApi(runId: string, idempotencyKey: string) {
   const { data } = await http.post<SandboxAuditSubmission>(
-    `/files/bindings/${encodeURIComponent(runId)}/sandbox-audit`,
+    auditPath(runId), null, { headers: { 'Idempotency-Key': idempotencyKey } },
   )
   return data
 }
 
 export async function getSandboxAuditApi(runId: string) {
-  const { data } = await http.get<SandboxAuditJob>(
-    `/files/bindings/${encodeURIComponent(runId)}/sandbox-audit`,
-  )
+  const { data } = await http.get<SandboxAuditJob>(auditPath(runId))
   return data
+}
+
+export async function cancelSandboxAuditApi(runId: string, taskId: string) {
+  await http.post(`${auditPath(runId)}/cancel`, { task_id: taskId })
+}
+
+export async function retrySandboxAuditApi(runId: string, taskId: string, idempotencyKey: string) {
+  await http.post(`${auditPath(runId)}/retry`, { task_id: taskId }, {
+    headers: { 'Idempotency-Key': idempotencyKey },
+  })
 }

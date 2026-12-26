@@ -1,5 +1,8 @@
 from apps.admin_api.routers.quotes import router as quote_router
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
+from packages.queue.recovery import run_relay
 
 from fastapi import (
     FastAPI,
@@ -63,9 +66,14 @@ from apps.admin_api.routers.iam import (
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
-    yield
-
-    await engine.dispose()
+    relay = asyncio.create_task(run_relay(), name="sandbox-audit-relay")
+    try:
+        yield
+    finally:
+        relay.cancel()
+        with suppress(asyncio.CancelledError):
+            await relay
+        await engine.dispose()
 
 
 app = FastAPI(title="Enterprise Agent OS", version="0.2.0", lifespan=lifespan)

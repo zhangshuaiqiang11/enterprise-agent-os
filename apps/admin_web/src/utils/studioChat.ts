@@ -321,6 +321,9 @@ export function decisionKind(r?: Run) {
 export function chatStatus(status: string) {
   const labels: Record<string, string> = {
     partial: "部分完成",
+    queued: "排队中",
+    cancelling: "正在取消",
+    recovering: "正在恢复",
     running: "处理中",
     waiting_input: "待回复",
     waiting_approval: "待确认",

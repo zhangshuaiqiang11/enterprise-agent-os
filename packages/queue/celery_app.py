@@ -6,6 +6,8 @@ from celery.signals import worker_init
 from dotenv import load_dotenv
 
 load_dotenv()
+NAMESPACE = os.getenv("AUDIT_QUEUE_NAMESPACE", "main")
+QUEUE_NAME = "sandbox" if NAMESPACE == "main" else f"sandbox.{NAMESPACE}"
 
 
 def resolve_broker_url() -> str:
@@ -40,7 +42,7 @@ celery_app = Celery(
     include=["packages.queue.tasks"],
 )
 celery_app.conf.update(
-    task_default_queue="sandbox",
+    task_default_queue=QUEUE_NAME,
     task_serializer="json",
     accept_content=["json"],
     result_backend=None,

@@ -12,6 +12,10 @@ from datetime import timedelta
 
 from opensandbox import Sandbox
 from opensandbox.config import ConnectionConfig
+from opensandbox.exceptions import (
+    SandboxTimeoutException, SandboxReadyTimeoutException, SandboxConnectionException,
+)
+from opensandbox.models.sandboxes import NetworkPolicy
 from opensandbox.models import WriteEntry
 from opensandbox.models.execd import RunCommandOpts
 
@@ -136,6 +140,7 @@ async def run_attachment_audit(
     emit: Emit,
     timeout_seconds: int = 20,
     on_create_timeout: Callable[[str], Awaitable[None]] | None = None,
+    *, tags: dict[str, str] | None = None,
 ) -> dict:
     """Stage authorized, SHA-256 verified multimodal attachments into OpenSandbox and audit."""
     if not attachments:
@@ -183,7 +188,8 @@ async def run_attachment_audit(
                 connection_config=connection_config(),
                 resource={"cpu": "1", "memory": "512Mi"},
                 entrypoint=["sleep", "600"],
-                metadata={
+                network_policy=NetworkPolicy(default_action="deny", egress=[]),
+                metadata=tags or {
                     "app": "enterprise-agent-os",
                     "lesson": "day05-03",
                     "run_id": run_id,
@@ -191,14 +197,14 @@ async def run_attachment_audit(
             ),
             timeout=150,
         )
-    except TimeoutError as exc:
-        # 钩子预留给 Day 05/06 回收器：创建超时后按 metadata.run_id 查询遗留实例
+    except (TimeoutError, SandboxTimeoutException, SandboxReadyTimeoutException, SandboxConnectionException) as exc:
         await emit("sandbox.create.timeout", run_id=run_id)
         if on_create_timeout is not None:
             await on_create_timeout(run_id)
         raise SandboxCreateTimedOut("SANDBOX_CREATE_TIMEOUT") from exc
 
     try:
+        await emit("sandbox.allocated", sandbox_id=sandbox.id)
         info = await sandbox.get_info()
         await emit("sandbox.created", sandbox_id=sandbox.id, state=info.status.state)
 
@@ -309,6 +315,7 @@ async def run_board(
         timeout=timedelta(minutes=5),
         ready_timeout=timedelta(seconds=120),
         connection_config=connection_config(),
+        network_policy=NetworkPolicy(default_action="deny", egress=[]),
         resource={
             "cpu": "1",
             "memory": "512Mi",
