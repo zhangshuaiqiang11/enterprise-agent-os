@@ -2,7 +2,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch, useTemplateRef 
 
 import { ElMessage, ElMessageBox } from "element-plus";
 
-import http, { getAccessToken } from "../../api/http";
+import http, { getAccessToken, setAccessToken } from "../../api/http";
 
 import { invokeAgentApi } from "../../api/agents";
 
@@ -18,7 +18,7 @@ import { studioSession } from "../../utils/studioSession";
 import type { Conversation, Evidence, Interrupt, Point, Row, Run } from "../../types/studio";
 
 import { approvalNotice, decisionKind, roles10, spokenChoice } from "../../utils/studioChat";
-import { planScope } from "../../utils/planScope";
+import { planScope, type ChatAsk } from "../../utils/planScope";
 
 export function useTraceStudio() {
   type GraphKind = "start" | "node" | "end";
@@ -51,7 +51,27 @@ export function useTraceStudio() {
 
   const active = ref("");
 
-  const busy = ref(false);
+  // 每个窗口独立计忙，切换会话或新建对话时互不锁定；侧边栏仅在删除/清空期间锁定对应按钮
+  const blankSeq = ref(0);
+
+  const winKey = computed(() => active.value || `blank:${blankSeq.value}`);
+
+  const busyMap = ref<Record<string, number>>({});
+
+  const deleting = ref(false);
+
+  function setBusy(key: string, on: boolean) {
+    const next = (busyMap.value[key] || 0) + (on ? 1 : -1);
+    if (next > 0) {
+      busyMap.value = { ...busyMap.value, [key]: next };
+    } else {
+      const copy = { ...busyMap.value };
+      delete copy[key];
+      busyMap.value = copy;
+    }
+  }
+
+  const busy = computed(() => Boolean(busyMap.value[winKey.value]));
 
   const link = ref("");
 
@@ -325,6 +345,15 @@ export function useTraceStudio() {
     liveSteps,
     thinking,
     clearChatLocal,
+    askInChat,
+    pushLocal,
+    chatFlying,
+    isPending,
+    hasFlight,
+    newFlightKey,
+    beginFlight,
+    appendFlight,
+    endFlight,
     indexRun,
     markAutoRole,
     pickChat,
@@ -334,6 +363,7 @@ export function useTraceStudio() {
     interrupt,
     full10,
     busy,
+    active,
     graphId,
     draft,
     list,
@@ -357,7 +387,7 @@ export function useTraceStudio() {
     ["completed", "partial"].includes(run.value.status)
   );
   const readOnlyNote = computed(() => {
-    if (active.value && !run.value) return "正在读取对话，如长时间无响应请点击刷新。";
+    if (active.value && !run.value && !hasFlight(active.value)) return "正在读取对话，如长时间无响应请点击刷新。";
     if (run.value?.mode === "handoff" && !choiceOnly.value)
       return "此记录为已结束的独立交接演练。请点击左侧「新对话」再发起新任务。";
     return "";
@@ -374,36 +404,41 @@ export function useTraceStudio() {
       ElMessage.warning("请通过 localhost 或 HTTPS 访问工作台。");
       return;
     }
+    const targetId = r.id;
     const count = r.conversation?.turns.length || 0;
-    const retryKey = "pending:" + r.id;
+    const retryKey = "pending:" + targetId;
     const signature = JSON.stringify([count, question]);
     const pending = cache.read(retryKey);
     const clientId = pending.slice(32) === signature ? pending.slice(0, 32)
       : crypto.randomUUID().replaceAll("-", "");
     cache.write(retryKey, clientId + signature);
-    busy.value = true;
+    if (chatDraft.value.trim() === question) chatDraft.value = "";
+    setBusy(targetId, true);
     try {
-      const { data } = await http.post<Conversation>("/studio/" + r.id + "/follow-ups", {
+      const { data } = await http.post<Conversation>("/studio/" + targetId + "/follow-ups", {
         question, client_id: clientId, expected_turns: count,
       });
-      if (data.id !== r.id || !data.turns.some(t => t.id === clientId)) {
+      if (data.id !== targetId || !data.turns.some(t => t.id === clientId)) {
         ElMessage.warning("回执与当前追问不匹配，请刷新核对。");
         return;
       }
-      if (active.value !== r.id || run.value?.id !== r.id) return;
       cache.write(retryKey, "");
-      if ((run.value.conversation?.turns.length || 0) <= data.turns.length) {
-        run.value.conversation = data;
-        indexRun(run.value);
+      cache.write("draft:" + targetId, "");
+      if (active.value === targetId && run.value?.id === targetId) {
+        if ((run.value.conversation?.turns.length || 0) <= data.turns.length) {
+          run.value.conversation = data;
+          indexRun(run.value);
+        }
+        if (chatDraft.value.trim() === question) chatDraft.value = "";
+        chatQuery.value = "";
+        chatList.value?.follow();
       }
-      if (chatDraft.value.trim() === question) chatDraft.value = "";
-      chatQuery.value = "";
-      chatList.value?.follow();
       await history();
     } catch {
-      // HTTP 拦截器提示失败。保留草稿和请求编号供重试。
+      // HTTP 拦截器提示失败。仍在原窗口时放回草稿供重试。
+      if (active.value === targetId && !chatDraft.value.trim()) chatDraft.value = question;
     } finally {
-      busy.value = false;
+      setBusy(targetId, false);
     }
   }
 
@@ -445,9 +480,10 @@ export function useTraceStudio() {
     if (busy.value || (run.value && !final.includes(run.value.status))) return;
     fresh();
     applyGraph("plan");
-    view.value = "graph";
-    await submitPlan({text:"设计岗入职，设备、账号和知识库", full:true, live:false,
-      concurrency:2, scenario:fault10.value});
+    // 范围确认选项在聊天区，确认开始后再切到图视图
+    view.value = "chat";
+    if (await submitPlan({text:"设计岗入职，设备、账号和知识库", full:true, live:false,
+      concurrency:2, scenario:fault10.value})) view.value = "graph";
   }
   function jump10(seq: number, keepRange = false) {
     if (!keepRange) path.value = undefined;
@@ -717,30 +753,120 @@ export function useTraceStudio() {
   }
 
   // 通用对话入口：接收任何自由输入，在同一 chat 会话内支持多轮追加，原样保存并记录意图识别 Trace
-  async function submitGeneralChat(text: string) {
-    if (busy.value) {
-      ElMessage.warning("正在处理上一条消息，请稍候。");
+  // 每个会话独立记录“正在回复”，不占用全局 busy：回复生成期间可切换会话、新建对话并行提问
+  async function submitGeneralChat(text: string, live = false) {
+    const origin = active.value;
+    const sameChatThread =
+      origin && run.value?.id === origin && run.value.mode === "chat" ? origin : "";
+    // 已有会话用 run id；新对话服务端首轮还没有记录，先用临时 key 占位
+    const key = sameChatThread || newFlightKey();
+    if (!beginFlight(key, text)) {
+      ElMessage.warning("这个对话正在回复中，请稍候，或切换到其他对话继续提问。");
       return;
     }
-    busy.value = true;
+    // 先上屏用户消息并清空输入框（先清旧 key 的草稿，再切到占位窗口）
+    chatDraft.value = "";
+    if (!sameChatThread) enterPending(key);
     try {
-      const sameChatThread =
-        active.value && run.value?.id === active.value && run.value.mode === "chat"
-          ? active.value
-          : undefined;
-      const { data } = await http.post<{ id: string }>("/studio/chat", {
-        text,
-        ...(sameChatThread ? { run_id: sameChatThread } : {}),
+      const res = await fetch("/api/v1/studio/chat/stream", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + getAccessToken(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text, ...(sameChatThread ? { run_id: sameChatThread } : {}) }),
       });
-      chatDraft.value = "";
-      clearChatLocal();
-      await open(data.id);
+      if (res.status === 401) {
+        setAccessToken("");
+        window.dispatchEvent(new Event("auth-expired"));
+        throw Error("登录已过期，请重新登录");
+      }
+      if (!res.ok || !res.body) {
+        const detail = await res.json().then((d) => d?.detail, () => "");
+        throw Error(typeof detail === "string" && detail ? detail : "请求失败，请稍后重试");
+      }
+
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      let id = "";
+      let routed = false;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += value;
+        const frames = buf.split("\n\n");
+        buf = frames.pop() || "";
+        for (const frame of frames) {
+          if (!frame.startsWith("data: ")) continue;
+          const msg = JSON.parse(frame.slice(6));
+          if (msg.type === "error") throw Error(msg.message);
+          if (msg.type === "route") routed = true;
+          else if (msg.type === "delta") appendFlight(key, msg.text);
+          else if (msg.type === "done") {
+            id = msg.id;
+            if (import.meta.env.DEV) console.info("[Chat metrics]", msg.metrics);
+          }
+        }
+      }
+
+      if (routed) {
+        // 识别为入职规划：用户消息转为本地气泡，在聊天里逐步确认岗位、职级和办理范围
+        endFlight(key);
+        if (active.value === key) {
+          if (!sameChatThread) active.value = "";
+          const targetWin = winKey.value;
+          pushLocal("user", text);
+          const started = await submitPlan({ text, live });
+          // 点“返回修改”时把原文放回输入框；若期间已改发新消息或离开窗口则不覆盖
+          if (!started && winKey.value === targetWin && !hasFlight(active.value) && !chatDraft.value.trim()) {
+            chatDraft.value = text;
+          }
+        } else {
+          ElMessage.info("刚才的入职规划请求需要确认，请回到原窗口重新发送。");
+        }
+        return;
+      }
+      if (!id) throw Error("对话连接中断，请重试");
+      // 仍停留在该窗口时，同步切换到服务端记录；期间已离开则只刷新列表，回来时 open 会读到完整内容
+      if (active.value === key) {
+        try {
+          const { data } = await http.get<Run>("/studio/" + id);
+          if (active.value === key) {
+            const carry = chatDraft.value;
+            active.value = id;
+            cache.write("last", id);
+            link.value = "已结束";
+            show(data);
+            if (carry) chatDraft.value = carry;
+          }
+        } catch {
+          // 回复已保存；读取失败由 HTTP 拦截器提示，刷新后可见
+        }
+      }
+      endFlight(key);
       await history();
-    } catch {
-      // 由 HTTP 拦截器提示错误，保留用户输入
-    } finally {
-      busy.value = false;
+    } catch (error) {
+      endFlight(key);
+      if (active.value === key) {
+        // 回到空白新对话，把原文放回输入框
+        if (!sameChatThread) active.value = "";
+        if (!chatDraft.value.trim()) chatDraft.value = text;
+      } else if (sameChatThread && !cache.read("draft:" + key)) {
+        cache.write("draft:" + key, text);
+      }
+      ElMessage.error(error instanceof Error ? error.message : "请求失败，请稍后重试");
     }
+  }
+
+  // 进入新对话的临时窗口：服务端首轮回复落库前，会话还没有 run id
+  function enterPending(key: string) {
+    path.value = undefined;
+    abort?.abort();
+    clearChatLocal();
+    active.value = key;
+    run.value = undefined;
+    selected.value = 0;
+    link.value = "";
   }
 
   // =====================================================
@@ -750,18 +876,28 @@ export function useTraceStudio() {
   async function submitPlan(payload: Record<string, unknown>) {
     if (busy.value || run.value?.status === "running") {
       ElMessage.warning("当前任务仍在执行中，请等待完成或先点击取消。");
-      return;
+      return false;
     }
     if (choiceOnly.value) {
       ElMessage.warning("当前任务正在等待选项确认，请先完成确认或新建对话。");
-      return;
+      return false;
     }
 
+    const targetWin = winKey.value;
     const original = run.value?.id;
-    busy.value = true;
+    // 调接口期间仅将当前窗口置忙；等待用户点选项时释放，否则选项按钮会被禁用
+    const ask: ChatAsk = async (body, options) => {
+      setBusy(targetWin, false);
+      try {
+        return await askInChat(body, options);
+      } finally {
+        setBusy(targetWin, true);
+      }
+    };
+    setBusy(targetWin, true);
     try {
-      const confirmed = await planScope(payload);
-      if (run.value?.id !== original || graphId.value !== "plan") return;
+      const confirmed = await planScope(payload, ask);
+      if (winKey.value !== targetWin || run.value?.id !== original || graphId.value !== "plan") return false;
       const { data } = await http.post<{
         id: string;
       }>(
@@ -769,20 +905,23 @@ export function useTraceStudio() {
         confirmed
       );
 
-      chatDraft.value = "";
-
-      void open(data.id);
-
       await history();
+
+      if (winKey.value === targetWin) {
+        chatDraft.value = "";
+        void open(data.id);
+      }
+      return true;
     } catch (error) {
-      // 用户主动取消确认弹窗时保持安静；其他异常给出明确提示，不再静默吞错
+      // 用户点“返回修改”或放弃确认时保持安静；其他异常给出明确提示，不再静默吞错
       if (error !== "cancel" && error !== "close") {
         if (error instanceof Error && error.message && !error.message.includes("请求编号")) {
           ElMessage.warning(error.message);
         }
       }
+      return false;
     } finally {
-      busy.value = false;
+      setBusy(targetWin, false);
     }
   }
 
@@ -1031,9 +1170,7 @@ export function useTraceStudio() {
   }
 
   function choose(id: string) {
-    if (busy.value) {
-      return;
-    }
+    blankSeq.value += 1;
     clearChatLocal();
     cache.write("last", "new:" + id);
     path.value = undefined;
@@ -1112,6 +1249,11 @@ export function useTraceStudio() {
   }
 
   async function open(id: string, keepLocal = false) {
+    // 新对话首轮仍在生成，服务端还没有这条记录，直接回到它的临时窗口
+    if (isPending(id) && hasFlight(id)) {
+      enterPending(id);
+      return;
+    }
     path.value = undefined;
     if (!keepLocal) clearChatLocal();
     humanDraft.value = "";
@@ -1247,36 +1389,63 @@ export function useTraceStudio() {
   }
 
   async function start(mode: string) {
-    busy.value = true;
+    const targetWin = winKey.value;
+    setBusy(targetWin, true);
 
     try {
       const { data } = await http.post("/studio/lab?mode=" + mode);
 
       markAutoRole(data.id);
       await history();
-      void open(data.id, true);
+      if (winKey.value === targetWin) {
+        void open(data.id, true);
+      }
     } finally {
-      busy.value = false;
+      setBusy(targetWin, false);
     }
   }
 
   async function invokeLive(payload: Record<string, unknown>) {
-    const result = await invokeAgentApi(graphId.value, {
-      input: payload,
-      language: language.value,
-    });
+    const agent = graphId.value;
+    const lang = language.value;
+    const rawInput = chatDraft.value.trim();
+    const label = rawInput || String(payload.topic || payload.review_id || agent);
+    const key = newFlightKey();
+    beginFlight(key, label, agent);
+    chatDraft.value = "";
+    enterPending(key);
+    setBusy(key, true);
+    try {
+      const result = await invokeAgentApi(agent, {
+        input: payload,
+        language: lang,
+      });
 
-    await history();
+      await history();
 
-    const row =
-      list.value.find((item) => item.name === graphId.value) || list.value[0];
+      const targetId =
+        result.run_id ||
+        list.value.find((item) => item.name === agent)?.id ||
+        list.value[0]?.id;
 
-    if (row) {
-      void open(row.id);
-    }
+      if (active.value === key && targetId) {
+        void open(targetId);
+      }
+      endFlight(key);
 
-    if (result.status === "waiting_input") {
-      ElMessage.success("工作流已进入人工审批");
+      if (result.status === "waiting_input") {
+        ElMessage.success("工作流已进入人工审批");
+      }
+    } catch {
+      // HTTP错误由已有拦截器统一提示；仍在原占位窗口时回到空白状态并保留输入
+      endFlight(key);
+      await history();
+      if (active.value === key) {
+        active.value = "";
+        if (rawInput && !chatDraft.value.trim()) chatDraft.value = rawInput;
+      }
+    } finally {
+      setBusy(key, false);
     }
   }
 
@@ -1301,15 +1470,7 @@ export function useTraceStudio() {
       return;
     }
 
-    busy.value = true;
-
-    try {
-      await invokeLive(payload);
-    } catch {
-      // HTTP错误由已有拦截器统一提示
-    } finally {
-      busy.value = false;
-    }
+    await invokeLive(payload);
   }
 
   function liveInput() {
@@ -1349,7 +1510,8 @@ export function useTraceStudio() {
       return;
     }
 
-    busy.value = true;
+    const targetId = r.id;
+    setBusy(targetId, true);
 
     try {
       if (r.status === "waiting_approval" && action !== "cancel") {
@@ -1370,7 +1532,7 @@ export function useTraceStudio() {
             return;
           }
 
-          busy.value = false;
+          setBusy(targetId, false);
 
           await invokeLive(payload);
 
@@ -1419,9 +1581,11 @@ export function useTraceStudio() {
         if (data.id && data.id !== r.id) {
           await history();
 
-          busy.value = false;
+          setBusy(targetId, false);
 
-          void open(data.id);
+          if (active.value === targetId) {
+            void open(data.id);
+          }
 
           return;
         }
@@ -1430,10 +1594,10 @@ export function useTraceStudio() {
       // HTTP错误由已有拦截器统一提示
       // 用户关闭确认框也会进入这里
     } finally {
-      busy.value = false;
+      setBusy(targetId, false);
 
-      if (active.value === r.id) {
-        void open(r.id);
+      if (active.value === targetId) {
+        void open(targetId);
       }
     }
   }
@@ -1450,7 +1614,8 @@ export function useTraceStudio() {
       return;
     }
     if (value !== "loan" && value !== "wait") return;
-    busy.value = true;
+    const targetId = r.id;
+    setBusy(targetId, true);
     try {
       await ElMessageBox.confirm("本次将记录「" + spokenChoice(value) + "」。", "核对设备方案", {
         confirmButtonText: "确认" + spokenChoice(value), cancelButtonText: "重新选择",
@@ -1458,7 +1623,7 @@ export function useTraceStudio() {
     } catch {
       return;
     } finally {
-      busy.value = false;
+      setBusy(targetId, false);
     }
     if (run.value?.id !== r.id || run.value.rev !== r.rev || choiceOnly.value !== "device") {
       ElMessage.warning("任务已变化，请核对最新状态。");
@@ -1501,6 +1666,7 @@ export function useTraceStudio() {
   }
 
   function fresh() {
+    blankSeq.value += 1;
     path.value = undefined;
     cache.write("last", "new:" + graphId.value);
     chatQuery.value = "";
@@ -1520,10 +1686,12 @@ export function useTraceStudio() {
     clearChatLocal();
   }
 
-  async function removeThreads(ids: string[]) {
-    if (!ids.length || busy.value) return;
+  async function removeThreads(picked: string[]) {
+    // 临时占位的新对话还没有服务端记录，不可删除
+    const ids = picked.filter((id) => !isPending(id));
+    if (!ids.length || deleting.value) return;
 
-    busy.value = true;
+    deleting.value = true;
 
     try {
       if (ids.length === 1) {
@@ -1554,14 +1722,14 @@ export function useTraceStudio() {
         ids.length === 1 ? "已删除对话" : `已删除 ${ids.length} 条对话`
       );
     } finally {
-      busy.value = false;
+      deleting.value = false;
     }
   }
 
   async function clearThreads() {
-    if (busy.value) return;
+    if (deleting.value) return;
 
-    busy.value = true;
+    deleting.value = true;
 
     try {
       await http.post("/studio/delete", { clear_all: true });
@@ -1574,7 +1742,7 @@ export function useTraceStudio() {
 
       ElMessage.success("已清空全部对话");
     } finally {
-      busy.value = false;
+      deleting.value = false;
     }
   }
 
@@ -1603,10 +1771,25 @@ export function useTraceStudio() {
     }
   });
 
+  // 切到其他窗口时，后台仍在运行的任务（如入职规划）完成后自动刷新侧边栏状态
+  let bgPoll: ReturnType<typeof setInterval> | null = null;
+  watch(
+    () => list.value.some((row) => row.status === "running" && row.id !== active.value),
+    (hasBgRunning) => {
+      if (hasBgRunning && !bgPoll) {
+        bgPoll = setInterval(() => void history(), 2500);
+      } else if (!hasBgRunning && bgPoll) {
+        clearInterval(bgPoll);
+        bgPoll = null;
+      }
+    }
+  );
+
   onUnmounted(() => {
     active.value = "";
 
     abort?.abort();
+    if (bgPoll) clearInterval(bgPoll);
 
     narrowMedia?.removeEventListener("change", syncNarrow);
   });
@@ -1631,8 +1814,9 @@ export function useTraceStudio() {
     if (busy.value) return;
 
     const r = run.value;
+    const targetWin = winKey.value;
 
-    busy.value = true;
+    setBusy(targetWin, true);
 
     try {
       const { data } =
@@ -1648,10 +1832,12 @@ export function useTraceStudio() {
       // 更新历史任务列表
       await history();
 
-      // 使用已有 SSE 实时观测
-      void open(data.id);
+      // 仍在发起窗口时切换至实时观测
+      if (winKey.value === targetWin) {
+        void open(data.id);
+      }
     } finally {
-      busy.value = false;
+      setBusy(targetWin, false);
     }
   }
 
@@ -1674,6 +1860,7 @@ export function useTraceStudio() {
     selected,
     active,
     busy,
+    deleting,
     link,
     graphId,
     view,
@@ -1756,6 +1943,7 @@ export function useTraceStudio() {
     visibleThreads,
     liveSteps,
     thinking,
+    chatFlying,
     clearChatLocal,
     pickChat,
   };

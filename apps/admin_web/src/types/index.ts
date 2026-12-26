@@ -52,6 +52,7 @@ export interface UserInfo {
     agent_id: string
     status: TaskStatus
     thread_id: string | null
+    run_id?: string | null
     output: Record<string, unknown>
     usage: Record<string, unknown>
   }

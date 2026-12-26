@@ -47,7 +47,8 @@ type Deps = {
   run: Ref<Run | undefined>;
   interrupt: ComputedRef<Interrupt | null>;
   full10: ComputedRef<boolean>;
-  busy: Ref<boolean>;
+  busy: Readonly<Ref<boolean>>;
+  active: Ref<string>;
   graphId: Ref<string>;
   draft: Ref<string>;
   list: Ref<Row[]>;
@@ -58,7 +59,7 @@ type Deps = {
   submit: () => Promise<unknown>;
   ask: (question: string) => Promise<void>;
   submitPlan: (payload: Record<string, unknown>) => Promise<unknown>;
-  submitGeneralChat?: (text: string) => Promise<unknown>;
+  submitGeneralChat?: (text: string, live?: boolean) => Promise<unknown>;
 };
 
 export function useStudioChat(deps: Deps) {
@@ -130,7 +131,112 @@ export function useStudioChat(deps: Deps) {
     }
   }
 
+  // 进行中的自由对话回复，按会话 key 独立记录，互不阻塞：
+  // 已有会话用其 run id；新对话首轮服务端还没有记录，用 pending-N 占位。
+  type Flight = { text: string; at: string; reply: string; replyAt: string; name: string };
+
+  const flights = ref<Record<string, Flight>>({});
+
+  let flightSeq = 0;
+
+  function isPending(id: string) {
+    return id.startsWith("pending-");
+  }
+
+  function hasFlight(id: string) {
+    return Boolean(flights.value[id]);
+  }
+
+  function newFlightKey() {
+    flightSeq += 1;
+
+    return "pending-" + flightSeq;
+  }
+
+  function beginFlight(key: string, text: string, name = "智能对话") {
+    if (flights.value[key]) {
+      return false;
+    }
+
+    flights.value[key] = {
+      text,
+      at: new Date().toISOString(),
+      reply: "",
+      replyAt: "",
+      name,
+    };
+
+    return true;
+  }
+
+  function appendFlight(key: string, delta: string) {
+    const flight = flights.value[key];
+
+    if (flight) {
+      flight.reply += delta;
+      flight.replyAt ||= new Date().toISOString();
+    }
+  }
+
+  function endFlight(key: string) {
+    delete flights.value[key];
+  }
+
+  const chatFlying = computed(() => hasFlight(deps.active.value));
+
+  const flightTurns = computed<ChatMessage[]>(() => {
+    const flight = flights.value[deps.active.value];
+
+    if (!flight) {
+      return [];
+    }
+
+    const out: ChatMessage[] = [
+      {
+        id: "flight-q",
+        role: "user",
+        title: "你",
+        body: flight.text,
+        time: "刚刚",
+        at: flight.at,
+      },
+    ];
+
+    if (flight.reply) {
+      out.push({
+        id: "flight-a",
+        role: "assistant",
+        title: "助手",
+        body: flight.reply,
+        time: "刚刚",
+        at: flight.replyAt,
+      });
+    }
+
+    return out;
+  });
+
+  // 等待用户在输入框上方选项中作答的提问（如入职范围确认）；离开或改发文字视为放弃
+  let askResolve: ((value: string | null) => void) | null = null;
+
+  function settleAsk(value: string | null) {
+    const resolve = askResolve;
+    askResolve = null;
+    resolve?.(value);
+  }
+
+  function askInChat(body: string, options: InterruptOption[]) {
+    settleAsk(null);
+    setChatAsk(body, options);
+
+    return new Promise<string | null>((resolve) => {
+      askResolve = resolve;
+    });
+  }
+
   function clearChatLocal() {
+    settleAsk(null);
+
     localTurns.value = [];
 
     chatAsk.value = null;
@@ -680,11 +786,13 @@ export function useStudioChat(deps: Deps) {
     return turnsForRun(run.value, true);
   }
 
-  const turns = computed<ChatMessage[]>(() =>
-    [...serverTurns(), ...localTurns.value]
+  const turns = computed<ChatMessage[]>(() => [
+    ...[...serverTurns(), ...localTurns.value]
       .sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0))
-      .filter((item) => !item.hidden)
-  );
+      .filter((item) => !item.hidden),
+    // 进行中的回复永远排在最后，不参与按时间排序，避免浏览器与服务端时钟差导致错位
+    ...flightTurns.value,
+  ]);
 
   const visibleTurns = computed(() => {
     const query = chatQuery.value.trim().toLowerCase();
@@ -718,9 +826,16 @@ export function useStudioChat(deps: Deps) {
     return stepsOf(r.events.slice(start), r.status === "running");
   });
 
-  const thinking = computed(
-    () => busy.value || run.value?.status === "running" || typing.value
-  );
+  const thinking = computed(() => {
+    const flight = flights.value[deps.active.value];
+
+    // 当前窗口有进行中的回复：出第一个字之前显示“正在思考”，之后由气泡接管
+    if (flight) {
+      return !flight.reply;
+    }
+
+    return busy.value || run.value?.status === "running" || typing.value;
+  });
 
   function indexRun(r: Run) {
     threadIndex.value = {
@@ -749,14 +864,30 @@ export function useStudioChat(deps: Deps) {
     );
   }
 
+  // 侧边栏数据：新对话首轮占位行 + 正在回复的会话标记为“处理中”
+  const threadRows = computed<Row[]>(() => [
+    ...Object.entries(flights.value)
+      .filter(([key]) => isPending(key))
+      .map(([key, flight]) => ({
+        id: key,
+        name: flight.name,
+        status: "running",
+        summary: Array.from(flight.text.replace(/\s+/g, "")).slice(0, 10).join(""),
+        updated: flight.at,
+      })),
+    ...list.value.map((row) =>
+      flights.value[row.id] ? { ...row, status: "running" } : row
+    ),
+  ]);
+
   const visibleThreads = computed(() => {
     const query = chatQuery.value.trim().toLowerCase();
 
     if (!query) {
-      return list.value;
+      return threadRows.value;
     }
 
-    return list.value.filter((row) =>
+    return threadRows.value.filter((row) =>
       [
         row.name,
         row.id,
@@ -836,6 +967,13 @@ export function useStudioChat(deps: Deps) {
 
     if (decisionKind(run.value)) return deps.confirmOption(option.value);
 
+    if (askResolve) {
+      pushLocal("user", option.label);
+      chatAsk.value = null;
+      settleAsk(option.value);
+      return;
+    }
+
     if (chatAsk.value) {
       pushLocal("user", option.label);
 
@@ -872,6 +1010,12 @@ export function useStudioChat(deps: Deps) {
       return;
     }
 
+    // 有待作答的选项提问时直接改发文字，视为放弃该提问，按新消息处理
+    if (askResolve) {
+      chatAsk.value = null;
+      settleAsk(null);
+    }
+
     // 回车、粘贴及旧输入框事件都不能提交待确认动作。
     if (decisionKind(run.value)) {
       ElMessage.info("当前任务正在等待点击选项确认，文字不会直接提交。");
@@ -897,23 +1041,9 @@ export function useStudioChat(deps: Deps) {
         ElMessage.warning("请输入具体内容。");
         return;
       }
-      // 先走通用意图识别层：任何自然语言都可输入，只有明确为入职规划才进 DAG 确认
+      // 意图识别在服务端对话流内完成（大模型语义判断），识别为入职规划时再转入 DAG 确认
       if (deps.submitGeneralChat) {
-        try {
-          const { data: parsed } = await http.post<{
-            intent: string;
-            label: string;
-            confidence: string;
-            reason: string;
-            suggested_route: string;
-          }>("/studio/intent", { text: rawText });
-          if (parsed.intent !== "onboarding") {
-            return deps.submitGeneralChat(rawText);
-          }
-        } catch {
-          // 意图解析异常时回退到原流程
-          return deps.submitGeneralChat?.(rawText);
-        }
+        return deps.submitGeneralChat(rawText, live);
       }
       return deps.submitPlan({
         text: rawText,
@@ -1063,6 +1193,15 @@ export function useStudioChat(deps: Deps) {
     liveSteps,
     thinking,
     clearChatLocal,
+    askInChat,
+    pushLocal,
+    chatFlying,
+    isPending,
+    hasFlight,
+    newFlightKey,
+    beginFlight,
+    appendFlight,
+    endFlight,
     indexRun,
     markAutoRole,
     pickChat,

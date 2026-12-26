@@ -112,7 +112,6 @@ function handleClear() {
       <button
         class="new-chat"
         type="button"
-        :disabled="busy"
         @click="emit('create')"
       >
         新对话
@@ -123,7 +122,6 @@ function handleClear() {
         class="manage-btn"
         :class="{ on: managing }"
         type="button"
-        :disabled="busy"
         @click="toggleManage"
       >
         {{ managing ? "完成" : "管理" }}
@@ -196,7 +194,6 @@ function handleClear() {
         <button
           class="thread-item"
           type="button"
-          :disabled="busy"
           :title="row.summary || row.name"
           @click="emit('select', row.id)"
         >

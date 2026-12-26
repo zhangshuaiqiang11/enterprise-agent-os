@@ -1,6 +1,9 @@
+import json
 import logging
 import os
 import re
+import time
+from collections.abc import AsyncIterator
 from typing import Any, Literal
 
 from openai import AsyncOpenAI
@@ -46,7 +49,7 @@ ONBOARDING_HINT_RE = re.compile(
 
 
 def classify_intent(text: str) -> dict[str, Any]:
-    """Classify ANY free-form user message without rejecting or rewriting raw_text."""
+    """关键词规则版分类，仅在大模型不可用时由 detect_intent 兜底调用；不拒绝、不改写 raw_text。"""
     raw = text.strip()
 
     if GREETING_RE.match(raw):
@@ -141,6 +144,162 @@ def classify_intent(text: str) -> dict[str, Any]:
     }
 
 
+INTENT_LABELS: dict[str, tuple[str, str]] = {
+    "greeting": ("日常问候 / 在线确认", "chat"),
+    "onboarding": ("入职规划", "plan"),
+    "onboarding_ambiguous": ("入职规划（需补充确认）", "chat"),
+    "file_audit": ("文件与多模态沙箱核对", "files"),
+    "review": ("人工审批 / 复核查询", "reviews"),
+    "patent": ("专利分析 / 检索规划", "patent-planner"),
+    "general_qa": ("通用咨询 / 自由对话", "chat"),
+}
+
+# 只有明确标识（编号）才走规则直判，其余语义判断交给大模型
+REVIEW_ID_RE = re.compile(r"\breview-\d+\b", re.IGNORECASE)
+
+INTENT_PROMPT = """你是企业平台的意图识别器。根据用户最新一句话（结合前文）判断意图，只输出一个 JSON 对象：
+{"intent": "...", "confidence": "high|medium|low", "reason": "不超过30字的中文理由"}
+
+intent 只能取以下之一：
+- onboarding：用户要为某位新人办理入职（开账号、领设备、知识库开通等），必须是真实的办理诉求。
+- file_audit：要核对/统计已上传的文件、分镜、配音、图片等附件，或触发沙箱核对。
+- review：要查看、批准、驳回审批或复核任务。
+- patent：要做专利分析、专利检索、权利要求撰写或交底书相关工作。
+- greeting：纯打招呼或确认是否在线。
+- general_qa：其他所有问题，包括技术知识问答、闲聊、对上一轮回答的追问。
+
+判断要点：看用户真正想做什么，不要因为出现某个词就归类。例如"再详细讲讲液冷方案的设计要点"是技术追问，属于 general_qa；
+"设计岗新人入职，要电脑和账号"才是 onboarding；"专利这个词什么意思"属于 general_qa。"""
+
+
+def intent_result(raw: str, intent: str, confidence: str, reason: str, source: str, **extra: Any) -> dict[str, Any]:
+    label, route = INTENT_LABELS[intent]
+    return {
+        "intent": intent,
+        "label": label,
+        "confidence": confidence,
+        "raw_text": raw,
+        "reason": reason,
+        "suggested_route": route,
+        "slots": {},
+        "source": source,
+        **extra,
+    }
+
+
+def onboarding_slots(parsed: dict[str, Any]) -> dict[str, Any]:
+    """语义上判定为入职后，再抽取岗位/职级槽位；抽不出唯一岗位则转为需补充确认。"""
+    try:
+        info, rest = identify(parsed["raw_text"])
+    except ValueError as exc:
+        label, route = INTENT_LABELS["onboarding_ambiguous"]
+        return {**parsed, "intent": "onboarding_ambiguous", "label": label, "suggested_route": route, "reason": str(exc)}
+    return {
+        **parsed,
+        "slots": {
+            "position": info.get("position"),
+            "department": info.get("department"),
+            "grade": info.get("grade"),
+            "delegated": info.get("delegated", False),
+            "positions_count": len(info.get("positions") or []),
+            "goal_hint": rest,
+        },
+    }
+
+
+async def detect_intent(text: str, history: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    """意图识别：编号等明确标识走规则，其余由大模型做语义判断；模型不可用时退回关键词规则。"""
+    raw = text.strip()
+    started = time.perf_counter()
+
+    def done(result: dict[str, Any]) -> dict[str, Any]:
+        result["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
+        return onboarding_slots(result) if result["intent"] == "onboarding" else result
+
+    if REVIEW_ID_RE.search(raw):
+        return done(intent_result(raw, "review", "high", "包含审批编号", "rule"))
+    if GREETING_RE.match(raw):
+        return done(intent_result(raw, "greeting", "high", "整句为问候语", "rule"))
+
+    api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
+    base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
+    model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
+    if api_key and base_url:
+        context = "\n".join(f"{m['role']}: {m['content'][:200]}" for m in (history or [])[-4:])
+        try:
+            async with AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=10.0, max_retries=0) as client:
+                resp = await client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {"role": "system", "content": INTENT_PROMPT},
+                        {"role": "user", "content": (f"前文：\n{context}\n\n" if context else "") + f"最新一句：{raw[:1000]}"},
+                    ],
+                    temperature=0,
+                    # 推理模型的思考 token 也占额度
+                    max_tokens=600,
+                )
+            m = re.search(r"\{.*\}", resp.choices[0].message.content or "", re.S)
+            data = json.loads(m.group()) if m else {}
+            intent = data.get("intent")
+            if intent in INTENT_LABELS and intent != "onboarding_ambiguous":
+                confidence = data.get("confidence") if data.get("confidence") in ("high", "medium", "low") else "medium"
+                return done(intent_result(raw, intent, confidence, str(data.get("reason") or "")[:60], "llm", model=model))
+            logger.warning("intent_llm_unparsed content=%r", (resp.choices[0].message.content or "")[:200])
+        except Exception as exc:
+            logger.warning("intent_llm_fallback error=%s", type(exc).__name__)
+
+    result = classify_intent(raw)
+    result["source"] = "rules_fallback"
+    result["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
+    return result
+
+
+SCOPE_ITEMS = ("设备", "账号", "知识库")
+SCOPE_TAGS = ("远程", "重度编译", "出差")
+
+SCOPE_PROMPT = """从入职办理请求中抽取办理范围，只输出一个 JSON 对象：{"include": [...], "tags": [...]}
+include：本次要办理的项目，只能取 设备、账号、知识库。
+- 电脑、笔记本、显示器、工作站等算设备；邮箱、Git、系统权限、协作空间等算账号；文档、指南、培训资料算知识库。
+- 用户只说了不要什么、没说要什么时，include 取其余项目。
+- 完全没提到任何项目时，include 为空数组（仅办理 HR 报到）。
+tags：只能取 远程、重度编译、出差，原文明确提到才填，否则为空数组。"""
+
+
+async def extract_scope(text: str) -> dict[str, list[str]] | None:
+    """由大模型从入职请求中抽取办理范围，结果只保留固定枚举；模型不可用或输出无法解析时返回 None。"""
+    api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
+    base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
+    model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
+    if not (api_key and base_url):
+        return None
+    try:
+        async with AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=10.0, max_retries=0) as client:
+            resp = await client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": SCOPE_PROMPT},
+                    {"role": "user", "content": text[:300]},
+                ],
+                temperature=0,
+                # 推理模型的思考 token 也占额度
+                max_tokens=600,
+            )
+        m = re.search(r"\{.*\}", resp.choices[0].message.content or "", re.S)
+        data = json.loads(m.group()) if m else None
+        if not isinstance(data, dict):
+            logger.warning("scope_llm_unparsed content=%r", (resp.choices[0].message.content or "")[:200])
+            return None
+        include = data.get("include") or []
+        tags = data.get("tags") or []
+        return {
+            "include": [w for w in SCOPE_ITEMS if w in include],
+            "tags": [w for w in SCOPE_TAGS if w in tags],
+        }
+    except Exception as exc:
+        logger.warning("scope_llm_fallback error=%s", type(exc).__name__)
+        return None
+
+
 def extract_chat_history(events: list[dict[str, Any]], max_turns: int = 12) -> list[dict[str, str]]:
     """Build OpenAI-style multi-turn messages from StudioRun events."""
     messages: list[dict[str, str]] = []
@@ -220,12 +379,42 @@ def build_chat_reply(
     )
 
 
-async def generate_chat_reply(
+def stream_metrics(
+    started: float,
+    first_token: float | None,
+    first_content: float | None,
+    ended: float,
+    usage: dict[str, Any],
+) -> dict[str, Any]:
+    def ms(at: float | None) -> float | None:
+        return round((at - started) * 1000, 1) if at else None
+
+    prompt = usage.get("prompt_tokens") or 0
+    completion = usage.get("completion_tokens") or 0
+    cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+    reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
+    # 解码阶段：首 token 之后到流结束
+    decode = ended - first_token if first_token else 0.0
+    return {
+        "ttft_ms": ms(first_token),
+        "first_content_ms": ms(first_content),
+        "total_ms": ms(ended),
+        "tpot_ms": round(decode * 1000 / (completion - 1), 2) if decode and completion > 1 else None,
+        "output_tps": round(completion / decode, 1) if decode and completion else None,
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "reasoning_tokens": reasoning,
+        "cached_tokens": cached,
+        "cache_hit_rate": round(cached / prompt, 4) if prompt else None,
+    }
+
+
+async def stream_chat_reply(
     parsed: dict[str, Any],
     history: list[dict[str, str]],
     user_context: dict[str, Any],
-) -> tuple[str, dict[str, Any]]:
-    """Use configured LLM (LiteLLM / OpenAI-compatible) for natural multi-turn replies, with graceful fallback."""
+) -> AsyncIterator[tuple[str, Any]]:
+    """Yield ("delta", text) chunks, then one ("done", meta) carrying source/model/usage/metrics."""
     intent = parsed["intent"]
     # 明确需要平台操作指引的领域意图，或者未配置大模型时，给出清晰自然的引导/上下文回复
     api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
@@ -233,10 +422,9 @@ async def generate_chat_reply(
     model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
 
     if intent in ("file_audit", "review", "patent", "onboarding_ambiguous") or not (api_key and base_url):
-        return build_chat_reply(parsed, history=history, user_context=user_context), {
-            "source": "fallback",
-            "model": None,
-        }
+        yield "delta", build_chat_reply(parsed, history=history, user_context=user_context)
+        yield "done", {"source": "fallback", "model": None}
+        return
 
     system_prompt = (
         "你是 Enterprise Agent OS 的企业智能助手。\n"
@@ -257,6 +445,12 @@ async def generate_chat_reply(
         {"role": "user", "content": parsed["raw_text"]},
     ]
 
+    started = time.perf_counter()
+    first_token: float | None = None
+    first_content: float | None = None
+    usage: dict[str, Any] = {}
+    finish_reason = None
+    error = None
     try:
         async with AsyncOpenAI(
             api_key=api_key,
@@ -264,20 +458,100 @@ async def generate_chat_reply(
             timeout=20.0,
             max_retries=1,
         ) as client:
-            resp = await client.chat.completions.create(
+            stream = await client.chat.completions.create(
                 model=model,
                 messages=llm_messages,
                 temperature=0.5,
-                max_tokens=512,
+                # 推理模型的思考 token 也占此额度，过小会让正文为空而误走兜底话术
+                max_tokens=2048,
+                stream=True,
+                stream_options={"include_usage": True},
             )
-        text = (resp.choices[0].message.content or "").strip()
-        if text:
-            usage = resp.usage.model_dump() if getattr(resp, "usage", None) else {}
-            return text, {"source": "llm", "model": model, "usage": usage}
+            async for chunk in stream:
+                if chunk.usage:
+                    usage = chunk.usage.model_dump()
+                if not chunk.choices:
+                    continue
+                choice = chunk.choices[0]
+                content = choice.delta.content
+                # 推理模型先吐 reasoning_content，TTFT 以任意首 token 计
+                if first_token is None and (content or getattr(choice.delta, "reasoning_content", None)):
+                    first_token = time.perf_counter()
+                if content:
+                    if first_content is None:
+                        first_content = time.perf_counter()
+                    yield "delta", content
+                if choice.finish_reason:
+                    finish_reason = choice.finish_reason
     except Exception as exc:
-        logger.warning("chat_llm_fallback error=%s", type(exc).__name__)
+        error = type(exc).__name__
 
-    return build_chat_reply(parsed, history=history, user_context=user_context), {
-        "source": "fallback",
-        "model": model,
-    }
+    metrics = stream_metrics(started, first_token, first_content, time.perf_counter(), usage)
+    metrics.update(finish_reason=finish_reason, error=error)
+    logger.info("chat_llm_metrics model=%s %s", model, json.dumps(metrics, ensure_ascii=False))
+
+    if first_content is None:
+        logger.warning("chat_llm_fallback error=%s finish_reason=%s", error, finish_reason)
+        yield "delta", build_chat_reply(parsed, history=history, user_context=user_context)
+        yield "done", {"source": "fallback", "model": model, "metrics": metrics}
+        return
+
+    yield "done", {"source": "llm", "model": model, "usage": usage, "metrics": metrics}
+
+
+TITLE_MAX = 10
+
+
+def clip_title(text: str) -> str:
+    # 去掉换行、引号和首尾标点，硬截断到 TITLE_MAX 个字
+    text = re.sub(r"\s+", "", text)
+    text = text.strip("\"'“”‘’「」『』《》。，,.!！?？:：;；、")
+    return text[:TITLE_MAX]
+
+
+async def generate_title(text: str) -> str:
+    """把首轮提问提炼成不超过 TITLE_MAX 个字的会话标题；模型不可用时退化为截断原文。"""
+    fallback = clip_title(text) or "新对话"
+    api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
+    base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
+    model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
+    if not (api_key and base_url):
+        return fallback
+    try:
+        async with AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=10.0, max_retries=0) as client:
+            resp = await client.chat.completions.create(
+                model=model,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            f"把用户的提问概括成会话标题，不超过{TITLE_MAX}个汉字，"
+                            "只输出标题本身，不要标点、引号或解释。"
+                        ),
+                    },
+                    {"role": "user", "content": text[:500]},
+                ],
+                temperature=0.2,
+                # 推理模型的思考 token 也占额度，留足空间避免正文为空
+                max_tokens=300,
+            )
+        return clip_title(resp.choices[0].message.content or "") or fallback
+    except Exception as exc:
+        logger.warning("chat_title_fallback error=%s", type(exc).__name__)
+        return fallback
+
+
+async def generate_chat_reply(
+    parsed: dict[str, Any],
+    history: list[dict[str, str]],
+    user_context: dict[str, Any],
+) -> tuple[str, dict[str, Any]]:
+    """Use configured LLM (LiteLLM / OpenAI-compatible) for natural multi-turn replies, with graceful fallback."""
+    parts: list[str] = []
+    meta: dict[str, Any] = {}
+    async for kind, value in stream_chat_reply(parsed, history, user_context):
+        if kind == "delta":
+            parts.append(value)
+        else:
+            meta = value
+    return "".join(parts).strip(), meta

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import time
 
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -50,8 +51,13 @@ from packages.database.models import (
 from packages.orchestration.intent import (
     build_chat_reply,
     classify_intent,
+    clip_title,
+    detect_intent,
     extract_chat_history,
+    extract_scope,
     generate_chat_reply,
+    generate_title,
+    stream_chat_reply,
 )
 
 from packages.orchestration.planner import (
@@ -424,6 +430,17 @@ async def follow_up(key: str, body: FollowUp, user=Depends(viewer)):
 # =====================================================
 
 
+def summary_source(doc):
+    # 自由对话的 state 每轮都会被最新提问覆盖，标题应取首轮提问（start 事件快照）
+    events = doc.get("events") or []
+    if doc.get("mode") == "chat" and events:
+        first = events[0].get("snapshot") or {}
+        # 优先用大模型提炼的短标题；旧会话没有标题时，截断首问以免撑爆列表
+        title = doc.get("title") or clip_title(str(first.get("raw_text") or ""))
+        return {**first, "raw_text": title} if title else first
+    return doc.get("state") or {}
+
+
 @router.get("")
 async def recent(
     user=Depends(viewer),
@@ -455,7 +472,7 @@ async def recent(
                             "review_id",
                             "topic",
                         )
-                        if (value := (r.doc.get("state") or {}).get(key))
+                        if (value := summary_source(r.doc).get(key))
                     ),
                     r.doc["name"],
                 ),
@@ -1554,6 +1571,7 @@ async def observed(
         output=result.output,
     )
 
+    result.run_id = key
     return result
 
 
@@ -1692,6 +1710,10 @@ class PlanBody(BaseModel):
         "device_timeout",
         "hr_fail",
     ] = "normal"
+
+    # 预览时已确认的办理范围；提交时带回，避免再次抽取导致范围漂移
+    include: list[Literal["设备", "账号", "知识库"]] | None = Field(default=None, max_length=3)
+    tags: list[Literal["远程", "重度编译", "出差"]] | None = Field(default=None, max_length=3)
 
 
 # =====================================================
@@ -1991,12 +2013,15 @@ from packages.orchestration.onboarding import identify
 from packages.orchestration.planner import allowed_catalog
 
 
-def plan_profile(body):
+async def plan_profile(body):
     try:
         info, rest = identify(body.text, body.position, body.grade)
         # 候选岗位共用同一段任务原文，选择后重新校验。
         job = info["position"] or info["positions"][0]["name"]
-        goal = safe_goal(job + rest)
+        # 办理范围：已确认的范围直接复用；否则由大模型语义抽取，模型不可用时退回关键词解析。
+        # 两种来源都拼成规范目标再经 safe_goal 校验，安全边界不变。
+        scope = {"include": body.include, "tags": body.tags or []} if body.include is not None else await extract_scope(body.text)
+        goal = safe_goal(" ".join(["入职", job, *scope["tags"], *scope["include"]])) if scope else safe_goal(job + rest)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -2026,7 +2051,28 @@ class IntentBody(BaseModel):
 @router.post("/intent")
 async def parse_intent(body: IntentBody, user=Depends(viewer)):
     """General intent classification endpoint. Accepts any free-form text."""
-    return classify_intent(body.text)
+    return await detect_intent(body.text)
+
+
+def chat_user(user):
+    return {
+        "username": user.username,
+        "tenant_id": user.tenant_id,
+        "roles": list(user.roles),
+    }
+
+
+async def chat_history(body: IntentBody, user):
+    if not body.run_id:
+        return []
+    # 先只读历史消息，避免在持有行锁期间等待外部 LLM 响应
+    async with SessionLocal() as db:
+        existing = await db.scalar(scope(user).where(Run.id == body.run_id))
+        if existing is None or existing.doc.get("deleted"):
+            raise HTTPException(404, "对话记录不存在")
+        if existing.doc.get("mode") != "chat":
+            raise HTTPException(409, "当前会话不是自由对话模式")
+        return extract_chat_history(existing.doc.get("events") or [])
 
 
 @router.post("/chat")
@@ -2036,25 +2082,83 @@ async def general_chat(
     user=Depends(viewer),
 ):
     """Accept ANY natural language input; append to existing run_id if provided for multi-turn."""
-    parsed = classify_intent(body.text)
-    user_ctx = {
-        "username": user.username,
-        "tenant_id": user.tenant_id,
-        "roles": list(user.roles),
+    history = await chat_history(body, user)
+    parsed = await detect_intent(body.text, history)
+    reply, meta = await generate_chat_reply(parsed, history=history, user_context=chat_user(user))
+    # 标题在回复之后生成：网关限制同一 key 的并发请求数，并行会挤占其他会话的名额
+    title = None if body.run_id else await generate_title(body.text)
+    key = await save_chat(body, request, user, parsed, reply, meta, title)
+    return {
+        "id": key,
+        "intent": parsed,
+        "reply": reply,
     }
 
+
+@router.post("/chat/stream")
+async def general_chat_stream(
+    body: IntentBody,
+    request: Request,
+    user=Depends(viewer),
+):
+    """SSE 版自由对话：先做意图识别（入职规划回 route 帧交给前端），再逐段推送 delta，结束时落库并回传指标。"""
+    received = time.perf_counter()
+    history = await chat_history(body, user)
+
+    def frame(data):
+        return "data: " + json.dumps(data, ensure_ascii=False) + "\n\n"
+
+    async def frames():
+        parts = []
+        meta = {}
+        first = None
+        try:
+            # 意图识别放在流内：前端已先上屏用户消息并显示“正在思考”
+            parsed = await detect_intent(body.text, history)
+            if parsed["intent"] == "onboarding":
+                yield frame({"type": "route", "intent": parsed})
+                return
+            async for kind, value in stream_chat_reply(parsed, history, chat_user(user)):
+                if kind == "delta":
+                    if first is None:
+                        first = time.perf_counter()
+                    parts.append(value)
+                    yield frame({"type": "delta", "text": value})
+                else:
+                    meta = value
+            metrics = meta.setdefault("metrics", {})
+            # 含意图识别、读历史等服务端开销的端到端首字延迟
+            metrics["e2e_first_token_ms"] = round((first - received) * 1000, 1) if first else None
+            # 回复已全部推送给前端；标题在其后生成，避免与回复抢网关并发名额
+            title = None if body.run_id else await generate_title(body.text)
+            key = await save_chat(body, request, user, parsed, "".join(parts).strip(), meta, title)
+            yield frame(
+                {
+                    "type": "done",
+                    "id": key,
+                    "intent": parsed,
+                    "source": meta.get("source"),
+                    "metrics": metrics,
+                }
+            )
+        except HTTPException as exc:
+            yield frame({"type": "error", "message": str(exc.detail)})
+        except Exception:
+            logging.exception("Chat stream failed")
+            yield frame({"type": "error", "message": "对话生成失败，请稍后重试"})
+
+    return StreamingResponse(
+        frames(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+async def save_chat(body: IntentBody, request: Request, user, parsed, reply, meta, title=None):
     if body.run_id:
-        # 先只读历史消息，避免在持有行锁期间等待外部 LLM 响应
-        async with SessionLocal() as db:
-            existing = await db.scalar(scope(user).where(Run.id == body.run_id))
-            if existing is None or existing.doc.get("deleted"):
-                raise HTTPException(404, "对话记录不存在")
-            if existing.doc.get("mode") != "chat":
-                raise HTTPException(409, "当前会话不是自由对话模式")
-            history = extract_chat_history(existing.doc.get("events") or [])
-
-        reply, meta = await generate_chat_reply(parsed, history=history, user_context=user_ctx)
-
         async with SessionLocal.begin() as db:
             r = await db.scalar(scope(user).where(Run.id == body.run_id).with_for_update())
             if r is None or r.doc.get("deleted"):
@@ -2079,6 +2183,8 @@ async def general_chat(
                 reason=parsed["reason"],
                 suggested_route=parsed["suggested_route"],
                 slots=parsed["slots"],
+                intent_source=parsed.get("source"),
+                intent_latency_ms=parsed.get("latency_ms"),
             )
             event(
                 r,
@@ -2089,13 +2195,7 @@ async def general_chat(
                 **meta,
             )
             flag_modified(r, "doc")
-        return {
-            "id": body.run_id,
-            "intent": parsed,
-            "reply": reply,
-        }
-
-    reply, meta = await generate_chat_reply(parsed, history=[], user_context=user_ctx)
+        return body.run_id
 
     key = await create(
         user,
@@ -2113,6 +2213,8 @@ async def general_chat(
     async with SessionLocal.begin() as db:
         r = await db.scalar(scope(user).where(Run.id == key).with_for_update())
         if r is not None:
+            if title:
+                r.doc["title"] = title
             event(
                 r,
                 "意图识别",
@@ -2124,6 +2226,8 @@ async def general_chat(
                 reason=parsed["reason"],
                 suggested_route=parsed["suggested_route"],
                 slots=parsed["slots"],
+                intent_source=parsed.get("source"),
+                intent_latency_ms=parsed.get("latency_ms"),
             )
             event(
                 r,
@@ -2135,16 +2239,12 @@ async def general_chat(
             )
             flag_modified(r, "doc")
 
-    return {
-        "id": key,
-        "intent": parsed,
-        "reply": reply,
-    }
+    return key
 
 
 @router.post("/plan/preview")
 async def preview_plan(body: PlanBody, user=Depends(viewer)):
-    info, _ = plan_profile(body)
+    info, _ = await plan_profile(body)
     return info
 
 
@@ -2161,7 +2261,7 @@ async def start_plan(
     # 保留用户原始提问，绝不用归一化 goal 覆盖
     raw_user_text = body.text
     # 提取允许进入规划和观测系统的目标
-    info, goal = plan_profile(body)
+    info, goal = await plan_profile(body)
     if not info["position"] or not info["grade"]:
         raise HTTPException(422, "请先确认新人岗位和职级")
     if body.full and (info["delegated"] or info["grade"] not in (None, "普通员工")):

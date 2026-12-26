@@ -15,6 +15,7 @@ const {
   selected,
   active,
   busy,
+  deleting,
   link,
   graphId,
   view,
@@ -97,6 +98,7 @@ const {
   visibleThreads,
   liveSteps,
   thinking,
+  chatFlying,
   clearChatLocal,
   pickChat,
 } = useTraceStudio();
@@ -115,7 +117,6 @@ const {
         <select
           v-if="!is07 || view === 'chat'"
           :value="graphId"
-          :disabled="busy"
           @change="onGraphChange"
         >
           <option value="secure-review">secure-review</option>
@@ -420,13 +421,14 @@ const {
         v-model:query="chatQuery"
         :threads="visibleThreads"
         :active="active"
-        :busy="busy"
+        :busy="deleting"
         :open="historyOpen"
         @create="fresh(); historyOpen = false"
         @select="
           (id) => {
-            clearChatLocal();
             historyOpen = false;
+            if (id === active) return;
+            clearChatLocal();
             open(id);
           }
         "
@@ -595,7 +597,7 @@ const {
             v-model="chatDraft"
             :choices="chatChoices"
             :notice="choiceOnly ? choiceNote : readOnlyNote"
-            :busy="busy"
+            :busy="busy || chatFlying"
             @submit="onChatSubmit"
             @pick="pickChat"
           />

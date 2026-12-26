@@ -38,6 +38,8 @@ class InvokeResult(BaseModel):
 
     thread_id: str | None = None
 
+    run_id: str | None = None
+
     output: dict[str, Any] = Field(default_factory=dict)
 
     usage: dict[str, Any] = Field(default_factory=dict)
