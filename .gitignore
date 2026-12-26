@@ -12,3 +12,7 @@ wheels/
 .env
 .env.*
 !.env.example
+
+.DS_Store
+AGENTS.md
+PROGRESS.md

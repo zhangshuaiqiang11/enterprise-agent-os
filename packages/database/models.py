@@ -542,7 +542,9 @@ class AuditAttempt(Base):
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    run_id: Mapped[str] = mapped_column(ForeignKey("iam.studio_runs.id", ondelete="CASCADE"))
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.studio_runs.id", ondelete="CASCADE")
+    )
     namespace: Mapped[str] = mapped_column(String(64))
     request_key: Mapped[str | None] = mapped_column(String(64), unique=True)
     retry_of: Mapped[str | None] = mapped_column(String(32))
@@ -558,3 +560,50 @@ class AuditAttempt(Base):
     sandbox_id: Mapped[str | None] = mapped_column(String(128))
     watch_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     result: Mapped[dict | None] = mapped_column(JSON)
+
+
+# Agent Run 运行档案表（Day05/06）
+class AgentRun(Base):
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+
+    agent_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+
+    status: Mapped[str] = mapped_column(
+        String(32), index=True, nullable=False, server_default=text("'pending'")
+    )
+
+    # 幂等键：同一租户同一 key 只允许一个 Run，重复提交返回已有记录
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    celery_task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    input_payload: Mapped[dict] = mapped_column(
+        JSON, nullable=False, server_default=text("'{}'")
+    )
+
+    output_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "idempotency_key", name="uq_agent_runs_tenant_idempotency"
+        ),
+        CheckConstraint(
+            "status IN ('pending','running','waiting_approval','succeeded','failed','cancelled')",
+            name="ck_agent_runs_status",
+        ),
+    )
