@@ -11,7 +11,7 @@ QUEUE_NAME = "sandbox" if NAMESPACE == "main" else f"sandbox.{NAMESPACE}"
 
 
 def resolve_broker_url() -> str:
-    """Use an explicit Celery URL or a separate Redis DB from the app cache."""
+    """使用显式 Celery URL，或与应用缓存分开的 Redis DB。"""
     configured = os.getenv("CELERY_BROKER_URL")
     if configured:
         parsed = urlsplit(configured)
@@ -25,15 +25,15 @@ def resolve_broker_url() -> str:
     parsed = urlsplit(redis_url)
     if parsed.scheme not in {"redis", "rediss"} or not parsed.hostname:
         raise RuntimeError("REDIS_URL must be a redis:// or rediss:// URL")
-    # Keep the same host and credentials while isolating queue keys from cache keys.
+    # 保持同一主机和凭据，同时把队列键与缓存键隔离。
     return urlunsplit((parsed.scheme, parsed.netloc, "/5", parsed.query, parsed.fragment))
 
 
 try:
     broker_url = resolve_broker_url()
 except RuntimeError:
-    # Allow unrelated API routes to start even when the broker is unconfigured.
-    # The publisher validates the setting when a job is submitted.
+    # Broker 未配置时，仍允许无关 API 路由启动。
+    # 提交任务时由 publisher 校验该配置。
     broker_url = None
 
 celery_app = Celery(

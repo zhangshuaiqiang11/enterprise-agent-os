@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class AttemptStopped(Exception):
-    """Cancellation or lease loss. Never publish results from this execution."""
+    """取消或租约丢失。本次执行不得发布结果。"""
 
 
 def _live(run, job, now):
@@ -50,14 +50,14 @@ async def _work(run_id, task_id, tenant, owner, bindings):
             run, job = await lock_attempt(db, run_id, task_id)
             now = await db_time(db)
             if not _live(run, job, now):
-                # Cancellation during destroy may still confirm cleanup, never a result.
+                # 销毁过程中被取消时，仍可确认清理，但不能发布结果。
                 if job and job.status == "cancelling" and fields.get("sandbox_id"):
                     job.sandbox_id = fields["sandbox_id"]
                     job.sandbox_phase = "terminating"
                     job.wake_at = now
                     if kind == "sandbox.destroyed":
                         return
-                    # Commit this cleanup hint before aborting the coroutine.
+                    # 中止协程前先提交这条清理提示。
                     await db.commit()
                 raise AttemptStopped
             if kind == "sandbox.creating":
@@ -98,7 +98,7 @@ async def _supervise(*args):
             await heartbeat
         return await work
     finally:
-        # Cancelling the local coroutine runs the SDK's destroy/close finally block.
+        # 取消本地协程会执行 SDK 的 destroy/close finally 块。
         for task in (work, heartbeat):
             if not task.done():
                 task.cancel()
@@ -142,7 +142,7 @@ async def _run_audit(run_id: str, task_id: str) -> dict:
         if not _live(run, job, now):
             return {"status": "stopped"}
         if job.sandbox_phase == "terminating":
-            # destroy() only confirms the request. The relay verifies disappearance.
+            # destroy() 只确认请求已发出。实例是否消失由 relay 核验。
             job.result = report
             job.wake_at = now
             job.lease_until = None

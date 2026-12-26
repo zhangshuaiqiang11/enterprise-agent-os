@@ -1,1 +1,1 @@
-"""Queue integration for long-running enterprise agent jobs."""
+"""面向企业智能体长任务的队列集成。"""

@@ -243,7 +243,7 @@ const {
       <button :class="{ on: focusPane === 'main' }" @click="focusPane = 'main'">流程图</button>
       <button :class="{ on: focusPane === 'trace' }" @click="focusPane = 'trace'; pane = 'trace'">过程</button>
     </div>
-    <!-- Day04-07 Handoff 运行观测 -->
+    <!-- Day04-07 移交运行观测 -->
     <!-- ================================================= -->
 
     <section v-if="is07 && run && view === 'graph'" style="overflow: auto; padding: 20px">

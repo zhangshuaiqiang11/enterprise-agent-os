@@ -532,7 +532,7 @@ class IamAuditLog(Base):
 
 
 class AuditAttempt(Base):
-    """One immutable task identity. wake_at also schedules delivery and reconciliation."""
+    """一次不可变的任务身份。wake_at 同时调度投递与对账。"""
 
     __tablename__ = "audit_attempts"
     __table_args__ = (

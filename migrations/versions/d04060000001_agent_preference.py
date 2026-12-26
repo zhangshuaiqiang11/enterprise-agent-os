@@ -1,4 +1,4 @@
-"""Add isolated agent preferences."""
+"""新增相互隔离的智能体偏好。"""
 
 import os
 

@@ -1,4 +1,4 @@
-"""add quote resources and resource acl
+"""新增报价资源与资源 ACL
 
 Revision ID: bba45b9179dd
 Revises: 8b9c288aa684

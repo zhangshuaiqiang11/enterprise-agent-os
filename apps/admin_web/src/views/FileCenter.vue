@@ -297,8 +297,8 @@ async function bindFile(row: AssetFileItem, version?: number) {
   await loadBindings()
 }
 
-// Persist only pending requests in this user's tab. A lost response can be
-// replayed after refresh without turning one click into two executions.
+// 仅在当前用户标签页保存尚未确认的请求。丢失的响应可以在
+// 刷新后重放，避免一次点击变成两次执行。
 const pendingKeys = new Map<string, string>()
 async function changeAudit(action: AuditAction) {
   const id = auditRunId.value
@@ -342,7 +342,7 @@ async function changeAudit(action: AuditAction) {
       forgetKey()
     }
   } catch (error) {
-    // An explicit validation or permission rejection did not start an attempt.
+    // 明确的校验或权限拒绝表示这次尝试并未开始。
     const status = (error as { status?: number }).status
     if (status && [400, 403, 404, 409, 422].includes(status)) forgetKey()
     else if (pageActive && generation === auditGeneration) auditUnconfirmed.value = true

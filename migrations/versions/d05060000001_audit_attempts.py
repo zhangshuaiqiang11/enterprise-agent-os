@@ -1,4 +1,4 @@
-"""Durable outbox, lease and cleanup state for each sandbox audit attempt."""
+"""每次沙箱审计尝试的持久化发件箱、租约与清理状态。"""
 import os
 
 import sqlalchemy as sa
@@ -10,7 +10,7 @@ branch_labels = depends_on = None
 
 
 def upgrade():
-    # Older workers have no per-attempt metadata. Do not orphan them on upgrade.
+    # 旧 worker 没有按尝试划分的元数据。升级时不要把它们变成孤儿。
     op.execute("""
         DO $$ BEGIN
           IF EXISTS (SELECT 1 FROM iam.studio_runs

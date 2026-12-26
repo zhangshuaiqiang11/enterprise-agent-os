@@ -334,7 +334,7 @@ def _receipt(job, replayed=False):
 
 async def _owned_run(db, user, run_id, *, lock=False):
     stmt = studio.scope(user).where(StudioRun.id == run_id)
-    # Read the status and the report from the same revision. Writers always lock the run first.
+    # 从同一修订版本读取状态和报告。写入方始终先锁定 run。
     run = await db.scalar(stmt.with_for_update(read=not lock))
     if run is None:
         raise HTTPException(404, "审计任务不存在或不可访问")
@@ -402,7 +402,7 @@ async def _submit(db, run_id, user, key, retry_of=None):
         try:
             await db.flush()
         except IntegrityError as exc:
-            # Different runs can race for the same tenant/user-scoped key.
+            # 不同 run 可能竞争同一租户/用户范围内的幂等键。
             if getattr(exc.orig, "sqlstate", None) == "23505":
                 raise HTTPException(409, "幂等键或执行轮次已使用") from exc
             raise

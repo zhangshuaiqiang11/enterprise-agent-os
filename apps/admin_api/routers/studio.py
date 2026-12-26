@@ -1100,7 +1100,7 @@ async def control(
             raise HTTPException(status_code=404)
 
         d = r.doc
-        # Audit controls share cancellation semantics with File Center.
+        # 审计控制与文件中心共用同一套取消语义。
         if d["state"].get("job_status"):
             job = await current_attempt(db, r)
             if not job or body.rev != d["rev"] or body.action != "cancel":
@@ -1877,7 +1877,7 @@ async def run_plan(
                 "expires": (datetime.now(timezone.utc) + timedelta(days=30)),
             }
 
-            # PostgreSQL UPSERT
+            # PostgreSQL 插入或更新
 
             stmt = insert(Pref).values(
                 **key,
@@ -2065,7 +2065,7 @@ class IntentBody(BaseModel):
 
 @router.post("/intent")
 async def parse_intent(body: IntentBody, user=Depends(viewer)):
-    """General intent classification endpoint. Accepts any free-form text."""
+    """通用意图分类接口。接受任意自由文本。"""
     return await detect_intent(body.text)
 
 
@@ -2096,7 +2096,7 @@ async def general_chat(
     request: Request,
     user=Depends(viewer),
 ):
-    """Accept ANY natural language input; append to existing run_id if provided for multi-turn."""
+    """接受任意自然语言输入；若提供 run_id，则追加到已有会话以支持多轮。"""
     history = await chat_history(body, user)
     parsed = await detect_intent(body.text, history)
     reply, meta = await generate_chat_reply(parsed, history=history, user_context=chat_user(user))

@@ -197,7 +197,7 @@ def _parse_wav_metadata(data: bytes) -> dict:
 
 
 def extract_multimodal_metadata(media_kind: str, mime_type: str, data: bytes) -> dict:
-    """Zero-risk header inspection only. Deep parsing runs inside OpenSandbox."""
+    """只做低风险的文件头检查。深度解析在 OpenSandbox 内执行。"""
     if media_kind == "text":
         text = data.decode("utf-8")
         lines = text.splitlines()

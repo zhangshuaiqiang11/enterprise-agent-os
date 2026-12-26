@@ -1,4 +1,4 @@
-"""API lifespan relay. Reserve due work in short DB transactions, then do network I/O."""
+"""API 生命周期内的中继。先在短数据库事务中预留到期任务，再做网络 I/O。"""
 import asyncio
 from datetime import timedelta
 import logging
@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 
 
 async def deliver(run_id, task_id):
-    # Broker acceptance can be ambiguous. Every resend uses the SAME attempt id.
+    # Broker 是否真正接收可能不确定。每次重发都使用同一个 attempt id。
     sent = False
     try:
         await asyncio.to_thread(publish_sandbox_audit, run_id, task_id=task_id)
@@ -30,7 +30,7 @@ async def deliver(run_id, task_id):
             now = await db_time(db)
             if sent:
                 job.sent_at = now
-            # A worker can die between early ACK and the database claim.
+            # Worker 可能在提前 ACK 和数据库认领之间退出。
             job.wake_at = now + timedelta(seconds=120 if sent else RECHECK_SECONDS)
 
 
@@ -58,7 +58,7 @@ async def reconcile(run_id, task_id):
             publish = False
         else:
             return
-        # If this relay dies another API process can take over after 30 seconds.
+        # 若本中继退出，其他 API 进程可在 30 秒后接手。
         job.wake_at = now + timedelta(seconds=30)
         known_id = job.sandbox_id
 
@@ -79,8 +79,8 @@ async def reconcile(run_id, task_id):
         if not job or job.status not in {"cancelling", "recovering"}:
             return
         now = await db_time(db)
-        # An unacknowledged create can materialize late. Keep watching through
-        # the create timeout plus the service TTL even after an empty scan.
+        # 未确认的创建请求可能稍后才落地。即使扫描为空，也要持续观察到
+        # 创建超时加上服务 TTL。
         confirmed = seen or known_id or (job.watch_until and now >= job.watch_until)
         if job.sandbox_phase == "destroyed" or (gone and confirmed):
             job.sandbox_phase = "destroyed"
@@ -97,7 +97,7 @@ async def sweep_once():
             .where(AuditAttempt.namespace == NAMESPACE, AuditAttempt.wake_at <= func.now())
             .order_by(AuditAttempt.wake_at).limit(16)
         )).all()
-    # Recheck under the run lock. Multiple API replicas may see the same rows.
+    # 在 run 锁下再次核对。多个 API 副本可能看到同一批行。
     for outcome in await asyncio.gather(*(reconcile(*row) for row in rows), return_exceptions=True):
         if isinstance(outcome, Exception):
             log.error("audit relay failed cause=%s", type(outcome).__name__)

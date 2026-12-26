@@ -1,4 +1,4 @@
-"""day05_04 execution approvals table for HITL and resume re-auth
+"""day05_04 执行审批表，用于 HITL 以及恢复时重新鉴权
 
 Revision ID: d05040000001
 Revises: d05030000002

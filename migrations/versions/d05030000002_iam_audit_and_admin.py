@@ -1,4 +1,4 @@
-"""add iam_audit_logs table
+"""新增 iam_audit_logs 表
 
 Revision ID: d05030000002
 Revises: d05030000001

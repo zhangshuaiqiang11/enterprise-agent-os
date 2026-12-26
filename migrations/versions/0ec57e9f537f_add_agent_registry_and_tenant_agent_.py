@@ -1,4 +1,4 @@
-"""add agent registry and tenant agent bindings
+"""新增智能体注册表与租户智能体绑定
 
 Revision ID: 0ec57e9f537f
 Revises: bba45b9179dd

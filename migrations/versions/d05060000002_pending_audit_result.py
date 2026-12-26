@@ -1,4 +1,4 @@
-"""Keep the report private until the sandbox is confirmed gone."""
+"""沙箱确认消失前，报告保持不对外可见。"""
 import sqlalchemy as sa
 from alembic import op
 

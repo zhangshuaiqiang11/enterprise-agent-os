@@ -6,7 +6,7 @@ LIVE_OR_FINISHED_STATUSES = frozenset({"queued", "running", "completed", "partia
 
 
 def can_enqueue_job(doc: dict[str, Any] | None) -> bool:
-    """Allow a fresh submission after failed/denied jobs, but prevent duplicate work."""
+    """失败或拒绝后允许重新提交，同时阻止重复执行。"""
     if not doc or doc.get("deleted") is True:
         return False
     state = doc.get("state") or {}
@@ -14,7 +14,7 @@ def can_enqueue_job(doc: dict[str, Any] | None) -> bool:
 
 
 def claim_queued_job(doc: dict[str, Any] | None, task_id: str | None = None) -> bool:
-    """Claim a queued job while its StudioRun row is locked by the caller."""
+    """在调用方已锁定 StudioRun 行时认领排队中的任务。"""
     if not doc or doc.get("deleted") is True:
         return False
     state = doc.setdefault("state", {})
@@ -34,7 +34,7 @@ def record_job_event(
     actor: str = "celery-worker",
     **changes: Any,
 ) -> None:
-    """Persist a job status and Studio-compatible event snapshot."""
+    """持久化任务状态，并写入与 Studio 兼容的事件快照。"""
     now = datetime.now(timezone.utc)
     doc = dict(run.doc or {})
     state = dict(doc.get("state") or {})

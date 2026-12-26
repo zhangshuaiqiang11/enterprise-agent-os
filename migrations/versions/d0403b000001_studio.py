@@ -1,4 +1,4 @@
-"""Add local runtime studio."""
+"""新增本地运行时 Studio。"""
 
 from alembic import op
 

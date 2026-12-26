@@ -1,4 +1,4 @@
-"""day05_03 asset files, versions, acl grants and task bindings
+"""day05_03 资产文件、版本、ACL 授权与任务绑定
 
 Revision ID: d05030000001
 Revises: 482513396373

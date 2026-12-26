@@ -6,7 +6,7 @@ TASK_NAME = "day05.sandbox.audit"
 
 
 def publish_sandbox_audit(run_id: str, *, task_id: str | None = None, celery: Any = None) -> Any:
-    """Publish only the durable StudioRun identifier, never file bytes or credentials."""
+    """只发布持久化的 StudioRun 标识，不发布文件字节或凭据。"""
     app = celery or celery_app
     if celery is None:
         app.conf.broker_url = resolve_broker_url()

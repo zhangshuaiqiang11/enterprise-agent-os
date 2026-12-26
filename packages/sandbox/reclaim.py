@@ -1,4 +1,4 @@
-"""Reconcile only instances owned by one immutable audit attempt."""
+"""只回收属于这一次不可变审计尝试的实例。"""
 from opensandbox import SandboxManager
 from opensandbox.exceptions import SandboxApiException
 from opensandbox.models.sandboxes import SandboxFilter
@@ -27,7 +27,7 @@ async def matching_ids(manager, tags):
 
 
 async def reclaim(tags, known_id=None):
-    """Return (observed, gone). API errors must never count as an empty list."""
+    """返回 (observed, gone)。API 报错绝不能当成空列表。"""
     async with await SandboxManager.create(connection_config=connection_config()) as manager:
         ids = await matching_ids(manager, tags)
         if known_id and known_id not in ids:
@@ -47,7 +47,7 @@ async def reclaim(tags, known_id=None):
                 if exc.status_code != 404:
                     raise
         for sid in ids:
-            # A successful DELETE may only acknowledge termination. A list can lag.
+            # DELETE 成功可能只表示已受理终止。列表接口可能滞后。
             try:
                 await manager.get_sandbox_info(sid)
             except SandboxApiException as exc:

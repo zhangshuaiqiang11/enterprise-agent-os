@@ -354,7 +354,7 @@ def safe_goal(raw: str) -> str:
 
 
 # =====================================================
-# Context Projection
+# 上下文投影
 # =====================================================
 
 
@@ -1111,7 +1111,7 @@ async def execute(
         1,
     ):
 
-        # Fan-out
+        # 扇出
 
         async with asyncio.TaskGroup() as group:
 
@@ -1128,7 +1128,7 @@ async def execute(
 
         # 到达这里时，同层任务已经全部结束
 
-        # Fan-in
+        # 扇入
 
         for name, job in jobs.items():
 

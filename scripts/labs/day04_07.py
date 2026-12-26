@@ -93,13 +93,13 @@ api = FastAPI(
 )
 
 # 已经执行过的任务
-# key: task_id
-# value: (原始请求, 执行结果)
+# 键: task_id
+# 值: (原始请求, 执行结果)
 seen = {}
 
 # 正在等待用户回复的IT工单
-# key: parent_task_id
-# value: ticket
+# 键: parent_task_id
+# 值: ticket
 pending = {}
 
 

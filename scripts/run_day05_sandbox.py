@@ -1,4 +1,4 @@
-"""Start the authenticated local OpenSandbox instance for Day 05 jobs."""
+"""启动 Day 05 任务使用的、需认证的本地 OpenSandbox 实例。"""
 
 import os
 from pathlib import Path
@@ -13,8 +13,8 @@ if not api_key:
 
 env = os.environ.copy()
 env["OPENSANDBOX_SERVER_API_KEY"] = api_key
-# The server proxies requests to local Docker-published endpoints. The system
-# HTTP proxy must not intercept these local connections.
+# 服务端会把请求代理到本机 Docker 发布的端口。系统
+# HTTP 代理不得拦截这些本地连接。
 no_proxy_entries = [
     item.strip()
     for value in (env.get("NO_PROXY", ""), env.get("no_proxy", ""))

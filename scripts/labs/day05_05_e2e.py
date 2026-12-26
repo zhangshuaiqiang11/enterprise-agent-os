@@ -1,8 +1,8 @@
-"""Isolated live acceptance for Day 05/05.
+"""Day 05/05 的隔离在线验收。
 
-Uses a temporary Redis container, a temporary API/worker and real configured
-Postgres, MinIO and OpenSandbox. Deletes only files and StudioRuns it created.
-Environment requires the two LAB_* passwords and OPEN_SANDBOX_API_KEY.
+使用临时 Redis 容器、临时 API/worker，以及已配置的真实
+Postgres、MinIO 和 OpenSandbox。只删除本次创建的文件和 StudioRun。
+环境需要两个 LAB_* 密码和 OPEN_SANDBOX_API_KEY。
 """
 import asyncio
 from contextlib import ExitStack

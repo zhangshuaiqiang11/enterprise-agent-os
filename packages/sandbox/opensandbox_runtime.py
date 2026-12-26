@@ -142,7 +142,7 @@ async def run_attachment_audit(
     on_create_timeout: Callable[[str], Awaitable[None]] | None = None,
     *, tags: dict[str, str] | None = None,
 ) -> dict:
-    """Stage authorized, SHA-256 verified multimodal attachments into OpenSandbox and audit."""
+    """把已授权且 SHA-256 校验通过的多模态附件写入 OpenSandbox 并执行审计。"""
     if not attachments:
         raise ValueError("NO_ATTACHMENTS")
 

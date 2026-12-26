@@ -1,4 +1,4 @@
-"""PostgreSQL owns audit attempts. Every state change locks the run before its attempt."""
+"""审计尝试由 PostgreSQL 持有。每次状态变更都先锁定 run，再锁定其 attempt。"""
 from datetime import datetime, timedelta
 import hashlib
 from packages.queue.celery_app import NAMESPACE, QUEUE_NAME
@@ -25,7 +25,7 @@ async def db_time(db) -> datetime:
 
 def key_digest(user, key: str | None) -> str | None:
     if key is None:
-        return None  # Backwards-compatible clients still get run-level duplicate protection.
+        return None  # 兼容旧客户端时，仍按 run 级做重复提交保护。
     if not key.strip():
         raise HTTPException(422, "幂等键不能为空")
     scope = (NAMESPACE, user.tenant_id, user.user_id, key)
@@ -54,7 +54,7 @@ def transition(run, job, status, kind, *, actor="celery-worker", error=None, **d
     if status not in ACTIVE:
         job.lease_until = job.wake_at = None
     if run.doc.get("deleted"):
-        # Hidden runs remain hidden; only the attempt's cleanup ledger changes.
+        # 已隐藏的 run 继续保持隐藏；只更新本次尝试的清理台账。
         return
     record_job_event(
         run, kind=kind, status=status, actor=actor, job_status=status,
@@ -98,7 +98,7 @@ def cancel(run, job, actor, now):
 
 
 def settle(db, run, job, now, *, error=None, denied=False, report=None):
-    """Called only after successful destruction, or if creation never began."""
+    """仅在销毁成功，或创建从未开始时调用。"""
     if job.status == "cancelling" or run.doc.get("deleted"):
         transition(run, job, "cancelled", "job.cancelled")
     elif report is not None:

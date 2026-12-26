@@ -98,7 +98,7 @@ class MinioObjectStore:
 
 
 class MemoryObjectStore:
-    """In-memory ObjectStore for unit/security/fault tests without external MinIO."""
+    """内存版 ObjectStore，供单元/安全/故障测试使用，无需外部 MinIO。"""
 
     def __init__(self, bucket: str = "test-bucket"):
         self.bucket = bucket

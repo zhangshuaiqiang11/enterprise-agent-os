@@ -655,7 +655,7 @@ export function useTraceStudio() {
   // 点击节点查看最新执行事件
   // =====================================================
 
-  // Day04/06 · Read only the audited projection, never infer missing usage.
+  // Day04/06 · 只读取已审计的投影，缺失用量不得自行推断。
   type Audit = {
     fields: string[];
     filtered: string[];
@@ -1794,7 +1794,7 @@ export function useTraceStudio() {
     narrowMedia?.removeEventListener("change", syncNarrow);
   });
   // =====================================================
-  // Day04-07 Handoff
+  // Day04-07 移交
   // =====================================================
 
   const is07 = computed(() => run.value?.mode === "handoff");

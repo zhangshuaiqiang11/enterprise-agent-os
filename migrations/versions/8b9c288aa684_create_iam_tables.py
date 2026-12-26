@@ -1,4 +1,4 @@
-"""create iam tables
+"""创建 IAM 表
 
 Revision ID: 8b9c288aa684
 Revises: 

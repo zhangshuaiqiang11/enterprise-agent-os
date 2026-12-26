@@ -56,7 +56,7 @@ def _has_admin_override(user: Principal) -> bool:
 
 
 def _effective_file_permissions(user: Principal, file_row: AssetFile) -> tuple[str, ...]:
-    """Ensure uploaded files respect explicit RBAC or safe owner defaults."""
+    """确保上传文件遵守显式 RBAC，或使用安全的所有者默认权限。"""
     return tuple(user.permissions)
 
 
@@ -540,7 +540,7 @@ class FileService:
         run_id: str,
         agent_chain: tuple[str, ...] = DEFAULT_SANDBOX_CHAIN,
     ) -> list[SandboxAttachment]:
-        """Re-authorize every bound file at execution time (prevents TOCTOU) and verify SHA-256."""
+        """执行时对每个已绑定文件重新鉴权（防止 TOCTOU），并校验 SHA-256。"""
         run = await self.db.scalar(
             select(StudioRun).where(
                 StudioRun.id == run_id,

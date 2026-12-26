@@ -301,7 +301,7 @@ async def extract_scope(text: str) -> dict[str, list[str]] | None:
 
 
 def extract_chat_history(events: list[dict[str, Any]], max_turns: int = 12) -> list[dict[str, str]]:
-    """Build OpenAI-style multi-turn messages from StudioRun events."""
+    """从 StudioRun 事件构建 OpenAI 风格的多轮消息。"""
     messages: list[dict[str, str]] = []
     for ev in events:
         kind = ev.get("kind")
@@ -334,7 +334,7 @@ def build_chat_reply(
     history: list[dict[str, str]] | None = None,
     user_context: dict[str, Any] | None = None,
 ) -> str:
-    """Clean, natural fallback reply when LLM is not configured or unreachable."""
+    """大模型未配置或不可达时，返回干净、自然的兜底回复。"""
     intent = parsed["intent"]
     raw = parsed["raw_text"]
     hist = history or []
@@ -414,7 +414,7 @@ async def stream_chat_reply(
     history: list[dict[str, str]],
     user_context: dict[str, Any],
 ) -> AsyncIterator[tuple[str, Any]]:
-    """Yield ("delta", text) chunks, then one ("done", meta) carrying source/model/usage/metrics."""
+    """先产出 ("delta", text) 片段，最后产出一条携带 source/model/usage/metrics 的 ("done", meta)。"""
     intent = parsed["intent"]
     # 明确需要平台操作指引的领域意图，或者未配置大模型时，给出清晰自然的引导/上下文回复
     api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
@@ -546,7 +546,7 @@ async def generate_chat_reply(
     history: list[dict[str, str]],
     user_context: dict[str, Any],
 ) -> tuple[str, dict[str, Any]]:
-    """Use configured LLM (LiteLLM / OpenAI-compatible) for natural multi-turn replies, with graceful fallback."""
+    """使用已配置的大模型（LiteLLM / OpenAI 兼容接口）生成自然多轮回复，失败时优雅降级。"""
     parts: list[str] = []
     meta: dict[str, Any] = {}
     async for kind, value in stream_chat_reply(parsed, history, user_context):

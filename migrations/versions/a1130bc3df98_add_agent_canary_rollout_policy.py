@@ -1,4 +1,4 @@
-"""add agent canary rollout policy
+"""新增智能体金丝雀发布策略
 
 Revision ID: a1130bc3df98
 Revises: 0ec57e9f537f

@@ -1,4 +1,4 @@
-"""Grant the application role the file operations required by the API.
+"""向应用角色授予 API 所需的文件操作权限。
 
 Revision ID: d05050000001
 Revises: d05040000001
@@ -16,7 +16,7 @@ depends_on = None
 
 def upgrade() -> None:
     role = op.get_bind().dialect.identifier_preparer.quote(os.environ["PLATFORM_DB_USER"])
-    # These grants cover FileService operations. The application does not delete files.
+    # 这些授权覆盖 FileService 的操作。应用不会删除文件。
     for table in ("asset_files", "task_file_bindings"):
         op.execute(f"GRANT SELECT, INSERT, UPDATE ON TABLE iam.{table} TO {role}")
     for table in ("asset_file_versions", "asset_file_grants"):
@@ -24,6 +24,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Do not revoke privileges that may have predated this migration. Role
-    # privilege removal must be handled by the database administrator.
+    # 不要撤销可能早于本次迁移就已存在的权限。角色
+    # 权限回收须由数据库管理员处理。
     pass
