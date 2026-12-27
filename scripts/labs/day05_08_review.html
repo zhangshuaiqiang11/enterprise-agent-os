@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'">
+<title>第 08 课 · 中文证据复盘</title>
+<style>
+*{box-sizing:border-box}body{max-width:1024px;margin:auto;background:#f4f6f6;color:#172f36;font:16px/1.65 system-ui;padding:clamp(14px,4vw,50px);overflow-wrap:anywhere}
+main,section{background:white;border:1px solid #d9e1e0;padding:clamp(14px,3vw,30px);border-radius:12px;margin-top:18px}
+h1,h2,p{margin:0 0 12px}h1{font-size:27px}h2{font-size:20px}small,summary{color:#365f68}
+button,select,textarea{max-width:100%;background:white;color:inherit;border:1px solid #b6c6c9;padding:10px;border-radius:7px;font:inherit}
+button{cursor:pointer;background:#126456;color:white;border:none}nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}textarea{display:block;width:100%;margin:12px 0}
+pre{font:inherit;white-space:pre-wrap;max-height:320px;overflow:auto;padding:14px;background:#f3f7f6;border-left:3px solid #278275}
+summary{cursor:pointer;padding:6px 0}#question{width:100%}#state{margin-left:10px}#stats{font-size:14px}
+</style>
+<small>DAY 05　/　08　　中文知识库 · 仅供本机复盘</small>
+<h1>文件找对了，证据够用吗？</h1>
+<p>先读问题和原文，自己判断，再展开候选标准和机器分数。原始实验只读，标注按轮次、策略和题目保存在当前浏览器。请导出留存。</p>
+<nav><select id="round" aria-label="轮次"><option>1　定义金标与拒答</option><option>2　核对版面和跨行证据</option><option>3　拆题与图谱</option><option>4　同题对照</option></select>
+<select id="policy" aria-label="检索策略"><option>混合检索</option><option>智能路由</option><option>智能路由与图谱</option></select>
+<button id="save">导出标注</button></nav>
+<p id="goal"></p><select id="question" aria-label="题目"></select>
+<main><h2 id="query"></h2><p id="trace"></p><pre id="answer"></pre><div id="refs"></div>
+<details><summary>查看候选标准和机器分数</summary><p id="gold"></p></details></main>
+<section><h2>我的判断</h2>
+<select id="label" aria-label="错因"><option value="">尚未判断</option><option>答案和证据均正确</option><option>拒答合理</option><option>缺证据仍作答</option><option>路由或拆题错误</option><option>漏掉文件</option><option>文件正确但页或段落错误</option><option>表格或 OCR 错误</option><option>混用了版本或条件</option><option>证据正确但摘答不完整</option><option>候选标准需修改</option></select>
+<span id="state"></span>
+<textarea id="note" aria-label="复盘说明" placeholder="哪份资料、哪一页、哪一行？下一次只改什么？"></textarea>
+<nav><button id="back">上一题</button><button id="next">下一题</button></nav>
+<details id="compare"><summary>三组实测 · 仅限当前题集</summary><div id="stats"></div></details>
+</section>
+<script>
+const data=/*REPORT*/;
+const el=id=>document.getElementById(id), draft=data.drafts, runs=data.runs;
+const goals=[
+'先做 8 道可答题和 2 道拒答题。判断用户问的字段能否从引用里读出来。',
+'检查扫描件、字段、单位、表头和换行。OCR 坐标只能帮助定位，识别结果还要核对原页。',
+'逐个核对问题里的对象与条件。图上词项匹配只作排序参考。撤权必须在在线系统复测，离线快照不会随权限变化。',
+'同一题切换三种策略。看哪条证据有变化，再判断额外图查询是否值得。'];
+const presets=[[1,2,10,15,19,23,26,35,31,33],[23,24,1,5,19,27,28],[43,17,29,30,34],[43,30,33,17]];
+const ns='rag-review-'+runs[0].id;
+let reviews={};
+try{reviews=JSON.parse(localStorage.getItem(ns)||'{}')}catch{}
+const round=()=>el('round').selectedIndex, policy=()=>el('policy').selectedIndex;
+const key=()=>[round()+1,runs[policy()].id,el('question').value].join('/');
+const percent=x=>x==null?'—':(x*100).toFixed(2)+'%';
+function render(){
+ const [refs,q,expected]=draft[+el('question').value-1], report=runs[policy()].report;
+ const c=report.cases.find(c=>c.trace.query===q),t=c.trace;
+ el('query').textContent=q;
+ el('trace').textContent=[t.route,t.plan.subqueries.join(' / '),t.metrics.total_ms+' ms','图调用 '+t.metrics.graph_calls+' 次',t.metrics.graph_status].join(' · ');
+ el('answer').textContent=t.answer;
+ el('refs').replaceChildren();
+ t.citations.forEach((ref,i)=>{
+  const d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');
+  s.textContent='['+(i+1)+'] '+ref.filename+' · 第 '+ref.page+' 页 · '+ref.element_type;
+  p.textContent=ref.text+'\n\n关键词 '+ref.lexical_score+' · 向量 '+ref.vector_score+' · 融合 '+ref.fusion_score+' · 图谱 '+ref.graph_score;
+  for(const line of ref.metadata?.ocr_lines||[])p.textContent+='\n'+line.text+'  位置 '+line.bbox+'  置信度 '+line.confidence;
+  d.append(s,p);el('refs').append(d);
+ });
+ el('gold').textContent=refs?refs.split(' ').map(k=>data.manifest[k].name).join('、')+' · 预期片段 '+expected+' · 文件召回 '+percent(c.recall_at_5)+' · 片段匹配 '+(c.answer_match?'是':'否'):'应拒答 · 实际'+(c.abstained?'已拒答':'给出了回答');
+ el('gold').parentElement.open=false;
+ el('label').value=reviews[key()]?.label||'';el('note').value=reviews[key()]?.note||'';
+ el('state').textContent='已标注 '+Object.values(reviews).filter(r=>r.label).length+' 条';
+ el('compare').open=round()===3;
+}
+function setup(){
+ el('goal').textContent=goals[round()];el('policy').selectedIndex=[0,1,2,0][round()];
+ el('question').replaceChildren();
+ for(const i of new Set([...presets[round()],...draft.map((_,i)=>i+1)])){
+  if(draft[i-1])el('question').add(new Option(i+'　'+draft[i-1][1],i));
+ }
+ render();
+}
+function record(){
+ reviews[key()]={round:round()+1,variant:runs[policy()].report.variant,question:draft[+el('question').value-1][1],label:el('label').value,note:el('note').value};
+ try{localStorage.setItem(ns,JSON.stringify(reviews));el('state').textContent='已在本机保存'}catch{el('state').textContent='浏览器无法保存，请导出'}
+}
+el('round').onchange=setup;el('question').onchange=el('policy').onchange=render;
+el('label').onchange=el('note').oninput=record;
+for(const [id,delta] of [['back',-1],['next',1]])el(id).onclick=()=>{
+ const s=el('question');s.selectedIndex=(s.selectedIndex+delta+s.length)%s.length;render();s.scrollIntoView()
+};
+el('save').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({dataset:runs[0].dataset_version,reviews},null,2)],{type:'application/json'}));a.download=ns+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+};
+runs.forEach(({report:r},i)=>{
+ const p=document.createElement('p');p.textContent=el('policy').options[i].text+'　文件召回 '+percent(r.retrieval_recall_at_5)+'　片段匹配 '+percent(r.answer_match_rate)+'　p95 '+r.latency_p95_ms+' ms　图调用 '+r.graph_calls+' 次';el('stats').append(p)
+});
+setup();
+</script></html>

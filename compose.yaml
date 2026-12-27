@@ -174,6 +174,25 @@ services:
       timeout: 5s
       retries: 5
 
+  neo4j:
+    image: neo4j:5.26-community
+    restart: unless-stopped
+
+    environment:
+      NEO4J_AUTH: "neo4j/${NEO4J_PASSWORD:-local-dev-neo4j-change-me}"
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 768m
+
+    ports:
+      - "127.0.0.1:${NEO4J_HTTP_PORT:-17474}:7474"
+      - "127.0.0.1:${NEO4J_BOLT_PORT:-17687}:7687"
+
+    volumes:
+      - neo4j_data:/data
+
+    networks:
+      - agent_network
+
 networks:
   agent_network:
     driver: bridge
@@ -184,3 +203,4 @@ volumes:
   minio_data:
   nacos_data:
   runtime_postgres_data:
+  neo4j_data:

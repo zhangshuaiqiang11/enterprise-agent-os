@@ -54,6 +54,8 @@ from apps.admin_api.routers.studio import (
     router as studio_router,
 )
 
+from apps.admin_api.routers.data_sources import router as data_sources_router
+from apps.admin_api.routers.knowledge import router as knowledge_router
 from apps.admin_api.routers.files import (
     router as files_router,
 )
@@ -85,6 +87,8 @@ app.include_router(mcp_auth_router)
 app.include_router(operations_router)
 app.include_router(studio_router)
 app.include_router(files_router)
+app.include_router(data_sources_router)
+app.include_router(knowledge_router)
 app.include_router(iam_router)
 register_request_middleware(app)
 

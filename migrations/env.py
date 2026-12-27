@@ -13,7 +13,9 @@ from packages.database.session import (
 )
 
 # 导入模型，确保所有表注册到 metadata
-from packages.database import models
+from packages.database import approvals, models
+from packages.data_sources import models as data_source_models
+from packages.knowledge import models as knowledge_models
 
 config = context.config
 

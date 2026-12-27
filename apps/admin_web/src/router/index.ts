@@ -45,6 +45,12 @@ import {
           },
 
           {
+            path: 'knowledge',
+            component: () =>
+              import('../views/KnowledgeCenter.vue'),
+          },
+
+          {
             path: 'iam',
             component: () =>
               import('../views/IamCenter.vue'),

@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "purpose": "Day05/08 private RAG coursework. Original files remain on the local machine and are not committed or sent to cloud services.",
+  "downloadable_sources": [
+    {
+      "id": "hr_labor_contract_regulation_cn",
+      "domain": "HR",
+      "language": "zh-CN",
+      "title": "中华人民共和国劳动合同法实施条例",
+      "url": "https://xzfg.moj.gov.cn/law/download?LawID=284&t=1778180045846&type=pdf",
+      "filename": "hr_labor_contract_regulation_cn.pdf",
+      "mime": "application/pdf",
+      "rights": "Officially hosted public text. Local study/indexing only. Verify applicable terms before redistribution.",
+      "evaluation_role": "Chinese article structure, section references and versioned legal evidence.",
+      "sha256": "f66535490d40a5522047cfc0e669a8c13f6fa04e107e82d2ce91ebc2959c0028"
+    },
+    {
+      "id": "it_miit_data_security_rules_cn",
+      "domain": "IT",
+      "language": "zh-CN",
+      "title": "工业和信息化领域数据安全管理办法（试行）",
+      "url": "https://gxt.hunan.gov.cn/gxt/xxgk_71033/tzgg/202303/29259605/files/bd128d3f3fe54382af1cfe4c5fe523ec.pdf",
+      "filename": "it_miit_data_security_rules_cn.pdf",
+      "mime": "application/pdf",
+      "rights": "Officially hosted public text. Local study/indexing only. Verify applicable terms before redistribution.",
+      "evaluation_role": "Chinese numbered clauses, cross-references and policy-version evidence.",
+      "sha256": "a602a0a73339024195acae00f23f68a00c6f259dfb61cbffa2540b77f6ca1d79"
+    },
+    {
+      "id": "finance_mof_accounting_report_2024_cn",
+      "domain": "Finance",
+      "language": "zh-CN",
+      "title": "2024年度企业会计准则实施情况分析报告",
+      "url": "https://kjs.mof.gov.cn/gongzuotongzhi/202507/P020250723604047077755.pdf",
+      "filename": "finance_mof_accounting_report_2024_cn.pdf",
+      "mime": "application/pdf",
+      "rights": "Officially hosted public report. Local study/indexing only. Verify applicable terms before redistribution.",
+      "evaluation_role": "Chinese financial tables, report period, numbers and citation/page evidence.",
+      "sha256": "4b09be35f972129fce5af0140e5d18a5aa007c4d0b584f87d849f811e752c535"
+    },
+    {
+      "id": "camera_dji_pocket3_manual_cn",
+      "domain": "Photography and video",
+      "language": "zh-CN",
+      "title": "DJI Osmo Pocket 3 用户手册",
+      "url": "https://dl.djicdn.com/downloads/DJI_Osmo_Pocket_3/UM/20250826/DJI_Osmo_Pocket_3_User_Manual_v1.0_chs.pdf",
+      "filename": "camera_dji_pocket3_manual_cn.pdf",
+      "mime": "application/pdf",
+      "rights": "DJI copyrighted product manual. Downloaded from DJI CDN for private local study and retrieval only. Do not redistribute.",
+      "evaluation_role": "人工看图、核对参数与页码。PDF 未开放普通文本提取，不自动建索引。",
+      "sha256": "0f6c2b9d8a597705c70cab171df18f748beeed05d2d18785c1130f0cf392cb0b",
+      "manual_only": true
+    },
+    {
+      "id": "camera_dji_action5_manual_cn",
+      "domain": "Photography and video",
+      "language": "zh-CN",
+      "title": "DJI Osmo Action 5 Pro 用户手册",
+      "url": "https://dl.djicdn.com/downloads/DJI_Osmo_Action_5_Pro/UM/20250627/DJI_Osmo_Action_5_Pro_User_Manual_v1.0_chs.pdf",
+      "filename": "camera_dji_action5_manual_cn.pdf",
+      "mime": "application/pdf",
+      "rights": "DJI copyrighted product manual. Downloaded from DJI CDN for private local study and retrieval only. Do not redistribute.",
+      "evaluation_role": "人工看图、核对参数与页码。PDF 未开放普通文本提取，不自动建索引。",
+      "sha256": "b67d189df05433f1703568b740af3fbedb1d33e6810a701bc44b1e218be3e6b7",
+      "manual_only": true
+    },
+    {
+      "id": "canon_r50_movie_cn",
+      "title": "佳能 EOS R50 中文说明书 · 短片记录",
+      "domain": "摄影摄像",
+      "language": "zh-CN",
+      "mime": "text/html",
+      "url": "https://cam.start.canon/zh/C011/manual/html/UG-05_Shooting-2_0030.html",
+      "filename": "canon_r50_movie_cn.html",
+      "sha256": "a47c06c5370db5275b49069344fe8961b363afc7e786386c865f9c31aaebf740",
+      "rights": "佳能官方中文页面，仅供本机学习、检索，不重新发布。",
+      "evaluation_role": "短片记录"
+    },
+    {
+      "id": "canon_r50_frame_cn",
+      "title": "佳能 EOS R50 中文说明书 · 从4K短片中提取帧",
+      "domain": "摄影摄像",
+      "language": "zh-CN",
+      "mime": "text/html",
+      "url": "https://cam.start.canon/zh/C011/manual/html/UG-07_Playback_0080.html",
+      "filename": "canon_r50_frame_cn.html",
+      "sha256": "3f2b936c3bf17dff255cd125b25eb00b30230c1f306052c4687f1591dc8cb42f",
+      "rights": "佳能官方中文页面，仅供本机学习、检索，不重新发布。",
+      "evaluation_role": "从4K短片中提取帧"
+    },
+    {
+      "id": "canon_r50_spec_cn",
+      "title": "佳能 EOS R50 中文说明书 · 规格",
+      "domain": "摄影摄像",
+      "language": "zh-CN",
+      "mime": "text/html",
+      "url": "https://cam.start.canon/zh/C011/manual/html/UG-11_Reference_0090.html",
+      "filename": "canon_r50_spec_cn.html",
+      "sha256": "a900fa14116b29f42cbebe17d82dfb5272204f4d30ce6b5ba501f0a2214c8ae1",
+      "rights": "佳能官方中文页面，仅供本机学习、检索，不重新发布。",
+      "evaluation_role": "规格"
+    }
+  ],
+  "reference_only_sources": [
+    {
+      "id": "duyi_local_business_corpus",
+      "domain": "Enterprise workflow",
+      "language": "zh-CN",
+      "path": "/Users/kyen/Desktop/渡一/deal_pilot_rag/resource/企业知识库/",
+      "rights": "User-provided local project data. Keep in the existing local folder, do not copy into Git or cloud services.",
+      "evaluation_role": "Primary multi-file business QA, table/image evidence and parent-child questions."
+    },
+    {
+      "id": "photography_mooc_cn",
+      "domain": "Photography and video",
+      "language": "zh-CN",
+      "url": "https://www.icourse163.org/course/detail.htm?cid=1002380001",
+      "rights": "Course reference only. No automated download or extraction until platform access and reuse terms are confirmed.",
+      "evaluation_role": "Chinese learning-domain topic map for camera, video, composition and practical exercises."
+    },
+    {
+      "id": "dureader_vis_cn",
+      "domain": "Layout/OCR regression",
+      "language": "zh-CN",
+      "url": "https://github.com/baidu/DuReader/tree/master/DuReader-vis",
+      "rights": "Dataset-specific terms require review. Keep separate from enterprise answer-quality scoring.",
+      "evaluation_role": "Chinese noisy OCR, long documents and multi-span answer regression."
+    },
+    {
+      "id": "nbsdc_complex_document_images_cn",
+      "domain": "Layout/OCR regression",
+      "language": "zh-CN",
+      "url": "https://nbsdc.cn/general/dataDetail?id=67fb648a195d265448044a1b&type=1",
+      "rights": "Large research dataset, approximately 4.63 GB. Access and reuse terms must be confirmed before download.",
+      "evaluation_role": "Complex Chinese document layouts and handwritten/scanned page stress test."
+    },
+    {
+      "id": "uit_dodv_ext_multicolumn_regression",
+      "domain": "Layout/OCR regression",
+      "language": "vi",
+      "url": "https://uit-together.github.io/datasets/",
+      "rights": "Use only as a separate layout/parser regression set after checking the dataset terms.",
+      "evaluation_role": "Scanned and photographed single-/double-column pages with tables and figures. Never score as Chinese answer quality."
+    }
+  ]
+}

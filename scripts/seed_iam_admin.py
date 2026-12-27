@@ -30,6 +30,7 @@ async def main():
                 Permission,
                 [
                     *FILE_PERMISSIONS,
+                    {"code": "data:manage", "name": "管理租户数据源"},
                     {"code": "iam:manage", "name": "管理租户用户角色与权限"},
                 ],
             )
@@ -50,6 +51,7 @@ async def main():
                 RolePermission,
                 [
                     *ROLE_GRANTS,
+                    {"role_code": "iam_admin", "permission_code": "data:manage"},
                     {"role_code": "iam_admin", "permission_code": "iam:manage"},
                     {"role_code": "iam_admin", "permission_code": "agent:invoke"},
                     {"role_code": "iam_admin", "permission_code": "review:read"},

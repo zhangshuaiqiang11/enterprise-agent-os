@@ -141,6 +141,7 @@ async def run_attachment_audit(
     timeout_seconds: int = 20,
     on_create_timeout: Callable[[str], Awaitable[None]] | None = None,
     *, tags: dict[str, str] | None = None,
+    defer_cleanup: bool = False,
 ) -> dict:
     """把已授权且 SHA-256 校验通过的多模态附件写入 OpenSandbox 并执行审计。"""
     if not attachments:
@@ -291,7 +292,9 @@ async def run_attachment_audit(
                 sandbox_id=sandbox.id,
                 error_type=type(exc).__name__,
             )
-            raise CleanupFailed("SANDBOX_CLEANUP_FAILED") from exc
+            # 队列会在确认销毁后才结算。保留本次报告或原始命令错误。
+            if not defer_cleanup:
+                raise CleanupFailed("SANDBOX_CLEANUP_FAILED") from exc
         else:
             await emit("sandbox.destroyed", sandbox_id=sandbox.id)
 

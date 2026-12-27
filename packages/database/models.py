@@ -607,3 +607,38 @@ class AgentRun(Base):
             name="ck_agent_runs_status",
         ),
     )
+
+
+# 文件元数据表（Day05/07）：本体在对象存储，这里只记档案
+class FileRecord(Base):
+
+    __tablename__ = "file_records"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+
+    # 对象存储里的 key，带租户前缀做隔离
+    object_key: Mapped[str] = mapped_column(String(512), unique=True, nullable=False)
+
+    content_type: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    # 生命周期：uploaded -> scanning -> ready -> archived / deleted
+    status: Mapped[str] = mapped_column(
+        String(32), index=True, nullable=False, server_default=text("'uploaded'")
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('uploaded','scanning','ready','archived','deleted')",
+            name="ck_file_records_status",
+        ),
+    )

@@ -7,6 +7,7 @@ import {
   Grid,
   Checked,
   FolderOpened,
+  Collection,
   Key,
   SwitchButton,
   Fold,
@@ -92,6 +93,10 @@ function logout() {
           <el-icon><FolderOpened /></el-icon>
           <template #title>文件与附件</template>
         </el-menu-item>
+        <el-menu-item index="/knowledge">
+          <el-icon><Collection /></el-icon>
+          <template #title>数据与知识库</template>
+        </el-menu-item>
         <el-menu-item
           v-if="auth.canManageIam"
           index="/iam"
@@ -167,7 +172,7 @@ function logout() {
   background: white;
   border-right: 1px solid var(--border);
   flex-shrink: 0;
-  overflow: hidden;
+  overflow-y: auto;
   transition: width 0.2s ease;
 }
 
@@ -196,6 +201,21 @@ function logout() {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+}
+
+.topbar-left, .user-area {
+  min-width: 0;
+}
+
+.topbar-left :deep(.el-tag__content),
+.user-area > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-left :deep(.el-tag) {
+  min-width: 0;
 }
 
 .topbar-left {
@@ -253,7 +273,8 @@ function logout() {
 }
 
 .topbar {
-  height: 68px;
+  min-height: 68px;
+  flex-shrink: 0;
   padding: 0 28px;
   background: white;
   border-bottom: 1px solid var(--border);
@@ -274,6 +295,14 @@ function logout() {
   }
 
   .user-area {
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+
+  .user-area > span { display: none; }
+
+  .topbar-left {
+    flex: 1;
     gap: 6px;
   }
 }

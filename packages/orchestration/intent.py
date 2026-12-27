@@ -48,6 +48,16 @@ ONBOARDING_HINT_RE = re.compile(
 )
 
 
+# In fallback mode a department or workflow keyword alone is weak evidence.
+# Preserve a later action clause ("为什么…，请帮我审批") and explicit review IDs.
+_EXPLANATION = re.compile(r"什么意思|什么含义|什么是|为何|为什么|如何|怎么(?:做|用|设置|操作|理解|申请|办理)|有何区别")
+_ACTION_CLAUSE = re.compile(
+    r"(?:请|帮我|替我|麻烦|给我|需要你)(?:帮我)?(?:查[看询]|核对|统计|办理|开通|批准|审批|复核|驳回|分析|检索)"
+    r"|[，,；;。]\s*(?:查看|核对|统计|办理|开通|批准|审批|复核|驳回|分析|检索)"
+)
+_PATENT_REQUEST = re.compile(r"(?:做|进行|执行|开展|发起|帮我|请)(?:一次)?专利(?:检索|分析|撰写)")
+
+
 def classify_intent(text: str) -> dict[str, Any]:
     """关键词规则版分类，仅在大模型不可用时由 detect_intent 兜底调用；不拒绝、不改写 raw_text。"""
     raw = text.strip()
@@ -62,6 +72,9 @@ def classify_intent(text: str) -> dict[str, Any]:
             "suggested_route": "chat",
             "slots": {},
         }
+
+    if _EXPLANATION.search(raw) and not (_ACTION_CLAUSE.search(raw) or REVIEW_ID_RE.search(raw)):
+        return intent_result(raw, "general_qa", "medium", "解释或操作方法咨询", "rules_fallback")
 
     # 文件与多模态附件核对意图
     if FILE_AUDIT_RE.search(raw):
@@ -89,6 +102,9 @@ def classify_intent(text: str) -> dict[str, Any]:
 
     # 尝试入职规划槽位解析：只有命中入职线索，或精确解析出唯一岗位时才归入 onboarding
     has_onboarding_hint = bool(ONBOARDING_HINT_RE.search(raw))
+    # 专利检索、专利分析同时是岗位名。仅在缺少入职线索时优先解释为业务动作。
+    if not has_onboarding_hint and _PATENT_REQUEST.search(raw):
+        return intent_result(raw, "patent", "medium", "明确请求处理专利业务", "rules_fallback")
     try:
         info, rest = identify(raw)
         if has_onboarding_hint or info.get("position") or info.get("positions"):

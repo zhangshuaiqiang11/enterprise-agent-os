@@ -1,47 +1,44 @@
-"""Agent 执行任务：执行前后回写 agent_runs 状态。"""
+"""教学用 echo 任务。正式附件审计的租约与恢复在 packages.queue。"""
 
-import os
 import time
 
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, update
 
+from packages.database.models import AgentRun
+from packages.database.session import build_database_url
+from packages.runs.state_machine import RunStatus, transition
 from packages.tasks.celery_app import celery_app
 
-load_dotenv()
-
-# Worker 是同步进程，用同步引擎回写状态
-_sync_engine = create_engine(
-    "postgresql+psycopg://"
-    f"{os.environ['PLATFORM_DB_USER']}:{os.environ['PLATFORM_DB_PASSWORD']}"
-    f"@{os.environ['PLATFORM_DB_HOST']}:{os.environ['PLATFORM_DB_PORT']}"
-    f"/{os.environ['PLATFORM_DB_NAME']}"
-)
+_sync_engine = create_engine(build_database_url(), hide_parameters=True)
 
 
-def _set_run_status(
-    run_id: str, status: str, celery_task_id: str | None = None
-) -> None:
+def _advance(run_id: str, task_id: str, current: RunStatus, target: RunStatus, **changes) -> bool:
+    """原子核对前置状态及执行身份，避免重复领取或过期回写。"""
+    transition(current, target)
+    stmt = update(AgentRun).where(AgentRun.id == run_id, AgentRun.status == current)
+    if current == RunStatus.PENDING:
+        stmt = stmt.where((AgentRun.celery_task_id.is_(None)) | (AgentRun.celery_task_id == task_id))
+    else:
+        stmt = stmt.where(AgentRun.celery_task_id == task_id)
     with _sync_engine.begin() as conn:
-        conn.execute(
-            text(
-                "UPDATE iam.agent_runs "
-                "SET status = :status, celery_task_id = COALESCE(:task_id, celery_task_id), "
-                "updated_at = now() WHERE id = :run_id"
-            ),
-            {"status": status, "task_id": celery_task_id, "run_id": run_id},
-        )
+        return conn.execute(stmt.values(
+            status=target, celery_task_id=task_id, **changes,
+        )).rowcount == 1
 
 
 @celery_app.task(bind=True, name="agent.echo_run")
 def echo_run(self, run_id: str, text_input: str) -> dict:
-    """模拟 Agent 执行：running -> 干活 -> succeeded，失败则 failed。"""
-    _set_run_status(run_id, "running", self.request.id)
+    task_id = self.request.id
+    if not task_id or not _advance(run_id, task_id, RunStatus.PENDING, RunStatus.RUNNING):
+        return {"status": "ignored"}
     try:
         time.sleep(2)
         result = {"echo": text_input, "status": "done"}
-        _set_run_status(run_id, "succeeded")
-        return result
-    except Exception:
-        _set_run_status(run_id, "failed")
+    except Exception as exc:
+        _advance(run_id, task_id, RunStatus.RUNNING, RunStatus.FAILED,
+                 error_message=type(exc).__name__)
         raise
+    if not _advance(run_id, task_id, RunStatus.RUNNING, RunStatus.SUCCEEDED,
+                    output_payload=result):
+        return {"status": "stopped"}
+    return result

@@ -13,6 +13,9 @@ wheels/
 .env.*
 !.env.example
 
+# Local-only original corpora, OCR weights and generated evaluation artifacts
+local_data/
+
 .DS_Store
 AGENTS.md
 PROGRESS.md

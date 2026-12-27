@@ -66,7 +66,7 @@ async def _work(run_id, task_id, tenant, owner, bindings):
             elif kind == "sandbox.allocated":
                 job.sandbox_phase = "active"
                 job.sandbox_id = fields["sandbox_id"]
-            elif kind == "sandbox.destroyed":
+            elif kind in {"sandbox.destroyed", "sandbox.cleanup.failed"}:
                 job.sandbox_phase = "terminating"
             transition(run, job, "running", kind, **fields)
 
@@ -86,6 +86,7 @@ async def _work(run_id, task_id, tenant, owner, bindings):
     await emit("file.reauth.passed", file_count=len(attachments))
     return await run_attachment_audit(
         attachments, run_id, emit, tags=audit_tags(NAMESPACE, run_id, task_id),
+        defer_cleanup=True,
     )
 
 
