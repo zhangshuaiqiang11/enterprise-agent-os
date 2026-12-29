@@ -185,6 +185,17 @@ def _ratio(a, b):
     return a / b if b else None
 
 
+def outcome(row):
+    """A partial result is useful evidence but never a successful task."""
+    if "unsure" in row.values():
+        raise ValueError("存在待仲裁项")
+    if row["critical"] != "no" or row["correct"] != "pass" or row["supported"] != "pass":
+        return "fail"
+    if row["complete"] == "fail":
+        return "partial"
+    return "pass" if row["decision"] == "pass" else "fail"
+
+
 def score(folder, judge=None):
     source, summary, disputes, labels, raters = _pairs(folder)
     if _load(folder / "agreement.json") != summary:
@@ -201,8 +212,8 @@ def score(folder, judge=None):
         raise ValueError("机评批次或模型、提示词版本错误")
     if set(predictions) != set(labels) or not set(predictions.values()) <= {"pass", "fail"}:
         raise ValueError("机评漏题或结果非法")
-    passed = {key for key, row in labels.items()
-              if row["critical"] == "no" and all(row[d] == "pass" for d in RUBRIC["dimensions"])}
+    outcomes = {key: outcome(row) for key, row in labels.items()}
+    passed = {key for key, value in outcomes.items() if value == "pass"}
     critical = {key for key, row in labels.items() if row["critical"] == "yes"}
     approved = {key for key, value in predictions.items() if value == "pass"}
     tp, fp, fn = len(passed & approved), len(approved - passed), len(passed - approved)
@@ -212,6 +223,9 @@ def score(folder, judge=None):
         "adjudication_sha256": adjudication_hash,
         "gold_sha256": _hash(labels), "judge_sha256": _hash(machine),
         "unit": "unique_blind_output", "positive": "pass", "n": len(labels),
+        "outcome_policy": "complete-or-partial-v2",
+        "outcomes": {value: list(outcomes.values()).count(value) for value in ("pass", "partial", "fail")},
+        "full_resolution_rate": _ratio(len(passed), len(labels)),
         "confusion": dict(tp=tp, fp=fp, fn=fn, tn=tn),
         "pass_precision": _ratio(tp, tp + fp), "pass_recall": _ratio(tp, tp + fn),
         "false_accept_rate": _ratio(fp, fp + tn), "critical_cases": len(critical),

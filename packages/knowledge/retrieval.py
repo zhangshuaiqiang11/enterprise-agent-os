@@ -507,6 +507,12 @@ def rank(
     normalized = _normalize(query)
     # Never substitute a similar policy or ticket number for an explicit identifier.
     identifiers = {w for w in words if re.fullmatch(r"[a-z0-9]+(?:[_-][a-z0-9]+)+", w)}
+    models = {w for w in words if re.fullmatch(r"[a-z]{1,6}[0-9]{2,5}[a-z]?", w)}
+    models -= {"p50", "p90", "p95", "p99", "fp16", "fp32", "bf16", "int8"}
+    model = next(iter(models)) if len(models) == 1 else None
+    rate = re.search(r"\d+(?:\.\d+)?\s*帧/秒", query)
+    rate_pattern = (re.compile(r"(?<![\d.])" + re.escape("".join(rate[0].split())))
+                    if rate and "快门" in query else None)
     qvec = embed(query) if query_vector is None else query_vector
     bags = [_terms(row["text"]) for row in candidates]
     lengths = [bag.total() for bag in bags]
@@ -516,6 +522,10 @@ def rank(
 
     lexical, similarities, features = {}, {}, {}
     for i, (row, bag) in enumerate(zip(candidates, bags)):
+        if model and model not in bag and model not in re.split(r"[^a-z0-9]+", row.get("filename", "").casefold()):
+            continue
+        if rate_pattern and not rate_pattern.search("".join(row["text"].split())):
+            continue
         if not identifiers.issubset(bag):
             continue
         k = 1.2 * (0.25 + 0.75 * lengths[i] / average)

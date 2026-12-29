@@ -1,10 +1,10 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.data_sources import service
+from packages.data_sources import query_service, service
 from packages.data_sources.connectors import connectors
 from packages.database.session import get_db
 from packages.security.auth import get_current_user
@@ -72,3 +72,16 @@ async def grant(source_id: str, user_id: str, db: Session, user: Current):
 @router.delete("/{source_id}/grants/{user_id}")
 async def revoke(source_id: str, user_id: str, db: Session, user: Current):
     return await service.change_grant(db, user, source_id, user_id, grant=False)
+
+
+class SqlQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    question: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/{source_id}/ask-sql")
+async def ask_sql(
+    source_id: Annotated[str, Path(pattern=r"^[a-zA-Z0-9_-]{1,64}$")],
+    body: SqlQuestion, db: Session, user: Current,
+):
+    return await query_service.ask(db, user, source_id, body.question)

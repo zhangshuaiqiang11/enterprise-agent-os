@@ -44,7 +44,7 @@ async def _heartbeat(run_id, task_id):
                 job.lease_until = job.wake_at = now + timedelta(seconds=LEASE_SECONDS)
 
 
-async def _work(run_id, task_id, tenant, owner, bindings):
+async def _work(run_id, task_id, tenant, owner, bindings, config=None):
     async def emit(kind, **fields):
         async with SessionLocal.begin() as db:
             run, job = await lock_attempt(db, run_id, task_id)
@@ -84,6 +84,9 @@ async def _work(run_id, task_id, tenant, owner, bindings):
     if not bindings or actual != bindings:
         raise FileServiceError("BINDINGS_CHANGED", "附件绑定已变更", 409)
     await emit("file.reauth.passed", file_count=len(attachments))
+    if config is not None:
+        from packages.quote_analysis.workflow import run
+        return await run(user, attachments, config, run_id, emit, audit_tags(NAMESPACE, run_id, task_id))
     return await run_attachment_audit(
         attachments, run_id, emit, tags=audit_tags(NAMESPACE, run_id, task_id),
         defer_cleanup=True,
@@ -114,7 +117,7 @@ async def _run_audit(run_id: str, task_id: str) -> dict:
             return {"status": "ignored"}
         job.lease_until = job.wake_at = now + timedelta(seconds=LEASE_SECONDS)
         transition(run, job, "running", "job.started")
-        args = run_id, task_id, run.tenant, run.owner, job.bindings
+        args = run_id, task_id, run.tenant, run.owner, job.bindings, run.doc.get("analysis_config")
 
     report, error, denied = None, None, False
     try:
@@ -162,6 +165,8 @@ def audit_bound_sandbox_files(self, run_id: str) -> dict:
         try:
             return await _run_audit(run_id, self.request.id)
         finally:
+            from packages.data_sources.query_service import reader_engine
+            await reader_engine.dispose()
             await engine.dispose()
 
     return asyncio.run(execute())

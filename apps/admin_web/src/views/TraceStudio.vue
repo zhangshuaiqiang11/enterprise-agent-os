@@ -143,6 +143,7 @@ const {
         >
           对话列表
         </button>
+        <router-link class="ghost" to="/studio/quote-analysis">报价分析</router-link>
         <button class="ghost" :class="{ on: labOpen }" @click="labOpen = !labOpen">
           演练
         </button>

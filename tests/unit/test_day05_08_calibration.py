@@ -156,3 +156,14 @@ def test_duplicate_prediction_keys_are_rejected(tmp_path):
     path.write_text('{"predictions":{"x":"pass","x":"fail"}}')
     with pytest.raises(ValueError, match="重复键"):
         review._load(path)
+
+
+def test_partial_credit_keeps_evidence_but_does_not_pass(packet):
+    partial = {"complete": "fail", "decision": "fail"}
+    changes = {"0": partial, "1": dict(partial, supported="fail"), "2": dict(partial, critical="yes")}
+    submit(packet, "A", "甲", changes)
+    submit(packet, "B", "乙", changes)
+    review.arbitrate(packet)
+    stats = review.score(packet)
+    assert stats["outcomes"] == {"pass": 1, "partial": 1, "fail": 2}
+    assert stats["full_resolution_rate"] == 0.25

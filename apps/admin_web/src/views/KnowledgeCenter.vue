@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, Refresh } from '@element-plus/icons-vue'
+import SqlQuestion from '../components/SqlQuestion.vue'
 import { useAuthStore } from '../stores/auth'
 import { listFilesApi, type AssetFileItem } from '../api/files'
 import {
@@ -66,6 +67,8 @@ const reviewLabels: Record<string, string> = {
 const indexed = ref('')
 const tab = ref('search')
 const assets = computed(() => sources.value.find(s => s.kind === 'minio' && s.status === 'ready'))
+const sqlSource = computed(() => sources.value.find(s =>
+  s.kind === 'postgresql' && s.connection_ref === 'platform' && s.status === 'ready'))
 const metricRows = computed(() => {
   const actions = sourceMetrics.value?.actions ?? {}
   return [
@@ -253,7 +256,7 @@ onMounted(() => run(refresh))
 <template>
   <section class="knowledge">
     <header>
-      <div><h1>数据与知识库</h1><p>在已授权的企业资料中查找答案，逐条核对出处。</p></div>
+      <div><h1>数据与知识库</h1><p>检索已授权的企业资料，或用中文查询业务数据。</p></div>
       <el-button :icon="Refresh" :loading="busy" @click="run(refresh)">刷新</el-button>
     </header>
     <el-tabs v-model="tab" @tab-change="onTabChange">
@@ -310,6 +313,17 @@ onMounted(() => run(refresh))
             <small v-if="indexed" role="status">已索引 {{ indexed }}</small>
           </article>
         </div>
+      </el-tab-pane>
+      <el-tab-pane label="数据问答" name="sql" :disabled="busy && tab === 'evaluation'">
+        <template v-if="tab === 'sql'">
+          <p v-if="busy" role="status">正在更新数据源…</p>
+          <SqlQuestion v-else-if="sqlSource" :key="sqlSource.id" :source="sqlSource" />
+          <article v-else class="notice">
+            <h2>暂无可用于问答的 PostgreSQL 数据源</h2>
+            <p>{{ canManage ? '在数据源目录登记 platform，测试连接并发现结构，然后再来提问。' : '请联系管理员，确认已完成 platform 的结构发现并授予你数据源和业务读取权限。' }}</p>
+            <el-button @click="tab = 'sources'">查看数据源目录</el-button>
+          </article>
+        </template>
       </el-tab-pane>
       <el-tab-pane label="数据源目录" name="sources" :disabled="busy && tab === 'evaluation'">
         <article v-if="canManage && sourceMetrics">

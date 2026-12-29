@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# 一键启动本项目的基础设施和应用服务。
+#   ./scripts/dev.sh          启动全部（已在运行的会跳过）
+#   ./scripts/dev.sh status   查看状态
+#   ./scripts/dev.sh stop     停止本脚本启动的应用服务（Docker 容器保留）
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$ROOT"
+
+RUN_DIR="$ROOT/local_data/run"
+SERVICES="opensandbox worker aegra patent_agent mcp admin_api admin_web"
+TIMEOUT="${START_TIMEOUT:-90}"
+
+env_value() {
+  local value
+  value="$(sed -n "s/^$1=//p" .env | tail -n 1 | tr -d "\"'\r")"
+  echo "${value:-$2}"
+}
+
+url_port() {
+  local value
+  value="$(env_value "$1" "")"
+  value="${value#*://}"
+  value="${value%%/*}"
+  case "$value" in
+    *:[0-9]*) echo "${value##*:}" ;;
+    *) echo "$2" ;;
+  esac
+}
+
+[ -f .env ] || { echo "缺少 .env，无法启动" >&2; exit 1; }
+[ -x .venv/bin/python ] || { echo "缺少 .venv，请先运行 uv sync" >&2; exit 1; }
+
+ADMIN_PORT="$(env_value ADMIN_API_PORT 18000)"
+AEGRA_PORT="$(url_port AGENT_SERVER_URL 12026)"
+PATENT_PORT="$(url_port PATENT_AGENT_URL 18101)"
+MCP_PORT=18110
+SANDBOX_PORT=18082
+WEB_PORT=15173
+
+port_of() {
+  case "$1" in
+    opensandbox) echo "$SANDBOX_PORT" ;;
+    aegra) echo "$AEGRA_PORT" ;;
+    patent_agent) echo "$PATENT_PORT" ;;
+    mcp) echo "$MCP_PORT" ;;
+    admin_api) echo "$ADMIN_PORT" ;;
+    admin_web) echo "$WEB_PORT" ;;
+    worker) echo "-" ;;
+  esac
+}
+
+listening() {
+  lsof -nP -iTCP:"$1" -sTCP:LISTEN -t >/dev/null 2>&1
+}
+
+managed_pid() {
+  local file="$RUN_DIR/$1.pid" pid
+  [ -f "$file" ] || return 1
+  pid="$(cat "$file")"
+  # 进程组组长且工作目录在本项目内，避免误认被复用的 PID。
+  [ "$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')" = "$pid" ] || return 1
+  case "$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" in
+    "$ROOT"|"$ROOT"/*) echo "$pid" ;;
+    *) return 1 ;;
+  esac
+}
+
+external_worker() {
+  local pid
+  for pid in $(pgrep -f 'celery -A packages.queue.celery_app' || true); do
+    if [ "$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" = "$ROOT" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+is_up() {
+  local port
+  port="$(port_of "$1")"
+  if [ "$port" = "-" ]; then
+    managed_pid "$1" >/dev/null || external_worker
+  else
+    listening "$port"
+  fi
+}
+
+launch() {
+  local name="$1"
+  shift
+  if managed_pid "$name" >/dev/null || is_up "$name"; then
+    echo "  跳过 ${name}（已在运行）"
+    return
+  fi
+  echo "  启动 $name"
+  # 独立会话，关掉终端后服务仍在，停止时也能整组结束。
+  nohup .venv/bin/python -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
+    "$@" >"$RUN_DIR/$name.log" 2>&1 </dev/null &
+  echo $! >"$RUN_DIR/$name.pid"
+}
+
+py() {
+  local name="$1"
+  shift
+  launch "$name" uv run --no-sync --env-file .env "$@"
+}
+
+wait_for() {
+  local name="$1" port waited=0
+  port="$(port_of "$name")"
+  while [ "$waited" -lt "$TIMEOUT" ]; do
+    if [ "$port" = "-" ]; then
+      if ! managed_pid "$name" >/dev/null && external_worker; then return 0; fi
+      if managed_pid "$name" >/dev/null && grep -q ' ready\.' "$RUN_DIR/$name.log"; then return 0; fi
+    elif listening "$port"; then
+      return 0
+    fi
+    if ! managed_pid "$name" >/dev/null; then
+      break
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  echo "  失败 ${name}，请查看日志：$RUN_DIR/$name.log" >&2
+  return 1
+}
+
+status() {
+  local failed=0 name port state
+  echo "Docker 基础设施："
+  docker compose ps -a --format '  {{.Service}}  {{.Status}}  {{.Ports}}' || failed=1
+  echo "应用服务："
+  for name in $SERVICES; do
+    port="$(port_of "$name")"
+    if is_up "$name"; then state="运行中"; else state="未运行"; failed=1; fi
+    printf '  %-13s %-6s %s\n' "$name" "$port" "$state"
+  done
+  return "$failed"
+}
+
+start() {
+  local name failed=0
+  mkdir -p "$RUN_DIR"
+  chmod 700 "$RUN_DIR"
+
+  docker info >/dev/null 2>&1 || { echo "Docker 没有运行，请先打开 Docker Desktop" >&2; exit 1; }
+  echo "启动 Docker 基础设施..."
+  docker compose up -d --wait --wait-timeout 180
+
+  if [ ! -x apps/admin_web/node_modules/.bin/vite ]; then
+    (cd apps/admin_web && npm ci)
+  fi
+
+  echo "启动应用服务..."
+  py opensandbox python scripts/run_day05_sandbox.py
+  py worker celery -A packages.queue.celery_app:celery_app worker \
+    --loglevel="${CELERY_LOG_LEVEL:-INFO}" --concurrency="${CELERY_CONCURRENCY:-1}"
+  py aegra aegra serve --host 127.0.0.1 --port "$AEGRA_PORT" --config aegra.secure.json
+  py patent_agent uvicorn apps.patent_agent.main:app --host 127.0.0.1 --port "$PATENT_PORT"
+  py mcp python -m apps.ip_mcp_server.server
+  py admin_api uvicorn apps.admin_api.main:app --host 127.0.0.1 --port "$ADMIN_PORT"
+  launch admin_web sh -c 'cd apps/admin_web && exec ./node_modules/.bin/vite'
+
+  sleep 1
+  for name in $SERVICES; do
+    wait_for "$name" || failed=1
+  done
+
+  status || failed=1
+  echo "日志目录：$RUN_DIR"
+  if [ "$failed" -eq 0 ]; then
+    echo "管理后台：http://127.0.0.1:$WEB_PORT"
+    echo "接口文档：http://127.0.0.1:$ADMIN_PORT/docs"
+  fi
+  return "$failed"
+}
+
+stop() {
+  local name pid waited
+  for name in $SERVICES; do
+    if pid="$(managed_pid "$name")"; then
+      echo "停止 $name"
+      kill -TERM -- "-$pid" 2>/dev/null || true
+      waited=0
+      while kill -0 -- "-$pid" 2>/dev/null && [ "$waited" -lt 15 ]; do
+        sleep 1
+        waited=$((waited + 1))
+      done
+      kill -KILL -- "-$pid" 2>/dev/null || true
+    fi
+    rm -f "$RUN_DIR/$name.pid"
+  done
+  echo "本脚本启动的应用服务已停止。Docker 容器和手动启动的服务保持原样。"
+}
+
+case "${1:-start}" in
+  start) start ;;
+  status) status ;;
+  stop) stop ;;
+  *) echo "用法：$0 [start|status|stop]" >&2; exit 2 ;;
+esac

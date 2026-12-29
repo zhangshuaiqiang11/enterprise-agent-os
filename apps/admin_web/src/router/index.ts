@@ -39,6 +39,10 @@ import {
           },
 
           {
+            path: 'studio/quote-analysis',
+            component: () => import('../views/QuoteAnalysis.vue'),
+          },
+          {
             path: 'files',
             component: () =>
               import('../views/FileCenter.vue'),

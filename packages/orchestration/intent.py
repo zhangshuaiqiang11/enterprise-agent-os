@@ -50,9 +50,9 @@ ONBOARDING_HINT_RE = re.compile(
 
 # In fallback mode a department or workflow keyword alone is weak evidence.
 # Preserve a later action clause ("为什么…，请帮我审批") and explicit review IDs.
-_EXPLANATION = re.compile(r"什么意思|什么含义|什么是|为何|为什么|如何|怎么(?:做|用|设置|操作|理解|申请|办理)|有何区别")
+_EXPLANATION = re.compile(r"什么意思|什么含义|什么是|是什么|请解释|为何|为什么|如何|怎么(?:做|用|上传|设置|操作|理解|申请|办理)|有何区别")
 _ACTION_CLAUSE = re.compile(
-    r"(?:请|帮我|替我|麻烦|给我|需要你)(?:帮我)?(?:查[看询]|核对|统计|办理|开通|批准|审批|复核|驳回|分析|检索)"
+    r"(?:请|帮我|替我|麻烦|给我|需要你)(?:帮我)?(?:查[看询]|做(?:一次)?专利|核对|统计|办理|开通|批准|审批|复核|驳回|分析|检索)"
     r"|[，,；;。]\s*(?:查看|核对|统计|办理|开通|批准|审批|复核|驳回|分析|检索)"
 )
 _PATENT_REQUEST = re.compile(r"(?:做|进行|执行|开展|发起|帮我|请)(?:一次)?专利(?:检索|分析|撰写)")
@@ -171,7 +171,7 @@ INTENT_LABELS: dict[str, tuple[str, str]] = {
 }
 
 # 只有明确标识（编号）才走规则直判，其余语义判断交给大模型
-REVIEW_ID_RE = re.compile(r"\breview-\d+\b", re.IGNORECASE)
+REVIEW_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])review-\d+(?![A-Za-z0-9_-])", re.IGNORECASE)
 
 INTENT_PROMPT = """你是企业平台的意图识别器。根据用户最新一句话（结合前文）判断意图，只输出一个 JSON 对象：
 {"intent": "...", "confidence": "high|medium|low", "reason": "不超过30字的中文理由"}

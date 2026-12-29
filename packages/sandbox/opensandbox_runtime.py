@@ -82,15 +82,16 @@ for entry in manifest:
         "metadata": entry.get("metadata", {}),
     })
 
-print(json.dumps({
+report = {
     "file_count": len(items),
     "total_bytes": total_bytes,
     "total_shots": total_shots,
     "all_verified": len(errors) == 0 and len(items) == len(manifest),
     "items": items,
     "errors": errors,
-}, ensure_ascii=False))
+}
 """
+REPORT_OUTPUT = "\nprint(json.dumps(report, ensure_ascii=False))"
 
 
 class CommandTimedOut(RuntimeError):
@@ -142,6 +143,7 @@ async def run_attachment_audit(
     on_create_timeout: Callable[[str], Awaitable[None]] | None = None,
     *, tags: dict[str, str] | None = None,
     defer_cleanup: bool = False,
+    postprocess: str = "",
 ) -> dict:
     """把已授权且 SHA-256 校验通过的多模态附件写入 OpenSandbox 并执行审计。"""
     if not attachments:
@@ -257,7 +259,7 @@ async def run_attachment_audit(
         try:
             result = await asyncio.wait_for(
                 sandbox.commands.run(
-                    ["python3", "-c", AUDIT_CODE],
+                    ["python3", "-c", AUDIT_CODE + postprocess + REPORT_OUTPUT],
                     opts=RunCommandOpts(timeout=timedelta(seconds=timeout_seconds)),
                 ),
                 timeout=timeout_seconds + 20,

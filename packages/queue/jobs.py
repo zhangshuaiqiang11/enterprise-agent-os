@@ -16,7 +16,7 @@ POLL_SECONDS = 1
 RECHECK_SECONDS = 5
 ACTIVE = {"queued", "running", "cancelling", "recovering"}
 RETRYABLE = {"failed", "denied", "cancelled"}
-TRANSIENT = {"WORKER_LOST", "SANDBOX_CREATE_TIMEOUT", "COMMAND_TIMEOUT", "TRANSPORT_ERROR"}
+TRANSIENT = {"WORKER_LOST", "SANDBOX_CREATE_TIMEOUT", "COMMAND_TIMEOUT", "TRANSPORT_ERROR", "QUOTE_SQL_TIMEOUT"}
 
 
 async def db_time(db) -> datetime:
@@ -74,7 +74,7 @@ def enqueue(db, run, bindings, now, *, actor, number=1, retry_of=None,
     doc = dict(run.doc)
     state = dict(doc.get("state") or {})
     for field in ("error_code", "error_type", "file_count", "total_shots", "all_verified",
-                  "sandbox_id", "total_bytes", "timeout_seconds", "job_bindings", "state"):
+                  "sandbox_id", "total_bytes", "timeout_seconds", "job_bindings", "state", "observation"):
         state.pop(field, None)
     doc["state"] = state
     doc.pop("audit_report", None)
@@ -102,7 +102,11 @@ def settle(db, run, job, now, *, error=None, denied=False, report=None):
     if job.status == "cancelling" or run.doc.get("deleted"):
         transition(run, job, "cancelled", "job.cancelled")
     elif report is not None:
-        run.doc = {**run.doc, "audit_report": report}
+        if run.doc.get("mode") == "quote-analysis":
+            job.result = report["quote_analysis"]
+            run.doc = {**run.doc, "audit_report": {"all_verified": report["all_verified"], "file_count": 1}}
+        else:
+            run.doc = {**run.doc, "audit_report": report}
         transition(run, job, "completed", "job.completed",
                    file_count=report["file_count"], total_shots=report["total_shots"],
                    all_verified=report["all_verified"])

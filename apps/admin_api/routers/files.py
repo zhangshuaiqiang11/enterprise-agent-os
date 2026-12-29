@@ -283,6 +283,9 @@ async def bind_file_to_task(
     db: AsyncSession = Depends(get_db),
 ):
     service = _service(db)
+    run = await db.get(StudioRun, body.run_id)
+    if run and run.tenant == user.tenant_id and run.doc.get("mode") == "quote-analysis":
+        raise HTTPException(409, "报价分析的清单已冻结")
     try:
         binding = await service.bind_to_task(
             user=user,
@@ -368,6 +371,8 @@ async def _submit(db, run_id, user, key, retry_of=None):
     digest = key_digest(user, key)
     async with db.begin_nested():
         run = await _owned_run(db, user, run_id, lock=True)
+        if run.doc.get("mode") == "quote-analysis":
+            raise HTTPException(409, "请使用报价分析任务入口")
         try:
             bindings = await _service(db).list_bindings(user=user, run_id=run_id)
         except FileServiceError as exc:

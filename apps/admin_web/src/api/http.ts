@@ -87,7 +87,9 @@ http.interceptors.response.use(
     const isFileApi = Boolean(error.config?.url?.startsWith('/files'))
     const isDataApi = /^\/(knowledge|data-sources)(\/|$)/.test(error.config?.url ?? '')
     const isIamApi = Boolean(error.config?.url?.startsWith('/iam'))
-    if (followUp && (status === 409 || status === 422) && typeof detail === 'string') {
+    if (isDataApi && error.config?.url?.endsWith('/ask-sql') && status === 503 && typeof detail === 'string') {
+      message = detail
+    } else if (followUp && (status === 409 || status === 422) && typeof detail === 'string') {
       message = detail
     } else if ((isFileApi || isIamApi || isDataApi) && [400, 403, 404, 409, 413, 415, 422, 502, 504].includes(status) && typeof detail === 'string') {
       message = detail

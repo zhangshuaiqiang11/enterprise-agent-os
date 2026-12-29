@@ -84,8 +84,9 @@ async def reconcile(run_id, task_id):
         confirmed = seen or known_id or (job.watch_until and now >= job.watch_until)
         if job.sandbox_phase == "destroyed" or (gone and confirmed):
             job.sandbox_phase = "destroyed"
-            settle(db, run, job, now, error=job.error, report=job.result)
+            report = job.result
             job.result = None
+            settle(db, run, job, now, error=job.error, report=report)
         else:
             job.wake_at = now + timedelta(seconds=RECHECK_SECONDS)
 

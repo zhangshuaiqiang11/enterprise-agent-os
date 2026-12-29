@@ -13,6 +13,16 @@ export interface Source extends Connector {
   schema: { name: string; columns: { name: string; type: string }[] }[]
 }
 
+export interface SqlResult {
+  trace_id: string
+  sql: string
+  scope: string
+  columns: string[]
+  rows: (string | number | null)[][]
+  duration_ms: number
+  truncated: boolean
+}
+
 export interface DataSourceMetrics {
   window: string
   total: number
@@ -130,6 +140,10 @@ export const catalog = {
     return (await http.get<{items: Source[]; can_manage: boolean}>(
       readyOnly ? '/data-sources/catalog' : '/data-sources',
     )).data
+  },
+  async askSql(id: string, question: string) {
+    const url = '/data-sources/' + encodeURIComponent(id) + '/ask-sql'
+    return (await http.post<SqlResult>(url, { question })).data
   },
   async connectors() {
     return (await http.get<{items: Connector[]}>('/data-sources/connectors')).data.items

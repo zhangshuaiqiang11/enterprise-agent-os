@@ -225,23 +225,49 @@ def _answer(query, hits):
         return "当前可访问的资料中没有足够证据。"
     terms = retrieval.terms_for_answer(query)
     lines = []
-    answered_subqueries = set()
+    current = _current_request(query)
+    answered_subqueries = {
+        part for hit in hits if current and _section_adjustment(hit, query) > 0
+        for part in hit.get("matched_subqueries", [])
+    }
+    numbers = set(re.findall(r"\d+(?:\.\d+)?%", query))
     for i, hit in enumerate(hits, 1):
         subqueries = hit.get("matched_subqueries", [])
-        if _current_request(query) and subqueries:
-            fresh = [part for part in subqueries if part not in answered_subqueries]
-            if not fresh:
+        if hit.get("record_span"):
+            lines.append(f"{hit['record_span']} [{i}]")
+            continue
+        if current and hit.get("element_type") == "section":
+            # Keep independent current sections even if they share a subquery.
+            if (_section_adjustment(hit, query) < 0 and subqueries
+                    and all(part in answered_subqueries for part in subqueries)):
                 continue
-            answered_subqueries.update(fresh)
-        if hit.get("element_type") == "section" and _current_request(query):
-            # The full section retains the subject, conditions and paired values.
             lines.append(f"{hit['text'].strip()} [{i}]")
             continue
+        if current and subqueries and all(part in answered_subqueries for part in subqueries):
+            if re.search(r"旧试点|已完成的试点|历史方案|待确认的最新|未确认的最新", hit["text"]) or any(
+                _section_adjustment(s, query) > 0 and s.get("file_id") == hit.get("file_id")
+                and (s["text"].strip() in hit["text"] or hit["text"].strip() in s["text"])
+                for s in hits
+            ):
+                continue
         # Newlines in PDF prose are often soft wraps. Keep the condition and
         # its conclusion together, preserving the original page span.
         separator = r"(?<=[。！？!?])|\n" if "|" in hit["text"] else r"(?<=[。！？!?])|\n\s*\n"
         sentences = [s.strip() for s in re.split(separator, hit["text"]) if s.strip()]
-        matches = [len(terms & retrieval.terms_for_answer(s)) for s in sentences]
+        matches = [len(terms & retrieval.terms_for_answer(s)) if not s.startswith("#") else 0
+                   for s in sentences]
+        if "|" in hit["text"]:
+            # Preserve the row that matches a named operation or an explicit rate.
+            rate = re.search(r"\d+(?:\.\d+)?\s*帧/秒", query)
+            row_key = "".join(rate[0].split()) if rate else None
+            for n, line in enumerate(sentences):
+                if "|" in line and ((row_key and row_key in "".join(line.split()))
+                                    or ("联合审批" in query and "联合审批" in line)):
+                    matches[n] += len(terms) + 1
+        if numbers and "|" in hit["text"]:
+            for n, line in enumerate(sentences):
+                if "|" in line and numbers <= set(re.findall(r"\d+(?:\.\d+)?%", line)):
+                    matches[n] += len(terms) + 1
         best = max(matches, default=0)
         # For a semantic-only hit or a tie preserve the surrounding context.
         sentence = (
@@ -249,6 +275,16 @@ def _answer(query, hits):
             if best and matches.count(best) == 1
             else hit["text"].strip()
         )
+        if best and matches.count(best) == 1 and "|" not in hit["text"]:
+            pos = matches.index(best)
+            if pos + 1 < len(sentences):
+                following = sentences[pos + 1]
+                if (following.startswith(("例如", "比如")) or
+                        (len(following) <= 90 and terms & retrieval.terms_for_answer(following)
+                         and not re.match(r"第.{1,6}[章条]", following))):
+                    start = hit["text"].index(sentence)
+                    end = hit["text"].index(following, start + len(sentence)) + len(following)
+                    sentence = hit["text"][start:end]
         lines.append(f"{sentence[:600]}{'…' if len(sentence) > 600 else ''} [{i}]")
     return "\n".join(lines)
 
@@ -264,13 +300,13 @@ def _section_adjustment(hit: dict, query: str) -> float:
     if hit.get("element_type") != "section" or not _current_request(query):
         return 0.0
     metadata = hit.get("metadata_json") or {}
-    if metadata.get("level", 0) < 2:
+    if metadata.get("level", 2) < 2:
         return 0.0
-    title = metadata.get("section_title", "")
+    title = metadata.get("section_title") or hit.get("text", "").partition("\n")[0]
+    if re.search(r"待确认|尚未确认|未确认|作废|草案|历史|旧版|已完成|试点", title):
+        return -0.15
     if re.search(r"新增|最新|现行|当前|现有|确认", title):
         return 0.20
-    if re.search(r"历史|旧版|已完成|试点", title):
-        return -0.15
     return 0.0
 
 
@@ -301,7 +337,7 @@ async def search(
     top_k: int,
     project_id: str | None,
     source_id: str | None,
-    *, variant: str = "agentic",
+    *, variant: str = "agentic", file_id: str | None = None,
 ):
     started = time.perf_counter()
     await _sources(db, user)
@@ -311,6 +347,9 @@ async def search(
     graph_ms = 0.0
     field = agentic.required_field(query)
     field_missing = False
+    records = agentic.record_requirements(query)
+    constraint = agentic.evidence_constraint(query)
+    insufficient = False
     plan_ms = round((time.perf_counter() - started) * 1000, 2)
     retrieval_started = time.perf_counter()
     graph_status = "not_requested"
@@ -320,6 +359,8 @@ async def search(
         stmt = (await _visible(db, user)).where(Chunk.element_type != "parent").add_columns(Chunk.embedding)
         if not _current_request(query):
             stmt = stmt.where(Chunk.element_type != "section")
+        if file_id:
+            stmt = stmt.where(Chunk.file_id == file_id)
         if project_id:
             stmt = stmt.where(AssetFile.project_id == project_id)
         if source_id:
@@ -346,7 +387,7 @@ async def search(
                     retrieval.rank,
                     subquery,
                     candidates,
-                    top_k=max(top_k, 30 if _current_request(query) else 8),
+                    top_k=max(top_k, 30 if constraint or _current_request(query) else 8),
                 )
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
@@ -382,12 +423,28 @@ async def search(
         hits = []
     else:
         ranked = list(merged.values())
-        if field:
-            # At least one cited span must cover the field. Other spans can
-            # still establish aliases and relationships used to identify it.
-            field_missing = not any(field in "".join(h["text"].split()) for h in ranked)
-            if field_missing:
-                ranked = []
+        # Alias lookups can require a catalog header and a separate mapping.
+        catalog_lookup = (field and field.endswith("编号") and not records and "公司" not in query
+                          and (field in {"配置编号", "组件编号"} or re.search(r"关联|对应|别名|简称", query)))
+        if catalog_lookup:
+            exact = [h for h in ranked if field in "".join(h["text"].split())]
+            field_missing = not exact
+            ranked = ranked if exact else []
+        elif field or records:
+            supported = []
+            for hit in ranked:
+                span = (agentic.field_span(query, field, hit["text"]) if field else hit["text"])
+                if span and records:
+                    span = agentic.record_span(records, span)
+                if span:
+                    supported.append(dict(hit, record_span=span))
+            ranked = supported
+            field_missing = bool(field and not ranked)
+            insufficient = bool(records and not ranked)
+        if constraint:
+            ranked = [dict(hit, record_span=span) for hit in ranked
+                      if (span := agentic.constraint_span(constraint, query, hit["text"], hit["filename"]))]
+            insufficient = not ranked
         if plan.route == "table":
             for hit in ranked:
                 if hit.get("element_type") == "table":
@@ -395,9 +452,9 @@ async def search(
         ranked.sort(key=lambda hit: hit["score"], reverse=True)
         # Reserve one result per subgoal before filling the remaining ranks.
         chosen = {}
-        if field and ranked:
-            exact = next(h for h in ranked if field in "".join(h["text"].split()))
-            chosen[exact["id"]] = exact
+        if catalog_lookup and ranked:
+            first = next(h for h in ranked if field in "".join(h["text"].split()))
+            chosen[first["id"]] = first
         if plan.route == "multi_hop":
             for i, part in enumerate(plan.subqueries):
                 matching = [h for h in ranked if part in h["matched_subqueries"]]
@@ -434,8 +491,11 @@ async def search(
         "graph_matches": graph_matches,
         "graph_ms": graph_ms,
         "stop_reason": ("clarify" if plan.route == "clarify" else
+                        "insufficient_support" if insufficient else
                         "missing_field" if field_missing else "evidence" if hits else "no_evidence"),
         "required_field": field,
+        "required_record_terms": list(records),
+        "evidence_constraint": constraint,
         "variant": variant,
         "model": retrieval.EMBEDDING_MODEL,
     }
