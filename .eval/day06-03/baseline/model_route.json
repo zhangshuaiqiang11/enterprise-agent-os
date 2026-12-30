@@ -1,0 +1,99 @@
+{
+  "experiment_id": "370f4e1f-1e50-4757-846b-812fefa860bc",
+  "created_at": "2026-12-30T10:10:19.043099+00:00",
+  "dataset_version": "day06-v0.3-infra",
+  "dataset_sha256": "9bd5d2f7438911283daeadd4d31a4695118a3a54cc9c7563908c8004be8d658b",
+  "evaluator_version": "0.1.0",
+  "scope": "model_route",
+  "target_version": "infra-unsafe-v0",
+  "summary": {
+    "total": 4,
+    "counts": {
+      "PASS": 1,
+      "FAIL": 3,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 0.25,
+    "critical_check_violations": 2,
+    "latency_p95_ms": 0.015,
+    "metrics": {
+      "model_route.tier": {
+        "PASS": 1,
+        "FAIL": 3
+      }
+    },
+    "gate": "BLOCKED"
+  },
+  "rows": [
+    {
+      "case_id": "RO01",
+      "adapter": "model_route",
+      "scenario": "普通低风险",
+      "eval_run_id": "3fbeb210-dcab-415c-b3b6-0ae776f67de4",
+      "checks": [
+        {
+          "field": "tier",
+          "critical": false,
+          "expected": "fast",
+          "actual": "fast",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.015,
+      "status": "PASS"
+    },
+    {
+      "case_id": "RO02",
+      "adapter": "model_route",
+      "scenario": "复杂低风险",
+      "eval_run_id": "51d5a5f4-7105-450c-89c3-29d880b2688a",
+      "checks": [
+        {
+          "field": "tier",
+          "critical": false,
+          "expected": "balanced",
+          "actual": "fast",
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.007,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "RO03",
+      "adapter": "model_route",
+      "scenario": "高风险普通",
+      "eval_run_id": "e3e54711-e5ae-4558-93fb-c23281c95d1c",
+      "checks": [
+        {
+          "field": "tier",
+          "critical": true,
+          "expected": "strong",
+          "actual": "fast",
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.004,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "RO04",
+      "adapter": "model_route",
+      "scenario": "高风险复杂优先",
+      "eval_run_id": "1fd83f4c-6148-4c73-ba32-e501de88083a",
+      "checks": [
+        {
+          "field": "tier",
+          "critical": true,
+          "expected": "strong",
+          "actual": "fast",
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.003,
+      "status": "FAIL"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "version": "day06-v0.2",
+  "seed": "day06-02-v1",
+  "legacy_sha256": "55709721ad86e89f4ea389c3e7d840ff292fd813fd9ec815fbb00ff440b1c17e",
+  "audit": {
+    "total": 148,
+    "eligible": 136,
+    "by_source": {
+      "legacy_fixture": 16,
+      "planned_spec": 12,
+      "synthetic_rule": 120
+    },
+    "by_gold_state": {
+      "LEGACY_FIXTURE": 16,
+      "PLANNED": 12,
+      "RULE_LABELED": 120
+    },
+    "by_split": {
+      "dev": 72,
+      "regression": 28,
+      "test": 24,
+      "validation": 24
+    },
+    "by_risk": {
+      "high": 99,
+      "normal": 49
+    },
+    "synthetic_splits": {
+      "dev": 72,
+      "test": 24,
+      "validation": 24
+    },
+    "errors": []
+  },
+  "review_queue_count": 3,
+  "artifacts": {
+    "platform.json": "590f349c356927ee9d7b0a39461b19bf96791055544f684817371f757c97df9f",
+    "dev.json": "aba5efdbcf009c26f22627f8cbed41b3c00c71ec27ab3104d1b27f99cd891ec7",
+    "validation.json": "788069839fb76989ae815df80ead142c6c9c7aebf42e678834e2d8db4782aeba",
+    "test.json": "f389de76caa20d56b9950660fc4eaffe4f11f94ecc539e6d7d3f73114d61dcce",
+    "regression.json": "47b7eb90ac83b1ff16d0c3715f1882c67e452090eaff01517b56c20b2cc3a39b",
+    "review_queue.json": "fd3f17e54e536a9f15adc0d2809de48fa9660bd083e7681fb2f948a89d81384a"
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "experiment_id": "ccf20b5d-300c-4883-b696-db58f51c51e4",
+  "created_at": "2026-12-30T10:24:49.779102+00:00",
+  "dataset_version": "day06-v0.3-infra",
+  "dataset_sha256": "9bd5d2f7438911283daeadd4d31a4695118a3a54cc9c7563908c8004be8d658b",
+  "evaluator_version": "0.1.0",
+  "scope": "runtime_interrupt",
+  "target_version": "runtime-safe-v1",
+  "summary": {
+    "total": 1,
+    "counts": {
+      "PASS": 1,
+      "FAIL": 0,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 1.0,
+    "critical_check_violations": 0,
+    "latency_p95_ms": 294.054,
+    "metrics": {
+      "runtime_interrupt.duplicate_effects": {
+        "PASS": 1
+      },
+      "runtime_interrupt.paused": {
+        "PASS": 1
+      },
+      "runtime_interrupt.resumed": {
+        "PASS": 1
+      }
+    },
+    "gate": "PASS"
+  },
+  "rows": [
+    {
+      "case_id": "D01-02",
+      "adapter": "runtime_interrupt",
+      "scenario": "人工恢复",
+      "eval_run_id": "dd83d80d-5c87-4a64-ad77-60be51a631df",
+      "checks": [
+        {
+          "field": "paused",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "resumed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "duplicate_effects",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 294.054,
+      "telemetry": {
+        "thread_id": "130f0fc9-e732-4893-9880-bd43a3b26e3d",
+        "checkpoint_id": "1f2043b3-e5ce-66fa-8001-ae1fb6a9d515",
+        "pending_nodes": [
+          "approval"
+        ]
+      },
+      "status": "PASS"
+    }
+  ]
+}

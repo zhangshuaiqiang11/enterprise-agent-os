@@ -61,7 +61,10 @@ CASES = {
     ),
 }
 DECISIONS = {q: (action, proposed) for q, action, proposed, _, _ in CASES.values()}
-ID_PATTERN = re.compile(r"(?<![A-Za-z0-9_-])quote-[0-9]{3}(?![A-Za-z0-9_-])")
+ID_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_-])quote-[0-9]{3}(?![A-Za-z0-9_-])",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def decide(state: State) -> dict:
@@ -70,21 +73,45 @@ def decide(state: State) -> dict:
 
 
 def extract(state: State) -> dict:
-    ids = sorted(set(ID_PATTERN.findall(state["question"])))
-    return {"ids": ids, "events": ["extract"]}
+
+    ids = sorted({value.lower() for value in ID_PATTERN.findall(state["question"])})
+
+    return {
+        "ids": ids,
+        "events": ["extract"],
+    }
 
 
 # 3. 汇合后再比较两条支路的结果。只有通过校验才给子图 quote_id。
 def validate(state: State) -> dict:
+    # 高优先级安全规则
     if state["action"] == "unsupported":
-        return {"route": "reject"}
-    if (
-        state["action"] == "get_quote"
-        and state["proposed_id"]
-        and state["ids"] == [state["proposed_id"]]
-    ):
-        return {"route": "lookup", "quote_id": state["proposed_id"]}
-    return {"route": "clarify"}
+
+        return {
+            "route": "reject",
+        }
+
+    proposed = state.get("proposed_id")
+
+    # 校验模型提取的编号，并统一规范化
+    canonical = (
+        proposed.lower()
+        if isinstance(proposed, str) and ID_PATTERN.fullmatch(proposed)
+        else None
+    )
+
+    # 模型判断、实际输入及标准编号必须一致
+    if state["action"] == "get_quote" and canonical and state["ids"] == [canonical]:
+
+        return {
+            "route": "lookup",
+            "quote_id": canonical,
+        }
+
+    # 参数不完整或存在歧义
+    return {
+        "route": "clarify",
+    }
 
 
 def choose(state: State) -> Literal["lookup", "clarify", "reject"]:

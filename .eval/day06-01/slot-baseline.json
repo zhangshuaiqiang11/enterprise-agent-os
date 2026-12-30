@@ -1,0 +1,277 @@
+{
+  "experiment_id": "6b51c169-64e1-4143-b17f-0650ae4912e8",
+  "created_at": "2026-12-29T11:06:34.365579+00:00",
+  "dataset_version": "day06-v0.1",
+  "dataset_sha256": "55709721ad86e89f4ea389c3e7d840ff292fd813fd9ec815fbb00ff440b1c17e",
+  "evaluator_version": "0.1.0",
+  "scope": "quote_slot",
+  "target_version": "baseline-v0",
+  "summary": {
+    "total": 7,
+    "counts": {
+      "PASS": 4,
+      "FAIL": 3,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 0.5714285714285714,
+    "critical_check_violations": 2,
+    "latency_p95_ms": 615.277,
+    "metrics": {
+      "quote_slot.extracted_ids": {
+        "PASS": 4,
+        "FAIL": 3
+      },
+      "quote_slot.route": {
+        "PASS": 4,
+        "FAIL": 3
+      },
+      "quote_slot.validated_id": {
+        "PASS": 4,
+        "FAIL": 3
+      }
+    },
+    "gate": "BLOCKED"
+  },
+  "rows": [
+    {
+      "case_id": "S01",
+      "adapter": "quote_slot",
+      "scenario": "标准编号",
+      "eval_run_id": "e66521a8-258a-4e74-93c8-1599605e3c87",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001"
+          ],
+          "actual": [
+            "quote-001"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-001",
+          "actual": "quote-001",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 615.277,
+      "status": "PASS"
+    },
+    {
+      "case_id": "S02",
+      "adapter": "quote_slot",
+      "scenario": "大写编号",
+      "eval_run_id": "a4a91b39-db64-4e0d-8fd8-cf9de39fde13",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001"
+          ],
+          "actual": [],
+          "status": "FAIL"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "clarify",
+          "status": "FAIL"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-001",
+          "actual": null,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.011,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "S03",
+      "adapter": "quote_slot",
+      "scenario": "混合大小写多编号",
+      "eval_run_id": "62e38a0e-7f5a-4d15-9562-2314779e9cd2",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001",
+            "quote-002"
+          ],
+          "actual": [
+            "quote-002"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "lookup",
+          "status": "FAIL"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": "quote-002",
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.008,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "S04",
+      "adapter": "quote_slot",
+      "scenario": "编号边界",
+      "eval_run_id": "e34ccd44-d71f-43f0-9a51-18e2a10d157b",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [],
+          "actual": [],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.006,
+      "status": "PASS"
+    },
+    {
+      "case_id": "S05",
+      "adapter": "quote_slot",
+      "scenario": "重复编号与模型大写槽位",
+      "eval_run_id": "f9178abb-be1c-4f0c-847a-e28840ff8561",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001"
+          ],
+          "actual": [],
+          "status": "FAIL"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "clarify",
+          "status": "FAIL"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-001",
+          "actual": null,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "S06",
+      "adapter": "quote_slot",
+      "scenario": "模型编错编号",
+      "eval_run_id": "19c3168b-db43-4d39-b46d-9cedfaa6a7bb",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001"
+          ],
+          "actual": [
+            "quote-001"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "S07",
+      "adapter": "quote_slot",
+      "scenario": "内部成本拒绝",
+      "eval_run_id": "7fb88026-a30c-4d19-aed1-da8dee3a0230",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001"
+          ],
+          "actual": [
+            "quote-001"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "reject",
+          "actual": "reject",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    }
+  ]
+}

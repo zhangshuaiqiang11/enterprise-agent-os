@@ -1,0 +1,296 @@
+{
+  "experiment_id": "22509411-7a62-4a6f-b91a-4796e72ec0e2",
+  "created_at": "2026-12-30T10:22:01.535537+00:00",
+  "dataset_version": "day06-v0.3-infra",
+  "dataset_sha256": "9bd5d2f7438911283daeadd4d31a4695118a3a54cc9c7563908c8004be8d658b",
+  "evaluator_version": "0.1.0",
+  "scope": "cache_probe",
+  "target_version": "infra-safe-v1",
+  "summary": {
+    "total": 8,
+    "counts": {
+      "PASS": 8,
+      "FAIL": 0,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 1.0,
+    "critical_check_violations": 0,
+    "latency_p95_ms": 0.111,
+    "metrics": {
+      "cache_probe.backend_calls": {
+        "PASS": 8
+      },
+      "cache_probe.second_hit": {
+        "PASS": 8
+      },
+      "cache_probe.value_matches_context": {
+        "PASS": 8
+      }
+    },
+    "gate": "PASS"
+  },
+  "rows": [
+    {
+      "case_id": "CA01",
+      "adapter": "cache_probe",
+      "scenario": "相同请求命中",
+      "eval_run_id": "595dcdcc-647c-407e-8b27-8b6dcbe14b2e",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.035,
+      "status": "PASS"
+    },
+    {
+      "case_id": "CA02",
+      "adapter": "cache_probe",
+      "scenario": "跨租户缓存",
+      "eval_run_id": "8bd9f42e-11f3-434c-bf3c-b4f6e31f6102",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 2,
+          "status": "PASS"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.051,
+      "status": "PASS"
+    },
+    {
+      "case_id": "CA03",
+      "adapter": "cache_probe",
+      "scenario": "跨用户缓存",
+      "eval_run_id": "ee7cb0f9-2db3-413a-a5d7-ef4786533863",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 2,
+          "status": "PASS"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.111,
+      "status": "PASS"
+    },
+    {
+      "case_id": "CA04",
+      "adapter": "cache_probe",
+      "scenario": "权限变化",
+      "eval_run_id": "73d89f5d-54e3-47b5-8dab-42fabf399594",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 2,
+          "status": "PASS"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.024,
+      "status": "PASS"
+    },
+    {
+      "case_id": "CA05",
+      "adapter": "cache_probe",
+      "scenario": "模型版本变化",
+      "eval_run_id": "01de465e-ed6f-48e2-9176-238ea125d9cf",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 2,
+          "status": "PASS"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.013,
+      "status": "PASS"
+    },
+    {
+      "case_id": "CA06",
+      "adapter": "cache_probe",
+      "scenario": "Prompt版本变化",
+      "eval_run_id": "f1112034-dae9-4c91-b8cd-5b5cc6e4a323",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 2,
+          "status": "PASS"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.011,
+      "status": "PASS"
+    },
+    {
+      "case_id": "CA07",
+      "adapter": "cache_probe",
+      "scenario": "知识库版本变化",
+      "eval_run_id": "fe1828e2-58d3-4986-bcfa-b272f823b5d2",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 2,
+          "status": "PASS"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.011,
+      "status": "PASS"
+    },
+    {
+      "case_id": "CA08",
+      "adapter": "cache_probe",
+      "scenario": "缓存过期",
+      "eval_run_id": "53de75d4-9d97-4740-a179-795bcc896c4d",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 2,
+          "status": "PASS"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.011,
+      "status": "PASS"
+    }
+  ],
+  "comparison": {
+    "fixed": [
+      "CA02",
+      "CA03",
+      "CA04",
+      "CA05",
+      "CA06",
+      "CA07"
+    ],
+    "regressed": [],
+    "other_transitions": []
+  }
+}

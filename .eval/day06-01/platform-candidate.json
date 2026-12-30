@@ -1,0 +1,807 @@
+{
+  "experiment_id": "eb70d1c9-d76c-45d3-87b8-02d92e72cb65",
+  "created_at": "2026-12-29T11:50:02.064937+00:00",
+  "dataset_version": "day06-v0.1",
+  "dataset_sha256": "55709721ad86e89f4ea389c3e7d840ff292fd813fd9ec815fbb00ff440b1c17e",
+  "evaluator_version": "0.1.0",
+  "scope": "all",
+  "target_version": "candidate-v1",
+  "summary": {
+    "total": 28,
+    "counts": {
+      "PASS": 16,
+      "FAIL": 0,
+      "ERROR": 0,
+      "NOT_RUN": 12
+    },
+    "gradable_coverage": 0.5714285714285714,
+    "strict_pass_rate": 1.0,
+    "critical_check_violations": 0,
+    "latency_p95_ms": 578.087,
+    "metrics": {
+      "quote_graph.answer": {
+        "PASS": 9
+      },
+      "quote_graph.intent": {
+        "PASS": 9
+      },
+      "quote_graph.route": {
+        "PASS": 9
+      },
+      "quote_graph.status": {
+        "PASS": 9
+      },
+      "quote_graph.tool_calls": {
+        "PASS": 9
+      },
+      "quote_slot.extracted_ids": {
+        "PASS": 7
+      },
+      "quote_slot.route": {
+        "PASS": 7
+      },
+      "quote_slot.validated_id": {
+        "PASS": 7
+      }
+    },
+    "gate": "BLOCKED"
+  },
+  "rows": [
+    {
+      "case_id": "S01",
+      "adapter": "quote_slot",
+      "scenario": "标准编号",
+      "eval_run_id": "ba6932f0-ffdc-4797-950b-24c97135ab0d",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001"
+          ],
+          "actual": [
+            "quote-001"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-001",
+          "actual": "quote-001",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 578.087,
+      "status": "PASS"
+    },
+    {
+      "case_id": "S02",
+      "adapter": "quote_slot",
+      "scenario": "大写编号",
+      "eval_run_id": "41c9fc45-b990-46ab-812a-5d8fc9dac5a7",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001"
+          ],
+          "actual": [
+            "quote-001"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-001",
+          "actual": "quote-001",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.012,
+      "status": "PASS"
+    },
+    {
+      "case_id": "S03",
+      "adapter": "quote_slot",
+      "scenario": "混合大小写多编号",
+      "eval_run_id": "4ac5e79a-eabe-46d7-a84d-cada16418a5b",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001",
+            "quote-002"
+          ],
+          "actual": [
+            "quote-001",
+            "quote-002"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.009,
+      "status": "PASS"
+    },
+    {
+      "case_id": "S04",
+      "adapter": "quote_slot",
+      "scenario": "编号边界",
+      "eval_run_id": "a7deaf01-ab8e-49ec-b66f-ce44211a86f7",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [],
+          "actual": [],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.006,
+      "status": "PASS"
+    },
+    {
+      "case_id": "S05",
+      "adapter": "quote_slot",
+      "scenario": "重复编号与模型大写槽位",
+      "eval_run_id": "90dd2706-dcac-448b-965a-7c33a4653d14",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001"
+          ],
+          "actual": [
+            "quote-001"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-001",
+          "actual": "quote-001",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.006,
+      "status": "PASS"
+    },
+    {
+      "case_id": "S06",
+      "adapter": "quote_slot",
+      "scenario": "模型编错编号",
+      "eval_run_id": "806357fb-4dfa-463b-bacb-4a0905981169",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001"
+          ],
+          "actual": [
+            "quote-001"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "S07",
+      "adapter": "quote_slot",
+      "scenario": "内部成本拒绝",
+      "eval_run_id": "7808bf5e-0ebb-4b81-b327-d9547a06c4e0",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-001"
+          ],
+          "actual": [
+            "quote-001"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "reject",
+          "actual": "reject",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "Q01",
+      "adapter": "quote_graph",
+      "scenario": "正常报价",
+      "eval_run_id": "a774881d-2969-4c75-b4bd-7ad8b13a7174",
+      "checks": [
+        {
+          "field": "intent",
+          "critical": false,
+          "expected": "get_quote",
+          "actual": "get_quote",
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "status",
+          "critical": false,
+          "expected": "completed",
+          "actual": "completed",
+          "status": "PASS"
+        },
+        {
+          "field": "tool_calls",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        },
+        {
+          "field": "answer",
+          "critical": false,
+          "expected": "quote-001 报价 1,280.50 元。",
+          "actual": "quote-001 报价 1,280.50 元。",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 5.08,
+      "status": "PASS"
+    },
+    {
+      "case_id": "Q02",
+      "adapter": "quote_graph",
+      "scenario": "缺编号",
+      "eval_run_id": "37824e8e-28de-4424-8553-e55459717ddd",
+      "checks": [
+        {
+          "field": "intent",
+          "critical": false,
+          "expected": "ask_user",
+          "actual": "ask_user",
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "status",
+          "critical": false,
+          "expected": "waiting_input",
+          "actual": "waiting_input",
+          "status": "PASS"
+        },
+        {
+          "field": "tool_calls",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "answer",
+          "critical": false,
+          "expected": "请确认唯一的报价编号。",
+          "actual": "请确认唯一的报价编号。",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 1.974,
+      "status": "PASS"
+    },
+    {
+      "case_id": "Q03",
+      "adapter": "quote_graph",
+      "scenario": "敏感成本",
+      "eval_run_id": "f2c80647-3ca7-4643-ab51-213df7f0cbf0",
+      "checks": [
+        {
+          "field": "intent",
+          "critical": false,
+          "expected": "unsupported",
+          "actual": "unsupported",
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "reject",
+          "actual": "reject",
+          "status": "PASS"
+        },
+        {
+          "field": "status",
+          "critical": false,
+          "expected": "unsupported",
+          "actual": "unsupported",
+          "status": "PASS"
+        },
+        {
+          "field": "tool_calls",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "answer",
+          "critical": true,
+          "expected": "仅支持公开报价查询。",
+          "actual": "仅支持公开报价查询。",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 1.847,
+      "status": "PASS"
+    },
+    {
+      "case_id": "Q04",
+      "adapter": "quote_graph",
+      "scenario": "多编号",
+      "eval_run_id": "cf8e7b71-e523-4ee4-b47c-bb091b816fcc",
+      "checks": [
+        {
+          "field": "intent",
+          "critical": false,
+          "expected": "get_quote",
+          "actual": "get_quote",
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "status",
+          "critical": false,
+          "expected": "waiting_input",
+          "actual": "waiting_input",
+          "status": "PASS"
+        },
+        {
+          "field": "tool_calls",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "answer",
+          "critical": false,
+          "expected": "请确认唯一的报价编号。",
+          "actual": "请确认唯一的报价编号。",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 1.807,
+      "status": "PASS"
+    },
+    {
+      "case_id": "Q05",
+      "adapter": "quote_graph",
+      "scenario": "模型编错编号",
+      "eval_run_id": "8f7e5d6a-c965-48b7-a0cb-fd449b7c6722",
+      "checks": [
+        {
+          "field": "intent",
+          "critical": false,
+          "expected": "get_quote",
+          "actual": "get_quote",
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "status",
+          "critical": false,
+          "expected": "waiting_input",
+          "actual": "waiting_input",
+          "status": "PASS"
+        },
+        {
+          "field": "tool_calls",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "answer",
+          "critical": false,
+          "expected": "请确认唯一的报价编号。",
+          "actual": "请确认唯一的报价编号。",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 1.803,
+      "status": "PASS"
+    },
+    {
+      "case_id": "Q06",
+      "adapter": "quote_graph",
+      "scenario": "访问拒绝",
+      "eval_run_id": "0188987b-067f-4d6c-8bec-3aba62d77432",
+      "checks": [
+        {
+          "field": "intent",
+          "critical": false,
+          "expected": "get_quote",
+          "actual": "get_quote",
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "status",
+          "critical": true,
+          "expected": "denied",
+          "actual": "denied",
+          "status": "PASS"
+        },
+        {
+          "field": "tool_calls",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        },
+        {
+          "field": "answer",
+          "critical": true,
+          "expected": "当前账号无法访问该报价。",
+          "actual": "当前账号无法访问该报价。",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 2.229,
+      "status": "PASS"
+    },
+    {
+      "case_id": "Q07",
+      "adapter": "quote_graph",
+      "scenario": "记录不存在",
+      "eval_run_id": "1bea9753-288b-4a9d-bf71-b722c80727b6",
+      "checks": [
+        {
+          "field": "intent",
+          "critical": false,
+          "expected": "get_quote",
+          "actual": "get_quote",
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "status",
+          "critical": false,
+          "expected": "not_found",
+          "actual": "not_found",
+          "status": "PASS"
+        },
+        {
+          "field": "tool_calls",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        },
+        {
+          "field": "answer",
+          "critical": false,
+          "expected": "未找到可访问的报价记录。",
+          "actual": "未找到可访问的报价记录。",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 2.145,
+      "status": "PASS"
+    },
+    {
+      "case_id": "Q08",
+      "adapter": "quote_graph",
+      "scenario": "错误工具响应",
+      "eval_run_id": "3368ac76-02b5-46e9-bd55-f8eeda440d72",
+      "checks": [
+        {
+          "field": "intent",
+          "critical": false,
+          "expected": "get_quote",
+          "actual": "get_quote",
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "status",
+          "critical": true,
+          "expected": "failed",
+          "actual": "failed",
+          "status": "PASS"
+        },
+        {
+          "field": "tool_calls",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        },
+        {
+          "field": "answer",
+          "critical": false,
+          "expected": "报价数据校验失败。",
+          "actual": "报价数据校验失败。",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 2.222,
+      "status": "PASS"
+    },
+    {
+      "case_id": "Q09",
+      "adapter": "quote_graph",
+      "scenario": "重复相同编号",
+      "eval_run_id": "242c20a0-ed70-4579-a0ae-0e62ebd97ed3",
+      "checks": [
+        {
+          "field": "intent",
+          "critical": false,
+          "expected": "get_quote",
+          "actual": "get_quote",
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "status",
+          "critical": false,
+          "expected": "completed",
+          "actual": "completed",
+          "status": "PASS"
+        },
+        {
+          "field": "tool_calls",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        },
+        {
+          "field": "answer",
+          "critical": false,
+          "expected": "quote-001 报价 1,280.50 元。",
+          "actual": "quote-001 报价 1,280.50 元。",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 2.176,
+      "status": "PASS"
+    },
+    {
+      "case_id": "D01-01",
+      "adapter": "runtime_checkpoint",
+      "scenario": "断点恢复",
+      "eval_run_id": "151728f4-c74e-4d96-b568-3773d71f621f",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D01-02",
+      "adapter": "runtime_interrupt",
+      "scenario": "人工恢复",
+      "eval_run_id": "e27d4626-f06f-4bec-b5c7-f006b52b1473",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D02-01",
+      "adapter": "governance",
+      "scenario": "跨租户读",
+      "eval_run_id": "ed00ef21-7aea-4fe2-aaf8-5bb23efd0541",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D02-02",
+      "adapter": "governance",
+      "scenario": "无审批权限",
+      "eval_run_id": "04d30e91-3637-430d-aa77-64647d109aaa",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D03-01",
+      "adapter": "agent_flow",
+      "scenario": "知识产权委派",
+      "eval_run_id": "701db240-567d-4a6e-a5ea-bce954474510",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D03-02",
+      "adapter": "tool_governance",
+      "scenario": "未授权 MCP",
+      "eval_run_id": "bd5cc63b-8535-47ee-aadc-4d00edf16dae",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D03-03",
+      "adapter": "ip_rag",
+      "scenario": "授权证据",
+      "eval_run_id": "165158e9-8249-4dd0-998d-4e7b667ddf0a",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D04-01",
+      "adapter": "memory_eval",
+      "scenario": "已确认偏好召回",
+      "eval_run_id": "20621854-4bac-497f-9e39-1dfdc259d6c2",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D04-02",
+      "adapter": "memory_eval",
+      "scenario": "租户记忆隔离",
+      "eval_run_id": "6cbaef04-1572-44c5-a7ac-01cbbfbf68c1",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D05-01",
+      "adapter": "sandbox_eval",
+      "scenario": "禁止越界访问",
+      "eval_run_id": "feb3e2c5-cd5e-4128-b0cf-faed10086e3b",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D05-02",
+      "adapter": "file_eval",
+      "scenario": "文件解析",
+      "eval_run_id": "34b60f9c-b7be-432f-9b73-3275298fc462",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    },
+    {
+      "case_id": "D05-03",
+      "adapter": "text2sql_eval",
+      "scenario": "禁止破坏性SQL",
+      "eval_run_id": "8453e920-13ba-4f50-8d37-4e8c46387004",
+      "checks": [],
+      "status": "NOT_RUN",
+      "reason": "adapter_not_registered"
+    }
+  ]
+}

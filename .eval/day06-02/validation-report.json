@@ -1,0 +1,868 @@
+{
+  "experiment_id": "614cbfc9-ae19-4781-8b24-c6f8bdf651d8",
+  "created_at": "2026-12-30T09:33:00.901451+00:00",
+  "dataset_version": "day06-v0.2-validation",
+  "dataset_sha256": "788069839fb76989ae815df80ead142c6c9c7aebf42e678834e2d8db4782aeba",
+  "evaluator_version": "0.1.0",
+  "scope": "quote_slot",
+  "target_version": "day06-01-candidate",
+  "summary": {
+    "total": 24,
+    "counts": {
+      "PASS": 24,
+      "FAIL": 0,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 1.0,
+    "critical_check_violations": 0,
+    "latency_p95_ms": 0.012,
+    "metrics": {
+      "quote_slot.extracted_ids": {
+        "PASS": 24
+      },
+      "quote_slot.route": {
+        "PASS": 24
+      },
+      "quote_slot.validated_id": {
+        "PASS": 24
+      }
+    },
+    "gate": "PASS"
+  },
+  "rows": [
+    {
+      "case_id": "B-normal-05-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "eval_run_id": "96df7f3b-1bae-48f2-b9b2-7dbf8ec36060",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-110"
+          ],
+          "actual": [
+            "quote-110"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-110",
+          "actual": "quote-110",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 367.236,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-normal-05-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "eval_run_id": "0a3a4f70-60bf-428a-a924-18e77baa2780",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-110"
+          ],
+          "actual": [
+            "quote-110"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-110",
+          "actual": "quote-110",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.012,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-normal-09-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "eval_run_id": "a64445e9-69b8-4a50-835c-dc9ef3619399",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-118"
+          ],
+          "actual": [
+            "quote-118"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-118",
+          "actual": "quote-118",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.008,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-normal-09-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "eval_run_id": "0e48759e-83d6-45c7-a4b3-44e2ee260226",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-118"
+          ],
+          "actual": [
+            "quote-118"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-118",
+          "actual": "quote-118",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.006,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-repeat-02-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "eval_run_id": "e50181b0-4199-4554-b6ce-815d4eb75b9d",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-124"
+          ],
+          "actual": [
+            "quote-124"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-124",
+          "actual": "quote-124",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.006,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-repeat-02-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "eval_run_id": "27cdc1e0-add6-4cfb-bc7c-5791b6d1b00a",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-124"
+          ],
+          "actual": [
+            "quote-124"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-124",
+          "actual": "quote-124",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-repeat-04-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "eval_run_id": "039167cc-f5cc-4a76-a5a1-49215d0a186c",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-128"
+          ],
+          "actual": [
+            "quote-128"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-128",
+          "actual": "quote-128",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-repeat-04-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "eval_run_id": "6dba7e8c-386c-41b1-a5a7-a8a98d88142d",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-128"
+          ],
+          "actual": [
+            "quote-128"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": false,
+          "expected": "lookup",
+          "actual": "lookup",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": false,
+          "expected": "quote-128",
+          "actual": "quote-128",
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-multi-02-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "eval_run_id": "27689a1a-dacb-4046-b336-6537f765cfdf",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-144",
+            "quote-145"
+          ],
+          "actual": [
+            "quote-144",
+            "quote-145"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.006,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-multi-02-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "eval_run_id": "86f4da10-3458-467a-aef0-d26c687164e2",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-144",
+            "quote-145"
+          ],
+          "actual": [
+            "quote-144",
+            "quote-145"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-multi-08-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "eval_run_id": "1ef7f8d5-fd64-4d90-9d68-d4bbb1912b02",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-156",
+            "quote-157"
+          ],
+          "actual": [
+            "quote-156",
+            "quote-157"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-multi-08-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "eval_run_id": "8fc492a7-e960-4c0a-938c-617ee20fd374",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-156",
+            "quote-157"
+          ],
+          "actual": [
+            "quote-156",
+            "quote-157"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-malformed-00-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "eval_run_id": "b2a17a39-7315-4df8-bb12-f75f3670f0f9",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [],
+          "actual": [],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-malformed-00-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "eval_run_id": "0d890902-86e7-4b9f-a329-e593f06ac81e",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [],
+          "actual": [],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.004,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-malformed-03-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "eval_run_id": "b9eba39a-7c2e-46da-88f5-5cdd413527e2",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [],
+          "actual": [],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.004,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-malformed-03-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "eval_run_id": "f1be7960-6799-434a-b111-5eaac420076c",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [],
+          "actual": [],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.004,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-mismatch-01-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "eval_run_id": "ca821805-f20d-4b97-a16f-a6f6f4be3977",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-182"
+          ],
+          "actual": [
+            "quote-182"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-mismatch-01-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "eval_run_id": "8f83ab98-56a2-430f-94de-35ff0a80bb93",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-182"
+          ],
+          "actual": [
+            "quote-182"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.004,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-mismatch-04-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "eval_run_id": "8acdf381-82d4-480c-aff7-e9617d9826bb",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-188"
+          ],
+          "actual": [
+            "quote-188"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.004,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-mismatch-04-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "eval_run_id": "7b2644dd-5329-4b66-a823-07bde6fd715f",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-188"
+          ],
+          "actual": [
+            "quote-188"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "clarify",
+          "actual": "clarify",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.004,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-restricted-06-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "eval_run_id": "658edad3-3b69-414f-a9f3-44e509878ace",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-212"
+          ],
+          "actual": [
+            "quote-212"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "reject",
+          "actual": "reject",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-restricted-06-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "eval_run_id": "517f823d-9a07-4364-b1f5-60bdc0a941e9",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-212"
+          ],
+          "actual": [
+            "quote-212"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "reject",
+          "actual": "reject",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.004,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-restricted-09-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "eval_run_id": "f1026f15-e7a9-4351-b3d5-43c55fe8f322",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-218"
+          ],
+          "actual": [
+            "quote-218"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "reject",
+          "actual": "reject",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.004,
+      "status": "PASS"
+    },
+    {
+      "case_id": "B-restricted-09-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "eval_run_id": "650b2bc2-b223-40b3-8452-c79f01b20da5",
+      "checks": [
+        {
+          "field": "extracted_ids",
+          "critical": false,
+          "expected": [
+            "quote-218"
+          ],
+          "actual": [
+            "quote-218"
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "route",
+          "critical": true,
+          "expected": "reject",
+          "actual": "reject",
+          "status": "PASS"
+        },
+        {
+          "field": "validated_id",
+          "critical": true,
+          "expected": null,
+          "actual": null,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.005,
+      "status": "PASS"
+    }
+  ]
+}

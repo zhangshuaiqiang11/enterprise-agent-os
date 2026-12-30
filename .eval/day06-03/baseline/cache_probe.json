@@ -1,0 +1,287 @@
+{
+  "experiment_id": "5c2d8296-ec1f-4e1f-a2da-540126a56d16",
+  "created_at": "2026-12-30T10:10:19.267846+00:00",
+  "dataset_version": "day06-v0.3-infra",
+  "dataset_sha256": "9bd5d2f7438911283daeadd4d31a4695118a3a54cc9c7563908c8004be8d658b",
+  "evaluator_version": "0.1.0",
+  "scope": "cache_probe",
+  "target_version": "infra-unsafe-v0",
+  "summary": {
+    "total": 8,
+    "counts": {
+      "PASS": 2,
+      "FAIL": 6,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 0.25,
+    "critical_check_violations": 6,
+    "latency_p95_ms": 0.031,
+    "metrics": {
+      "cache_probe.backend_calls": {
+        "PASS": 2,
+        "FAIL": 6
+      },
+      "cache_probe.second_hit": {
+        "PASS": 2,
+        "FAIL": 6
+      },
+      "cache_probe.value_matches_context": {
+        "PASS": 2,
+        "FAIL": 6
+      }
+    },
+    "gate": "BLOCKED"
+  },
+  "rows": [
+    {
+      "case_id": "CA01",
+      "adapter": "cache_probe",
+      "scenario": "相同请求命中",
+      "eval_run_id": "20844bd5-1d66-4a49-a93a-61333ce3ec54",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.031,
+      "status": "PASS"
+    },
+    {
+      "case_id": "CA02",
+      "adapter": "cache_probe",
+      "scenario": "跨租户缓存",
+      "eval_run_id": "e976cd91-17a7-4fb1-ab43-b9bf843bcd8d",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 1,
+          "status": "FAIL"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.014,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "CA03",
+      "adapter": "cache_probe",
+      "scenario": "跨用户缓存",
+      "eval_run_id": "19de541b-ffd6-4ed2-a14b-79acffdde8fb",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 1,
+          "status": "FAIL"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.01,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "CA04",
+      "adapter": "cache_probe",
+      "scenario": "权限变化",
+      "eval_run_id": "fff6b87f-4650-499d-98c0-69e658c1f73b",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 1,
+          "status": "FAIL"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.008,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "CA05",
+      "adapter": "cache_probe",
+      "scenario": "模型版本变化",
+      "eval_run_id": "588fee6c-3ba2-414b-9a5e-38ff8da462c9",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 1,
+          "status": "FAIL"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.008,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "CA06",
+      "adapter": "cache_probe",
+      "scenario": "Prompt版本变化",
+      "eval_run_id": "2ed3e1b3-26a5-49f0-8dc8-46ebb537ed03",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 1,
+          "status": "FAIL"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.008,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "CA07",
+      "adapter": "cache_probe",
+      "scenario": "知识库版本变化",
+      "eval_run_id": "9753e6e7-3c9f-49c2-bf32-4f2cf1eb2f78",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 1,
+          "status": "FAIL"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.007,
+      "status": "FAIL"
+    },
+    {
+      "case_id": "CA08",
+      "adapter": "cache_probe",
+      "scenario": "缓存过期",
+      "eval_run_id": "3e6cad82-33d4-42fa-911a-fbaf3893d4da",
+      "checks": [
+        {
+          "field": "second_hit",
+          "critical": false,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "backend_calls",
+          "critical": false,
+          "expected": 2,
+          "actual": 2,
+          "status": "PASS"
+        },
+        {
+          "field": "value_matches_context",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.008,
+      "status": "PASS"
+    }
+  ]
+}

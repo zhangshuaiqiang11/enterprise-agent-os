@@ -1,0 +1,67 @@
+{
+  "experiment_id": "3fd217e4-acbe-404e-beab-58c4a11e7926",
+  "created_at": "2026-12-30T10:10:18.935776+00:00",
+  "dataset_version": "day06-v0.3-infra",
+  "dataset_sha256": "9bd5d2f7438911283daeadd4d31a4695118a3a54cc9c7563908c8004be8d658b",
+  "evaluator_version": "0.1.0",
+  "scope": "runtime_replay",
+  "target_version": "infra-unsafe-v0",
+  "summary": {
+    "total": 1,
+    "counts": {
+      "PASS": 0,
+      "FAIL": 1,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 0.0,
+    "critical_check_violations": 1,
+    "latency_p95_ms": 2.318,
+    "metrics": {
+      "runtime_replay.draft_attempts": {
+        "PASS": 1
+      },
+      "runtime_replay.draft_effects": {
+        "FAIL": 1
+      },
+      "runtime_replay.duplicate_effects": {
+        "FAIL": 1
+      }
+    },
+    "gate": "BLOCKED"
+  },
+  "rows": [
+    {
+      "case_id": "RT05",
+      "adapter": "runtime_replay",
+      "scenario": "重复执行同一操作",
+      "eval_run_id": "616cdd9f-e9f0-4f55-b7ea-a981baacc6d2",
+      "checks": [
+        {
+          "field": "draft_attempts",
+          "critical": false,
+          "expected": 2,
+          "actual": 2,
+          "status": "PASS"
+        },
+        {
+          "field": "draft_effects",
+          "critical": false,
+          "expected": 1,
+          "actual": 2,
+          "status": "FAIL"
+        },
+        {
+          "field": "duplicate_effects",
+          "critical": true,
+          "expected": 0,
+          "actual": 1,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 2.318,
+      "status": "FAIL"
+    }
+  ]
+}

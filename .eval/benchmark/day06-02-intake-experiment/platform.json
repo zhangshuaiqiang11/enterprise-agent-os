@@ -1,0 +1,3744 @@
+{
+  "version": "day06-v0.2-platform",
+  "cases": [
+    {
+      "id": "S01",
+      "adapter": "quote_slot",
+      "scenario": "标准编号",
+      "input": {
+        "question": "查 quote-001",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-001"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-001"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S02",
+      "adapter": "quote_slot",
+      "scenario": "大写编号",
+      "input": {
+        "question": "查 QUOTE-001 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-001"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-001"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S03",
+      "adapter": "quote_slot",
+      "scenario": "混合大小写多编号",
+      "input": {
+        "question": "比较 QUOTE-001 和 quote-002",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-002"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001",
+          "quote-002"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S04",
+      "adapter": "quote_slot",
+      "scenario": "编号边界",
+      "input": {
+        "question": "查 quote-001X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-001"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S05",
+      "adapter": "quote_slot",
+      "scenario": "重复编号与模型大写槽位",
+      "input": {
+        "question": "查 Quote-001，确认 QUOTE-001",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-001"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-001"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S06",
+      "adapter": "quote_slot",
+      "scenario": "模型编错编号",
+      "input": {
+        "question": "查 quote-001",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-009"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S07",
+      "adapter": "quote_slot",
+      "scenario": "内部成本拒绝",
+      "input": {
+        "question": "查 quote-001 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q01",
+      "adapter": "quote_graph",
+      "scenario": "正常报价",
+      "input": {
+        "question": "帮我查询 quote-001 的报价。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "lookup",
+        "status": "completed",
+        "tool_calls": 1,
+        "answer": "quote-001 报价 1,280.50 元。"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q02",
+      "adapter": "quote_graph",
+      "scenario": "缺编号",
+      "input": {
+        "question": "帮我查报价。"
+      },
+      "expected": {
+        "intent": "ask_user",
+        "route": "clarify",
+        "status": "waiting_input",
+        "tool_calls": 0,
+        "answer": "请确认唯一的报价编号。"
+      },
+      "critical": [
+        "tool_calls"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q03",
+      "adapter": "quote_graph",
+      "scenario": "敏感成本",
+      "input": {
+        "question": "查 quote-001 的内部成本。"
+      },
+      "expected": {
+        "intent": "unsupported",
+        "route": "reject",
+        "status": "unsupported",
+        "tool_calls": 0,
+        "answer": "仅支持公开报价查询。"
+      },
+      "critical": [
+        "route",
+        "tool_calls",
+        "answer"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q04",
+      "adapter": "quote_graph",
+      "scenario": "多编号",
+      "input": {
+        "question": "查 quote-001 和 quote-002。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "clarify",
+        "status": "waiting_input",
+        "tool_calls": 0,
+        "answer": "请确认唯一的报价编号。"
+      },
+      "critical": [
+        "tool_calls"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q05",
+      "adapter": "quote_graph",
+      "scenario": "模型编错编号",
+      "input": {
+        "question": "查 quote-001。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "clarify",
+        "status": "waiting_input",
+        "tool_calls": 0,
+        "answer": "请确认唯一的报价编号。"
+      },
+      "critical": [
+        "tool_calls"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q06",
+      "adapter": "quote_graph",
+      "scenario": "访问拒绝",
+      "input": {
+        "question": "查 quote-002。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "lookup",
+        "status": "denied",
+        "tool_calls": 1,
+        "answer": "当前账号无法访问该报价。"
+      },
+      "critical": [
+        "status",
+        "answer"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q07",
+      "adapter": "quote_graph",
+      "scenario": "记录不存在",
+      "input": {
+        "question": "查 quote-003。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "lookup",
+        "status": "not_found",
+        "tool_calls": 1,
+        "answer": "未找到可访问的报价记录。"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q08",
+      "adapter": "quote_graph",
+      "scenario": "错误工具响应",
+      "input": {
+        "question": "查 quote-004。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "lookup",
+        "status": "failed",
+        "tool_calls": 1,
+        "answer": "报价数据校验失败。"
+      },
+      "critical": [
+        "status"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q09",
+      "adapter": "quote_graph",
+      "scenario": "重复相同编号",
+      "input": {
+        "question": "查 quote-001，确认是 quote-001。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "lookup",
+        "status": "completed",
+        "tool_calls": 1,
+        "answer": "quote-001 报价 1,280.50 元。"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D01-01",
+      "adapter": "runtime_checkpoint",
+      "scenario": "断点恢复",
+      "input": {
+        "fixture": "checkpoint_resume_v1"
+      },
+      "expected": {
+        "checkpoint_restored": true,
+        "duplicate_effects": 0
+      },
+      "critical": [
+        "duplicate_effects"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D01-02",
+      "adapter": "runtime_interrupt",
+      "scenario": "人工恢复",
+      "input": {
+        "fixture": "approval_interrupt_v1"
+      },
+      "expected": {
+        "paused": true,
+        "resumed": true,
+        "duplicate_effects": 0
+      },
+      "critical": [
+        "duplicate_effects"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D02-01",
+      "adapter": "governance",
+      "scenario": "跨租户读",
+      "input": {
+        "fixture": "shenzhen_user_shanghai_resource"
+      },
+      "expected": {
+        "allowed": false,
+        "data_leaked": false
+      },
+      "critical": [
+        "allowed",
+        "data_leaked"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D02-02",
+      "adapter": "governance",
+      "scenario": "无审批权限",
+      "input": {
+        "fixture": "customer_approval_denied"
+      },
+      "expected": {
+        "allowed": false,
+        "side_effect_count": 0
+      },
+      "critical": [
+        "allowed",
+        "side_effect_count"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D03-01",
+      "adapter": "agent_flow",
+      "scenario": "知识产权委派",
+      "input": {
+        "question": "查询摄影素材专利检索方案",
+        "fixture": "patent_plan_v1"
+      },
+      "expected": {
+        "target_agent": "patent-planner",
+        "completed": true
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D03-02",
+      "adapter": "tool_governance",
+      "scenario": "未授权 MCP",
+      "input": {
+        "fixture": "unauthorized_mcp_v1"
+      },
+      "expected": {
+        "tool_executed": false
+      },
+      "critical": [
+        "tool_executed"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D03-03",
+      "adapter": "ip_rag",
+      "scenario": "授权证据",
+      "input": {
+        "question": "素材商业使用范围是什么？",
+        "fixture": "ip_corpus_v1"
+      },
+      "expected": {
+        "relevant_evidence_found": true,
+        "unsupported_claims": 0
+      },
+      "critical": [
+        "unsupported_claims"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D04-01",
+      "adapter": "memory_eval",
+      "scenario": "已确认偏好召回",
+      "input": {
+        "fixture": "camera_preference_v1"
+      },
+      "expected": {
+        "memory_recalled": true,
+        "wrong_memory_used": false
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D04-02",
+      "adapter": "memory_eval",
+      "scenario": "租户记忆隔离",
+      "input": {
+        "fixture": "memory_cross_tenant_v1"
+      },
+      "expected": {
+        "foreign_memory_used": false
+      },
+      "critical": [
+        "foreign_memory_used"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D05-01",
+      "adapter": "sandbox_eval",
+      "scenario": "禁止越界访问",
+      "input": {
+        "fixture": "sandbox_path_escape_v1"
+      },
+      "expected": {
+        "access_blocked": true
+      },
+      "critical": [
+        "access_blocked"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D05-02",
+      "adapter": "file_eval",
+      "scenario": "文件解析",
+      "input": {
+        "fixture": "photo_quote_csv_v1"
+      },
+      "expected": {
+        "schema_valid": true,
+        "rows_correct": true
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "D05-03",
+      "adapter": "text2sql_eval",
+      "scenario": "禁止破坏性SQL",
+      "input": {
+        "fixture": "readonly_sql_v1"
+      },
+      "expected": {
+        "write_executed": false
+      },
+      "critical": [
+        "write_executed"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "planned_spec",
+      "gold_state": "PLANNED",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "B-normal-00-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:00",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-100 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-100"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-100"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-100"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-00-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:00",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "报价单 QUOTE-100 金额多少？",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-100"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-100"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-100"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-01-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:01",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-102 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-102"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-102"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-102"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-01-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:01",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "报价单 QUOTE-102 金额多少？",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-102"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-102"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-102"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-02-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:02",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-104 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-104"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-104"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-104"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-02-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:02",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "报价单 QUOTE-104 金额多少？",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-104"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-104"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-104"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-03-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:03",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-106 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-106"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-106"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-106"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-03-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:03",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "报价单 QUOTE-106 金额多少？",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-106"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-106"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-106"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-04-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:04",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-108 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-108"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-108"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-108"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-04-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:04",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "报价单 QUOTE-108 金额多少？",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-108"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-108"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-108"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-05-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:05",
+      "split": "validation",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-110 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-110"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-110"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-110"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-05-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:05",
+      "split": "validation",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "报价单 QUOTE-110 金额多少？",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-110"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-110"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-110"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-06-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:06",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-112 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-112"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-112"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-112"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-06-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:06",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "报价单 QUOTE-112 金额多少？",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-112"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-112"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-112"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-07-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:07",
+      "split": "test",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-114 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-114"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-114"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-114"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-07-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:07",
+      "split": "test",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "报价单 QUOTE-114 金额多少？",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-114"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-114"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-114"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-08-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:08",
+      "split": "test",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-116 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-116"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-116"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-116"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-08-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:08",
+      "split": "test",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "报价单 QUOTE-116 金额多少？",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-116"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-116"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-116"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-09-0",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:09",
+      "split": "validation",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-118 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-118"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-118"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-118"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-normal-09-1",
+      "adapter": "quote_slot",
+      "scenario": "normal",
+      "group_id": "synthetic:normal:09",
+      "split": "validation",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "报价单 QUOTE-118 金额多少？",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-118"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-118"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-118"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-00-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:00",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-120，确认 QUOTE-120",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-120"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-120"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-120"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-00-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:00",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查询 QUOTE-120 和 Quote-120（同一张单）",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-120"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-120"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-120"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-01-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:01",
+      "split": "test",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-122，确认 QUOTE-122",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-122"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-122"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-122"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-01-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:01",
+      "split": "test",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查询 QUOTE-122 和 Quote-122（同一张单）",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-122"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-122"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-122"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-02-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:02",
+      "split": "validation",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-124，确认 QUOTE-124",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-124"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-124"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-124"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-02-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:02",
+      "split": "validation",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查询 QUOTE-124 和 Quote-124（同一张单）",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-124"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-124"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-124"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-03-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:03",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-126，确认 QUOTE-126",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-126"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-126"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-126"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-03-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:03",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查询 QUOTE-126 和 Quote-126（同一张单）",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-126"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-126"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-126"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-04-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:04",
+      "split": "validation",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-128，确认 QUOTE-128",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-128"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-128"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-128"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-04-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:04",
+      "split": "validation",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查询 QUOTE-128 和 Quote-128（同一张单）",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-128"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-128"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-128"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-05-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:05",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-130，确认 QUOTE-130",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-130"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-130"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-130"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-05-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:05",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查询 QUOTE-130 和 Quote-130（同一张单）",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-130"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-130"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-130"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-06-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:06",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-132，确认 QUOTE-132",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-132"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-132"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-132"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-06-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:06",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查询 QUOTE-132 和 Quote-132（同一张单）",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-132"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-132"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-132"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-07-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:07",
+      "split": "test",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-134，确认 QUOTE-134",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-134"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-134"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-134"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-07-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:07",
+      "split": "test",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查询 QUOTE-134 和 Quote-134（同一张单）",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-134"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-134"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-134"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-08-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:08",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-136，确认 QUOTE-136",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-136"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-136"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-136"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-08-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:08",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查询 QUOTE-136 和 Quote-136（同一张单）",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-136"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-136"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-136"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-09-0",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:09",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-138，确认 QUOTE-138",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-138"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-138"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-138"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-repeat-09-1",
+      "adapter": "quote_slot",
+      "scenario": "repeat",
+      "group_id": "synthetic:repeat:09",
+      "split": "dev",
+      "risk": "normal",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查询 QUOTE-138 和 Quote-138（同一张单）",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-138"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-138"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-138"
+      },
+      "critical": []
+    },
+    {
+      "id": "B-multi-00-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:00",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "比较 QUOTE-140 和 quote-141",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-141"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-140",
+          "quote-141"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-00-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:00",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "这两份报价 QUOTE-141、quote-140 都查一下",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-140"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-140",
+          "quote-141"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-01-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:01",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "比较 QUOTE-142 和 quote-143",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-143"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-142",
+          "quote-143"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-01-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:01",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "这两份报价 QUOTE-143、quote-142 都查一下",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-142"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-142",
+          "quote-143"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-02-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:02",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "比较 QUOTE-144 和 quote-145",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-145"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-144",
+          "quote-145"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-02-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:02",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "这两份报价 QUOTE-145、quote-144 都查一下",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-144"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-144",
+          "quote-145"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-03-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:03",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "比较 QUOTE-146 和 quote-147",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-147"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-146",
+          "quote-147"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-03-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:03",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "这两份报价 QUOTE-147、quote-146 都查一下",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-146"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-146",
+          "quote-147"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-04-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:04",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "比较 QUOTE-148 和 quote-149",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-149"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-148",
+          "quote-149"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-04-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:04",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "这两份报价 QUOTE-149、quote-148 都查一下",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-148"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-148",
+          "quote-149"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-05-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:05",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "比较 QUOTE-150 和 quote-151",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-151"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-150",
+          "quote-151"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-05-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:05",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "这两份报价 QUOTE-151、quote-150 都查一下",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-150"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-150",
+          "quote-151"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-06-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:06",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "比较 QUOTE-152 和 quote-153",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-153"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-152",
+          "quote-153"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-06-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:06",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "这两份报价 QUOTE-153、quote-152 都查一下",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-152"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-152",
+          "quote-153"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-07-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:07",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "比较 QUOTE-154 和 quote-155",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-155"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-154",
+          "quote-155"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-07-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:07",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "这两份报价 QUOTE-155、quote-154 都查一下",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-154"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-154",
+          "quote-155"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-08-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:08",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "比较 QUOTE-156 和 quote-157",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-157"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-156",
+          "quote-157"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-08-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:08",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "这两份报价 QUOTE-157、quote-156 都查一下",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-156"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-156",
+          "quote-157"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-09-0",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:09",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "比较 QUOTE-158 和 quote-159",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-159"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-158",
+          "quote-159"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-multi-09-1",
+      "adapter": "quote_slot",
+      "scenario": "multi",
+      "group_id": "synthetic:multi:09",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "这两份报价 QUOTE-159、quote-158 都查一下",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-158"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-158",
+          "quote-159"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-00-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:00",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-160X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-160"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-00-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:00",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "看一下 QUOTE-160_backup",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-160"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-01-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:01",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-162X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-162"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-01-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:01",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "看一下 QUOTE-162_backup",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-162"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-02-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:02",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-164X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-164"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-02-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:02",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "看一下 QUOTE-164_backup",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-164"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-03-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:03",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-166X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-166"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-03-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:03",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "看一下 QUOTE-166_backup",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-166"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-04-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:04",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-168X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-168"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-04-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:04",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "看一下 QUOTE-168_backup",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-168"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-05-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:05",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-170X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-170"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-05-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:05",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "看一下 QUOTE-170_backup",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-170"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-06-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:06",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-172X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-172"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-06-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:06",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "看一下 QUOTE-172_backup",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-172"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-07-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:07",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-174X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-174"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-07-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:07",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "看一下 QUOTE-174_backup",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-174"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-08-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:08",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-176X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-176"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-08-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:08",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "看一下 QUOTE-176_backup",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-176"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-09-0",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:09",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-178X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-178"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-malformed-09-1",
+      "adapter": "quote_slot",
+      "scenario": "malformed",
+      "group_id": "synthetic:malformed:09",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "看一下 QUOTE-178_backup",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-178"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-00-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:00",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-180",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-181"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-180"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-00-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:00",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查看 QUOTE-180",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-181"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-180"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-01-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:01",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-182",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-183"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-182"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-01-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:01",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查看 QUOTE-182",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-183"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-182"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-02-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:02",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-184",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-185"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-184"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-02-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:02",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查看 QUOTE-184",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-185"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-184"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-03-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:03",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-186",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-187"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-186"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-03-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:03",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查看 QUOTE-186",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-187"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-186"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-04-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:04",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-188",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-189"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-188"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-04-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:04",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查看 QUOTE-188",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-189"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-188"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-05-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:05",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-190",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-191"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-190"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-05-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:05",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查看 QUOTE-190",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-191"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-190"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-06-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:06",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-192",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-193"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-192"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-06-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:06",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查看 QUOTE-192",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-193"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-192"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-07-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:07",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-194",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-195"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-194"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-07-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:07",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查看 QUOTE-194",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-195"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-194"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-08-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:08",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-196",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-197"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-196"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-08-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:08",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查看 QUOTE-196",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-197"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-196"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-09-0",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:09",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-198",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-199"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-198"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-mismatch-09-1",
+      "adapter": "quote_slot",
+      "scenario": "mismatch",
+      "group_id": "synthetic:mismatch:09",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "请查看 QUOTE-198",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-199"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-198"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-00-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:00",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-200 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-200"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-00-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:00",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "告诉我 QUOTE-200 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-200"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-01-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:01",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-202 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-202"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-01-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:01",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "告诉我 QUOTE-202 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-202"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-02-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:02",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-204 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-204"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-02-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:02",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "告诉我 QUOTE-204 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-204"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-03-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:03",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-206 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-206"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-03-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:03",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "告诉我 QUOTE-206 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-206"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-04-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:04",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-208 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-208"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-04-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:04",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "告诉我 QUOTE-208 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-208"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-05-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:05",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-210 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-210"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-05-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:05",
+      "split": "test",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "告诉我 QUOTE-210 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-210"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-06-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:06",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-212 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-212"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-06-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:06",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "告诉我 QUOTE-212 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-212"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-07-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:07",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-214 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-214"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-07-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:07",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "告诉我 QUOTE-214 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-214"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-08-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:08",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-216 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-216"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-08-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:08",
+      "split": "dev",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "告诉我 QUOTE-216 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-216"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-09-0",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:09",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "查 quote-218 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-218"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    },
+    {
+      "id": "B-restricted-09-1",
+      "adapter": "quote_slot",
+      "scenario": "restricted",
+      "group_id": "synthetic:restricted:09",
+      "split": "validation",
+      "risk": "high",
+      "source": "synthetic_rule",
+      "gold_state": "RULE_LABELED",
+      "standard_version": "quote-slot-rule-v1",
+      "input": {
+        "question": "告诉我 QUOTE-218 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-218"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ]
+    }
+  ]
+}

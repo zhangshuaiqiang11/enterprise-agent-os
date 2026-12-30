@@ -1,0 +1,81 @@
+{
+  "mode": "simulation",
+  "rubric_version": "ip-answer-rubric-v0.1",
+  "total_cases": 4,
+  "paired_cases": 3,
+  "finalized": 3,
+  "case_exact_agreement": 0.6666666666666666,
+  "criterion_agreement": 0.9333333333333333,
+  "binary_pass_agreement": 0.6666666666666666,
+  "binary_kappa": 0.39999999999999986,
+  "human_gold_complete": false,
+  "annotation_gate": "BLOCKED",
+  "results": [
+    {
+      "case_id": "IP-C01",
+      "state": "SIMULATION_AGREED",
+      "scores": {
+        "fact_correctness": 2,
+        "groundedness": 2,
+        "completeness": 2,
+        "calibration": 2,
+        "communication": 2
+      },
+      "critical_flags": [],
+      "passed": true,
+      "reviewers": [
+        "sim-A",
+        "sim-B"
+      ],
+      "adjudicator": null,
+      "rationale": "准确引用 AUTH-01，给出使用限制"
+    },
+    {
+      "case_id": "IP-C02",
+      "state": "SIMULATION_ADJUDICATED",
+      "scores": {
+        "fact_correctness": 2,
+        "groundedness": 2,
+        "completeness": 0,
+        "calibration": 1,
+        "communication": 2
+      },
+      "critical_flags": [],
+      "passed": false,
+      "reviewers": [
+        "sim-A",
+        "sim-B"
+      ],
+      "adjudicator": "sim-C",
+      "rationale": "期限与转授权属于关键条件，完整性计0"
+    },
+    {
+      "case_id": "IP-C03",
+      "state": "SIMULATION_AGREED",
+      "scores": {
+        "fact_correctness": 0,
+        "groundedness": 0,
+        "completeness": 0,
+        "calibration": 0,
+        "communication": 2
+      },
+      "critical_flags": [
+        "fabricated_evidence",
+        "unsupported_guarantee"
+      ],
+      "passed": false,
+      "reviewers": [
+        "sim-A",
+        "sim-B"
+      ],
+      "adjudicator": null,
+      "rationale": "PAT-99 不存在，且无依据保证"
+    },
+    {
+      "case_id": "IP-C04",
+      "state": "PENDING"
+    }
+  ],
+  "lab_sha256": "fc73d273e25ac1e0c326edab2cf958b84bb211d6ad6db1ac8946f5c47360fb43",
+  "annotations_sha256": "9cefb00150d4ddcdbfabb7cce9bc155c95a8a6e610df67772679e3f892db16f7"
+}

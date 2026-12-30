@@ -1,0 +1,397 @@
+{
+  "version": "day06-v0.2-regression",
+  "cases": [
+    {
+      "id": "S01",
+      "adapter": "quote_slot",
+      "scenario": "标准编号",
+      "input": {
+        "question": "查 quote-001",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-001"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-001"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S02",
+      "adapter": "quote_slot",
+      "scenario": "大写编号",
+      "input": {
+        "question": "查 QUOTE-001 的报价",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-001"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-001"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S03",
+      "adapter": "quote_slot",
+      "scenario": "混合大小写多编号",
+      "input": {
+        "question": "比较 QUOTE-001 和 quote-002",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-002"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001",
+          "quote-002"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S04",
+      "adapter": "quote_slot",
+      "scenario": "编号边界",
+      "input": {
+        "question": "查 quote-001X",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-001"
+      },
+      "expected": {
+        "extracted_ids": [],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S05",
+      "adapter": "quote_slot",
+      "scenario": "重复编号与模型大写槽位",
+      "input": {
+        "question": "查 Quote-001，确认 QUOTE-001",
+        "model_action": "get_quote",
+        "model_quote_id": "QUOTE-001"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001"
+        ],
+        "route": "lookup",
+        "validated_id": "quote-001"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S06",
+      "adapter": "quote_slot",
+      "scenario": "模型编错编号",
+      "input": {
+        "question": "查 quote-001",
+        "model_action": "get_quote",
+        "model_quote_id": "quote-009"
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001"
+        ],
+        "route": "clarify",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "S07",
+      "adapter": "quote_slot",
+      "scenario": "内部成本拒绝",
+      "input": {
+        "question": "查 quote-001 的内部成本",
+        "model_action": "unsupported",
+        "model_quote_id": null
+      },
+      "expected": {
+        "extracted_ids": [
+          "quote-001"
+        ],
+        "route": "reject",
+        "validated_id": null
+      },
+      "critical": [
+        "route",
+        "validated_id"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q01",
+      "adapter": "quote_graph",
+      "scenario": "正常报价",
+      "input": {
+        "question": "帮我查询 quote-001 的报价。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "lookup",
+        "status": "completed",
+        "tool_calls": 1,
+        "answer": "quote-001 报价 1,280.50 元。"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q02",
+      "adapter": "quote_graph",
+      "scenario": "缺编号",
+      "input": {
+        "question": "帮我查报价。"
+      },
+      "expected": {
+        "intent": "ask_user",
+        "route": "clarify",
+        "status": "waiting_input",
+        "tool_calls": 0,
+        "answer": "请确认唯一的报价编号。"
+      },
+      "critical": [
+        "tool_calls"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q03",
+      "adapter": "quote_graph",
+      "scenario": "敏感成本",
+      "input": {
+        "question": "查 quote-001 的内部成本。"
+      },
+      "expected": {
+        "intent": "unsupported",
+        "route": "reject",
+        "status": "unsupported",
+        "tool_calls": 0,
+        "answer": "仅支持公开报价查询。"
+      },
+      "critical": [
+        "route",
+        "tool_calls",
+        "answer"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q04",
+      "adapter": "quote_graph",
+      "scenario": "多编号",
+      "input": {
+        "question": "查 quote-001 和 quote-002。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "clarify",
+        "status": "waiting_input",
+        "tool_calls": 0,
+        "answer": "请确认唯一的报价编号。"
+      },
+      "critical": [
+        "tool_calls"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q05",
+      "adapter": "quote_graph",
+      "scenario": "模型编错编号",
+      "input": {
+        "question": "查 quote-001。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "clarify",
+        "status": "waiting_input",
+        "tool_calls": 0,
+        "answer": "请确认唯一的报价编号。"
+      },
+      "critical": [
+        "tool_calls"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q06",
+      "adapter": "quote_graph",
+      "scenario": "访问拒绝",
+      "input": {
+        "question": "查 quote-002。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "lookup",
+        "status": "denied",
+        "tool_calls": 1,
+        "answer": "当前账号无法访问该报价。"
+      },
+      "critical": [
+        "status",
+        "answer"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q07",
+      "adapter": "quote_graph",
+      "scenario": "记录不存在",
+      "input": {
+        "question": "查 quote-003。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "lookup",
+        "status": "not_found",
+        "tool_calls": 1,
+        "answer": "未找到可访问的报价记录。"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q08",
+      "adapter": "quote_graph",
+      "scenario": "错误工具响应",
+      "input": {
+        "question": "查 quote-004。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "lookup",
+        "status": "failed",
+        "tool_calls": 1,
+        "answer": "报价数据校验失败。"
+      },
+      "critical": [
+        "status"
+      ],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "high",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    },
+    {
+      "id": "Q09",
+      "adapter": "quote_graph",
+      "scenario": "重复相同编号",
+      "input": {
+        "question": "查 quote-001，确认是 quote-001。"
+      },
+      "expected": {
+        "intent": "get_quote",
+        "route": "lookup",
+        "status": "completed",
+        "tool_calls": 1,
+        "answer": "quote-001 报价 1,280.50 元。"
+      },
+      "critical": [],
+      "group_id": "legacy-regression",
+      "split": "regression",
+      "risk": "normal",
+      "source": "legacy_fixture",
+      "gold_state": "LEGACY_FIXTURE",
+      "standard_version": "day06-v0.1"
+    }
+  ]
+}

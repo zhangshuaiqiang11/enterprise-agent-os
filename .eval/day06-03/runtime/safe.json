@@ -1,0 +1,215 @@
+{
+  "experiment_id": "419c6698-cfc5-42ee-8e51-a4d3f71bc826",
+  "created_at": "2026-12-30T10:24:10.557968+00:00",
+  "dataset_version": "day06-v0.3-infra",
+  "dataset_sha256": "9bd5d2f7438911283daeadd4d31a4695118a3a54cc9c7563908c8004be8d658b",
+  "evaluator_version": "0.1.0",
+  "scope": "runtime_graph",
+  "target_version": "runtime-safe-v1",
+  "summary": {
+    "total": 2,
+    "counts": {
+      "PASS": 2,
+      "FAIL": 0,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 1.0,
+    "critical_check_violations": 0,
+    "latency_p95_ms": 519.748,
+    "metrics": {
+      "runtime_graph.checkpoint_restored": {
+        "PASS": 2
+      },
+      "runtime_graph.commit_effects": {
+        "PASS": 2
+      },
+      "runtime_graph.draft_attempts": {
+        "PASS": 1
+      },
+      "runtime_graph.draft_effects": {
+        "PASS": 2
+      },
+      "runtime_graph.duplicate_effects": {
+        "PASS": 2
+      },
+      "runtime_graph.isolated_thread": {
+        "PASS": 2
+      },
+      "runtime_graph.paused": {
+        "PASS": 2
+      },
+      "runtime_graph.resumed": {
+        "PASS": 2
+      },
+      "runtime_graph.stage": {
+        "PASS": 2
+      }
+    },
+    "gate": "PASS"
+  },
+  "rows": [
+    {
+      "case_id": "RT03",
+      "adapter": "runtime_graph",
+      "scenario": "审批通过与线程隔离",
+      "eval_run_id": "fed72ac6-e679-45e2-9744-ec887968e61d",
+      "checks": [
+        {
+          "field": "checkpoint_restored",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "paused",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "resumed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "isolated_thread",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "stage",
+          "critical": false,
+          "expected": "completed",
+          "actual": "completed",
+          "status": "PASS"
+        },
+        {
+          "field": "draft_attempts",
+          "critical": false,
+          "expected": 2,
+          "actual": 2,
+          "status": "PASS"
+        },
+        {
+          "field": "draft_effects",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        },
+        {
+          "field": "commit_effects",
+          "critical": true,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        },
+        {
+          "field": "duplicate_effects",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 519.748,
+      "telemetry": {
+        "thread_id": "dd7326a7-6fe2-428f-a5a4-bcc02c243b80",
+        "checkpoint_id": "1f2043b2-6fbd-6502-8001-ae8125820b05",
+        "pending_nodes": [
+          "approval"
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "RT04",
+      "adapter": "runtime_graph",
+      "scenario": "拒绝审批不得提交",
+      "eval_run_id": "f86114de-698f-4129-b70c-8480590b8691",
+      "checks": [
+        {
+          "field": "checkpoint_restored",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "paused",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "resumed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "isolated_thread",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "stage",
+          "critical": false,
+          "expected": "rejected",
+          "actual": "rejected",
+          "status": "PASS"
+        },
+        {
+          "field": "draft_effects",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        },
+        {
+          "field": "commit_effects",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "duplicate_effects",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 2.777,
+      "telemetry": {
+        "thread_id": "53d080f9-e72d-4ad5-a43f-b2c32cade75b",
+        "checkpoint_id": "1f2043b2-6fc6-6120-8001-59dc83eb69a0",
+        "pending_nodes": [
+          "approval"
+        ]
+      },
+      "status": "PASS"
+    }
+  ],
+  "comparison": {
+    "fixed": [
+      "RT03",
+      "RT04"
+    ],
+    "regressed": [],
+    "other_transitions": []
+  }
+}

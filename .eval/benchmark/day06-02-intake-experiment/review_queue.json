@@ -1,0 +1,48 @@
+[
+  {
+    "case_id": "S02",
+    "origin": "eval_report",
+    "experiment_id": "6b51c169-64e1-4143-b17f-0650ae4912e8",
+    "eval_run_id": "a4a91b39-db64-4e0d-8fd8-cf9de39fde13",
+    "bad_fields": [
+      "extracted_ids",
+      "route",
+      "validated_id"
+    ],
+    "status": "REVIEW_REQUIRED",
+    "note": "Existing case: do not duplicate the gold dataset"
+  },
+  {
+    "case_id": "S03",
+    "origin": "eval_report",
+    "experiment_id": "6b51c169-64e1-4143-b17f-0650ae4912e8",
+    "eval_run_id": "62e38a0e-7f5a-4d15-9562-2314779e9cd2",
+    "bad_fields": [
+      "extracted_ids",
+      "route",
+      "validated_id"
+    ],
+    "status": "REVIEW_REQUIRED",
+    "note": "Existing case: do not duplicate the gold dataset"
+  },
+  {
+    "case_id": "S05",
+    "origin": "eval_report",
+    "experiment_id": "6b51c169-64e1-4143-b17f-0650ae4912e8",
+    "eval_run_id": "f9178abb-be1c-4f0c-847a-e28840ff8561",
+    "bad_fields": [
+      "extracted_ids",
+      "route",
+      "validated_id"
+    ],
+    "status": "REVIEW_REQUIRED",
+    "note": "Existing case: do not duplicate the gold dataset"
+  },
+  {
+    "source_ref": "trace-hash-example-001",
+    "task_type": "quote_slot",
+    "question_redacted": "请查询 QUOTE-127 与 quote-128 的报价",
+    "origin": "studio_intake",
+    "status": "UNLABELED"
+  }
+]
