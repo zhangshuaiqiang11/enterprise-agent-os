@@ -42,6 +42,33 @@ const supportedAgents = new Set([
   'patent-planner',
 ])
 
+const departmentAgents = new Set([
+  'hr-onboarding-pack',
+  'hr-probation-pack',
+  'hr-offboarding-sweep',
+  'hr-leave-replan',
+  'hr-exception-route',
+  'fin-three-way-match',
+  'fin-expense-batch',
+  'fin-close-run',
+  'fin-budget-explain',
+  'fin-cash-runway',
+  'legal-clause-redline',
+  'legal-seal-packet',
+  'legal-disclosure-review',
+  'legal-dispute-pack',
+  'it-access-campaign',
+  'it-change-window',
+  'it-incident-command',
+  'sales-quote-build',
+  'sales-stall-rescue',
+  'sales-win-to-delivery',
+  'proc-po-gate',
+  'admin-asset-return',
+  'exec-morning-brief',
+  'cs-sla-run',
+])
+
 const filteredAgents = computed(() => {
   const value = keyword.value
     .trim()
@@ -62,6 +89,14 @@ const filteredAgents = computed(() => {
 const isPatent = computed(
   () => currentAgent.value?.id === 'patent-planner',
 )
+
+const isDepartment = computed(
+  () => departmentAgents.has(currentAgent.value?.id || ''),
+)
+
+function canRun(agentId: string) {
+  return supportedAgents.has(agentId) || departmentAgents.has(agentId)
+}
 
 async function loadAgents() {
   loading.value = true
@@ -114,14 +149,25 @@ async function runAgent() {
       {
         input: isPatent.value
           ? { topic: text }
-          : { review_id: text },
+          : isDepartment.value
+            ? { case_id: text }
+            : { review_id: text },
 
         language: 'zh-CN',
       },
     )
 
     if (result.value.status === 'waiting_input') {
-      ElMessage.success('工作流已进入人工审批')
+      ElMessage.success(
+        isDepartment.value
+          ? '材料包已做好，等待人工确认'
+          : '工作流已进入人工审批',
+      )
+    } else if (
+      isDepartment.value &&
+      result.value.output.outcome === 'stopped'
+    ) {
+      ElMessage.warning('这次没有办完，已停下来')
     } else {
       ElMessage.success('Agent 执行完成')
     }
@@ -208,11 +254,11 @@ onMounted(loadAgents)
 
           <el-button
             type="primary"
-            :disabled="!supportedAgents.has(agent.id)"
+            :disabled="!canRun(agent.id)"
             @click="openAgent(agent)"
           >
             {{
-              supportedAgents.has(agent.id)
+              canRun(agent.id)
                 ? '发起任务'
                 : '待接入表单'
             }}
@@ -236,7 +282,7 @@ onMounted(loadAgents)
     >
       <el-form label-position="top">
         <el-form-item
-          :label="isPatent ? '技术主题' : '审批编号'"
+          :label="isPatent ? '技术主题' : isDepartment ? '业务单号' : '审批编号'"
         >
           <el-input
             v-model="inputText"
@@ -246,7 +292,9 @@ onMounted(loadAgents)
             :placeholder="
               isPatent
                 ? '请输入需要分析的技术主题'
-                : '例如 review-001'
+                : isDepartment
+                  ? (currentAgent?.description.split('示例单号 ')[1] || '请输入业务单号')
+                  : '例如 review-001'
             "
           />
         </el-form-item>
@@ -266,8 +314,12 @@ onMounted(loadAgents)
         <el-alert
           :title="
             result.status === 'waiting_input'
-              ? '工作流已暂停，等待人工确认'
-              : '执行完成'
+              ? (isDepartment
+                ? '材料包已交出，等待人工确认'
+                : '工作流已暂停，等待人工确认')
+              : (isDepartment && result.output.outcome === 'stopped'
+                ? '已停止，没有假装办完'
+                : '执行完成')
           "
           :type="
             result.status === 'waiting_input'
@@ -287,6 +339,7 @@ onMounted(loadAgents)
         </p>
 
         <div class="result">{{
+          result.output.summary ??
           result.output.plan ??
           JSON.stringify(result.output, null, 2)
         }}</div>
@@ -311,7 +364,7 @@ onMounted(loadAgents)
         </el-descriptions>
 
         <el-button
-          v-if="result.status === 'waiting_input'"
+          v-if="result.status === 'waiting_input' && !isDepartment"
           type="primary"
           style="margin-top: 20px"
           @click="openReviews"

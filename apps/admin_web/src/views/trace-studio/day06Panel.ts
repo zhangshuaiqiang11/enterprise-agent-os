@@ -1,6 +1,6 @@
 type Result = {id:string; status:string; actual:Record<string,unknown>; expected:Record<string,unknown>};
 type Report = {baseline:{results:Result[]}; candidate:{results:Result[]}};
-type Summary = {ordering:string;event_count:number|null;checks:Record<string,string>;details?:Record<string,string>;metrics?:Record<string,number>;facts?:Record<string,string|number|boolean>};
+type Summary = {ordering:string;event_count:number|null;checks:Record<string,string>;details?:Record<string,string>;metrics?:Record<string,number>;facts?:Record<string,string|number|boolean>;origin?:string;score_state?:string;evaluation_id?:string};
 
 export function showPanel(modal:HTMLDialogElement, runId:string|null|undefined, fetchData:(url:string)=>Promise<unknown>){
   let active=true, seq=0;
@@ -30,7 +30,8 @@ export function showPanel(modal:HTMLDialogElement, runId:string|null|undefined, 
     line.append(el("span",label),badge); body.append(line);
   };
   const display=(r:Summary)=>{
-    body.replaceChildren(el("p","当前运行 · "+(runId||"")+" · 未执行发布判定"));
+    const scored = r.score_state==="labeled" && r.evaluation_id;
+    body.replaceChildren(el("p",(scored?"真实运行 · 已对照冻结标签":"真实运行 · 尚未评分")+" · "+(runId||"")+" · 未执行发布判定"));
     row("事件数",String(r.event_count??"未采集"));
     row("事件序号严格递增",r.ordering);
     if(r.facts && Object.keys(r.facts).length){

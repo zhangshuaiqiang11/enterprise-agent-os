@@ -125,7 +125,7 @@ async def create_plan(
             json={
                 "model": "agent-fast",
                 "temperature": 0.2,
-                "max_tokens": 2400,
+                "max_tokens": 4096,
                 "messages": [
                     {
                         "role": "system",

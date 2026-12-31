@@ -18,6 +18,14 @@ password_hash = PasswordHash.recommended()
 
 DUMMY_HASH = password_hash.hash(str(uuid4()))
 
+# 登录名容易和租户、角色撞名，界面展示用中文账号名。
+ACCOUNT_DISPLAY_NAMES = {
+    "advisor": "深圳顾问",
+    "customer": "深圳客服",
+    "shanghai": "上海顾问",
+    "reviewer": "深圳审批人",
+}
+
 
 class Principal(BaseModel):
 
@@ -53,6 +61,36 @@ class UserService:
             roles=tuple(roles),
             permissions=tuple(permissions),
         )
+
+    async def build_profile(self, principal: Principal) -> dict:
+
+        tenant = await self.repository.get_tenant(principal.tenant_id)
+
+        role_names = await self.repository.get_role_names(principal.roles)
+
+        permission_names = await self.repository.get_permission_names(
+            principal.permissions
+        )
+
+        return {
+            "user_id": principal.user_id,
+            "username": principal.username,
+            "display_name": ACCOUNT_DISPLAY_NAMES.get(
+                principal.username, principal.username
+            ),
+            "tenant_id": principal.tenant_id,
+            "tenant_name": tenant.name if tenant else principal.tenant_id,
+            "roles": list(principal.roles),
+            "permissions": list(principal.permissions),
+            "role_items": [
+                {"code": code, "name": role_names.get(code) or code}
+                for code in principal.roles
+            ],
+            "permission_items": [
+                {"code": code, "name": permission_names.get(code) or code}
+                for code in principal.permissions
+            ],
+        }
 
     async def authenticate(self, username: str, password: str) -> Principal:
 

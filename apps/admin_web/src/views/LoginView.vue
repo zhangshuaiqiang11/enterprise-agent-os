@@ -43,7 +43,7 @@ async function submit() {
         redirect.startsWith('/') &&
         !redirect.startsWith('//')
         ? redirect
-        : '/agents',
+        : '/studio',
     )
   } catch {
     form.password = ''

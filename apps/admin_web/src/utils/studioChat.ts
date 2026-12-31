@@ -19,6 +19,8 @@ const stepNames: Record<string, string> = {
   HR: "HR 归档",
   test: "自动化验收",
   human_review: "人工复核",
+  入口: "接收提问",
+  用户提问: "接收提问",
 };
 
 export const stepLabel = (node: string) => stepNames[node] || node;
@@ -374,7 +376,7 @@ export function stepsOf(events: Point[], running: boolean): ChatStep[] {
   let last: ChatStep | undefined;
 
   for (const event of events) {
-    if (!event.node || event.node === "入口") {
+    if (!event.node) {
       continue;
     }
 

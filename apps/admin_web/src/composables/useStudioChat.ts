@@ -4,6 +4,8 @@ import { ElMessage } from "element-plus";
 
 import http from "../api/http";
 
+import type { ReviewTaskItem } from "../api/reviews";
+
 import type {
   ChatMessage,
   Interrupt,
@@ -57,6 +59,7 @@ type Deps = {
   resume: (value?: string) => Promise<unknown>;
   confirmOption: (value: string) => Promise<unknown>;
   submit: () => Promise<unknown>;
+  reviewTasks?: Ref<ReviewTaskItem[]>;
   ask: (question: string) => Promise<void>;
   submitPlan: (payload: Record<string, unknown>) => Promise<unknown>;
   submitGeneralChat?: (text: string, live?: boolean) => Promise<unknown>;
@@ -100,6 +103,17 @@ export function useStudioChat(deps: Deps) {
 
   const chatNote = ref(0);
 
+  function graphLabel(name: string) {
+    const labels: Record<string, string> = {
+      "secure-review": "审批复核",
+      "patent-planner": "专利规划",
+      plan: "入职规划",
+      lab: "设备申请演练",
+    };
+
+    return labels[name] || name;
+  }
+
   const typing = computed(() => localTurns.value.some((item) => item.hidden));
 
   function pushLocal(role: "user" | "assistant", body: string) {
@@ -133,7 +147,14 @@ export function useStudioChat(deps: Deps) {
 
   // 进行中的自由对话回复，按会话 key 独立记录，互不阻塞：
   // 已有会话用其 run id；新对话首轮服务端还没有记录，用 pending-N 占位。
-  type Flight = { text: string; at: string; reply: string; replyAt: string; name: string };
+  type Flight = {
+    text: string;
+    at: string;
+    reply: string;
+    replyAt: string;
+    name: string;
+    failed?: boolean;
+  };
 
   const flights = ref<Record<string, Flight>>({});
 
@@ -182,7 +203,23 @@ export function useStudioChat(deps: Deps) {
     delete flights.value[key];
   }
 
-  const chatFlying = computed(() => hasFlight(deps.active.value));
+  function failFlight(key: string, reply: string) {
+    const flight = flights.value[key];
+
+    if (!flight) {
+      return;
+    }
+
+    flight.reply = reply;
+    flight.replyAt = new Date().toISOString();
+    flight.failed = true;
+  }
+
+  const chatFlying = computed(() => {
+    const flight = flights.value[deps.active.value];
+
+    return Boolean(flight && !flight.failed);
+  });
 
   const flightTurns = computed<ChatMessage[]>(() => {
     const flight = flights.value[deps.active.value];
@@ -279,6 +316,17 @@ export function useStudioChat(deps: Deps) {
     if (decisionKind(run.value) === "approval") return interrupt.value?.options ?? [];
     if (chatAsk.value?.options.length) return chatAsk.value.options;
 
+    if (
+      graphId.value === "secure-review" &&
+      !run.value &&
+      deps.reviewTasks?.value.length
+    ) {
+      return deps.reviewTasks.value.map((task) => ({
+        label: `${task.title}（${task.review_id}）`,
+        value: "review:" + task.review_id,
+      }));
+    }
+
     if (!interrupt.value) {
       return [];
     }
@@ -371,7 +419,11 @@ export function useStudioChat(deps: Deps) {
       }
 
       if (returned.status === "failed") {
-        return "处理失败，请稍后再试。";
+        if (returned.snapshot?.http_error === 404) {
+          return "没有找到这张审批单。请选择本租户的审批任务后再发。";
+        }
+
+        return "这次没有处理成功，请检查输入后再试。";
       }
     }
 
@@ -626,7 +678,10 @@ export function useStudioChat(deps: Deps) {
         const rawText = String(
           event.snapshot?.raw_text ||
             event.snapshot?.text ||
-            (event.kind === "start" ? r.state.raw_text || r.state.text : "") ||
+            event.snapshot?.case_id ||
+            (event.kind === "start"
+              ? r.state.raw_text || r.state.text || r.state.case_id
+              : "") ||
             ""
         );
         out.push({
@@ -637,7 +692,7 @@ export function useStudioChat(deps: Deps) {
           time: ago(event.at),
           at: event.at,
         });
-        bucket = [];
+        bucket = [event];
         continue;
       }
 
@@ -831,7 +886,7 @@ export function useStudioChat(deps: Deps) {
 
     // 当前窗口有进行中的回复：出第一个字之前显示“正在思考”，之后由气泡接管
     if (flight) {
-      return !flight.reply;
+      return !flight.reply && !flight.failed;
     }
 
     return busy.value || run.value?.status === "running" || typing.value;
@@ -870,13 +925,15 @@ export function useStudioChat(deps: Deps) {
       .filter(([key]) => isPending(key))
       .map(([key, flight]) => ({
         id: key,
-        name: flight.name,
-        status: "running",
+        name: graphLabel(flight.name),
+        status: flight.failed ? "failed" : "running",
         summary: Array.from(flight.text.replace(/\s+/g, "")).slice(0, 10).join(""),
         updated: flight.at,
       })),
     ...list.value.map((row) =>
-      flights.value[row.id] ? { ...row, status: "running" } : row
+      flights.value[row.id]
+        ? { ...row, name: graphLabel(row.name), status: "running" }
+        : { ...row, name: graphLabel(row.name) }
     ),
   ]);
 
@@ -967,6 +1024,12 @@ export function useStudioChat(deps: Deps) {
 
     if (decisionKind(run.value)) return deps.confirmOption(option.value);
 
+    if (option.value.startsWith("review:")) {
+      chatDraft.value = option.value.slice("review:".length);
+      await sendChat();
+      return;
+    }
+
     if (askResolve) {
       pushLocal("user", option.label);
       chatAsk.value = null;
@@ -1034,6 +1097,21 @@ export function useStudioChat(deps: Deps) {
       ElMessage.info("当前交接演练已结束，请点击左侧「新对话」再发起任务。");
       return;
     }
+    const specialRun = Boolean(
+      run.value && ["plan", "handoff", "lab"].includes(run.value.mode),
+    );
+
+    if (!specialRun && deps.submitGeneralChat) {
+      const live = text.startsWith("/live ");
+      const rawText = live ? text.slice(6).trim() : text;
+      if (!rawText) {
+        ElMessage.warning("请输入具体内容。");
+        return;
+      }
+      // 业务对话不再让用户先选模块。意图识别和权限判定都在服务端完成。
+      return deps.submitGeneralChat(rawText, live);
+    }
+
     if (graphId.value === "plan" || run.value?.mode === "chat") {
       const live = text.startsWith("/live ");
       const rawText = live ? text.slice(6).trim() : text;
@@ -1170,14 +1248,28 @@ export function useStudioChat(deps: Deps) {
     if (text.startsWith("{")) {
       draft.value = text;
     } else if (graphId.value === "secure-review") {
-      draft.value = JSON.stringify({ review_id: text }, null, 2);
+      const tasks = deps.reviewTasks?.value || [];
+      const matched = tasks.find(
+        (task) => task.review_id === text || task.title === text
+      );
+      const reviewId = matched?.review_id || (/^review-\d+$/.test(text) ? text : "");
+
+      if (!reviewId) {
+        const hint = tasks.length
+          ? tasks.map((task) => `${task.title}（${task.review_id}）`).join("、")
+          : "当前账号没有可复核的审批单";
+        ElMessage.warning(`审批复核要发审批单号，不能把普通聊天内容当成单号。可用：${hint}`);
+        return;
+      }
+
+      draft.value = JSON.stringify({ review_id: reviewId }, null, 2);
     } else if (graphId.value === "patent-planner") {
       draft.value = JSON.stringify({ topic: text }, null, 2);
     }
 
-    await deps.submit();
-    // 只有提交请求返回后且没有被切换草稿时，才清空输入框，避免失败丢稿
-    if (chatDraft.value.trim() === text) {
+    const ok = await deps.submit();
+    // 只有提交成功且输入框还是刚才那句话时，才清空，避免失败丢稿
+    if (ok !== false && chatDraft.value.trim() === text) {
       chatDraft.value = "";
     }
   }
@@ -1202,6 +1294,7 @@ export function useStudioChat(deps: Deps) {
     beginFlight,
     appendFlight,
     endFlight,
+    failFlight,
     indexRun,
     markAutoRole,
     pickChat,

@@ -7,6 +7,7 @@ const props = defineProps<{
   choices: InterruptOption[];
   busy: boolean;
   notice?: string;
+  placeholder?: string;
 }>();
 
 const emit = defineEmits<{
@@ -92,7 +93,7 @@ defineExpose({ focus });
         v-model="draft"
         rows="1"
         enterkeyhint="send"
-        :placeholder="choices.length ? '直接回复，或先选上面的选项' : '给 Studio 发消息，Shift+Enter 换行'"
+        :placeholder="choices.length ? '直接回复，或先选上面的选项' : (placeholder || '给 Studio 发消息，Shift+Enter 换行')"
         @keydown="onKeydown"
       />
 

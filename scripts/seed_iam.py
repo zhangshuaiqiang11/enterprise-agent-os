@@ -55,6 +55,12 @@ async def main():
             "tenant_id": "shanghai",
             "password_hash": password_hash.hash(os.environ["LAB_SHANGHAI_PASSWORD"]),
         },
+        {
+            "id": "user-004",
+            "username": "reviewer",
+            "tenant_id": "shenzhen",
+            "password_hash": password_hash.hash(os.environ["LAB_REVIEWER_PASSWORD"]),
+        },
     ]
 
     try:
@@ -78,6 +84,7 @@ async def main():
                 [
                     {"code": "customer_service", "name": "客服人员"},
                     {"code": "advisor", "name": "专利顾问"},
+                    {"code": "lab_reviewer", "name": "实验室独立审批人"},
                 ],
             )
 
@@ -88,6 +95,9 @@ async def main():
                     {"code": "agent:invoke", "name": "调用Agent"},
                     {"code": "review:read", "name": "查看审批任务"},
                     {"code": "review:approve", "name": "审批任务"},
+                    {"code": "quote:read", "name": "读取公开报价"},
+                    {"code": "file:read", "name": "读取文件与下载版本"},
+                    {"code": "dept:run", "name": "运行部门作业助手"},
                 ],
             )
 
@@ -98,6 +108,7 @@ async def main():
                     {"user_id": "user-001", "role_code": "customer_service"},
                     {"user_id": "user-002", "role_code": "advisor"},
                     {"user_id": "user-003", "role_code": "advisor"},
+                    {"user_id": "user-004", "role_code": "lab_reviewer"},
                 ],
             )
 
@@ -112,6 +123,13 @@ async def main():
                     {"role_code": "advisor", "permission_code": "agent:invoke"},
                     {"role_code": "advisor", "permission_code": "review:read"},
                     {"role_code": "advisor", "permission_code": "review:approve"},
+                    {"role_code": "advisor", "permission_code": "dept:run"},
+                    {"role_code": "lab_reviewer", "permission_code": "agent:invoke"},
+                    {"role_code": "lab_reviewer", "permission_code": "review:read"},
+                    {"role_code": "lab_reviewer", "permission_code": "review:approve"},
+                    {"role_code": "lab_reviewer", "permission_code": "quote:read"},
+                    {"role_code": "lab_reviewer", "permission_code": "file:read"},
+                    {"role_code": "lab_reviewer", "permission_code": "dept:run"},
                 ],
             )
 

@@ -65,6 +65,26 @@ def test_customer_cannot_invoke_review(
     assert response.status_code == 403
 
 
+def test_shanghai_unknown_review_is_not_upstream_failure(
+    client,
+    auth_headers,
+):
+
+    response = client.post(
+        "/api/v1/agents/secure-review/invoke",
+        headers=auth_headers("shanghai"),
+        json={
+            "input": {
+                "review_id": "测试",
+            },
+        },
+    )
+
+    assert response.status_code == 404
+
+    assert response.json()["detail"] == "审批任务不存在"
+
+
 def test_shanghai_cannot_invoke_patent(
     client,
     auth_headers,

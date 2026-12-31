@@ -154,6 +154,28 @@ class QuoteGrant(Base):
     )
 
 
+# 9.1 部门业务单 ACL 授权表。角色有 dept:run 还不够，必须写进这张单的名单。
+class DepartmentCaseGrant(Base):
+
+    __tablename__ = "department_case_grants"
+
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.tenants.id"), primary_key=True
+    )
+
+    agent_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    case_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.users.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    action: Mapped[str] = mapped_column(
+        ForeignKey("iam.permissions.code"), primary_key=True
+    )
+
+
 class Agent(Base):
 
     __tablename__ = "agents"

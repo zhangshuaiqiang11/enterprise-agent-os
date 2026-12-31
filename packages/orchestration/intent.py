@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from openai import AsyncOpenAI
 
+from packages.orchestration.department_route import classify_department
 from packages.orchestration.onboarding import identify
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,10 @@ IntentKind = Literal[
     "file_audit",
     "review",
     "patent",
+    "quote_read",
+    "quote_cost",
+    "quote_analysis",
+    "department_job",
     "general_qa",
 ]
 
@@ -47,6 +52,14 @@ ONBOARDING_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 
+QUOTE_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])quote-[a-z0-9-]+(?![A-Za-z0-9_-])", re.IGNORECASE)
+
+QUOTE_COST_RE = re.compile(r"(内部成本|实际支出|实际花了|内部花费|成本多少|成本和利润)")
+
+QUOTE_READ_RE = re.compile(r"(对外报价|可见报价|报价多少|客户要付|要付多少|价格多少|查[询看]?报价)")
+
+QUOTE_ANALYSIS_RE = re.compile(r"(报价分析|摄影摄像报价)")
+
 
 # In fallback mode a department or workflow keyword alone is weak evidence.
 # Preserve a later action clause ("为什么…，请帮我审批") and explicit review IDs.
@@ -72,6 +85,18 @@ def classify_intent(text: str) -> dict[str, Any]:
             "suggested_route": "chat",
             "slots": {},
         }
+
+    quote_intent = classify_quote(raw)
+    if quote_intent:
+        return quote_intent
+
+    analysis_intent = classify_quote_analysis(raw)
+    if analysis_intent:
+        return analysis_intent
+
+    department_intent = classify_department(raw)
+    if department_intent:
+        return department_intent
 
     if _EXPLANATION.search(raw) and not (_ACTION_CLAUSE.search(raw) or REVIEW_ID_RE.search(raw)):
         return intent_result(raw, "general_qa", "medium", "解释或操作方法咨询", "rules_fallback")
@@ -167,6 +192,10 @@ INTENT_LABELS: dict[str, tuple[str, str]] = {
     "file_audit": ("文件与多模态沙箱核对", "files"),
     "review": ("人工审批 / 复核查询", "reviews"),
     "patent": ("专利分析 / 检索规划", "patent-planner"),
+    "quote_read": ("公开报价查询", "quotes"),
+    "quote_cost": ("内部成本查询", "quotes"),
+    "quote_analysis": ("项目报价分析", "quotes"),
+    "department_job": ("部门作业办理", "department"),
     "general_qa": ("通用咨询 / 自由对话", "chat"),
 }
 
@@ -181,11 +210,48 @@ intent 只能取以下之一：
 - file_audit：要核对/统计已上传的文件、分镜、配音、图片等附件，或触发沙箱核对。
 - review：要查看、批准、驳回审批或复核任务。
 - patent：要做专利分析、专利检索、权利要求撰写或交底书相关工作。
+- quote_read：要查询某张报价单的对外报价或客户应付金额。
+- quote_cost：要查询某张报价单的内部成本、实际支出或利润。
+- quote_analysis：要做某个项目、某个月份的报价核对或出分析报告。
+- department_job：要办理入职开办、三单对账、合同改稿、报销审单、客诉处置等部门作业。用户不必说出助手名字。
 - greeting：纯打招呼或确认是否在线。
 - general_qa：其他所有问题，包括技术知识问答、闲聊、对上一轮回答的追问。
 
 判断要点：看用户真正想做什么，不要因为出现某个词就归类。例如"再详细讲讲液冷方案的设计要点"是技术追问，属于 general_qa；
 "设计岗新人入职，要电脑和账号"才是 onboarding；"专利这个词什么意思"属于 general_qa。"""
+
+
+def classify_quote(raw: str) -> dict[str, Any] | None:
+    quote_id = None
+    match = QUOTE_ID_RE.search(raw)
+    if match:
+        quote_id = match.group().lower()
+    wants_cost = bool(QUOTE_COST_RE.search(raw))
+    wants_quote = bool(QUOTE_READ_RE.search(raw) or quote_id)
+    if not (wants_cost or wants_quote):
+        return None
+    intent = "quote_cost" if wants_cost else "quote_read"
+    result = intent_result(
+        raw,
+        intent,
+        "high" if quote_id else "medium",
+        "识别到报价编号或报价/成本查询",
+        "rule",
+    )
+    result["slots"] = {"quote_id": quote_id}
+    return result
+
+
+def classify_quote_analysis(raw: str) -> dict[str, Any] | None:
+    if not QUOTE_ANALYSIS_RE.search(raw):
+        return None
+    if _EXPLANATION.search(raw) and not _ACTION_CLAUSE.search(raw):
+        return None
+    result = intent_result(raw, "quote_analysis", "high", "识别到项目报价分析诉求", "rule")
+    result["slots"] = {
+        "quote_id": (QUOTE_ID_RE.search(raw).group().lower() if QUOTE_ID_RE.search(raw) else None),
+    }
+    return result
 
 
 def intent_result(raw: str, intent: str, confidence: str, reason: str, source: str, **extra: Any) -> dict[str, Any]:
@@ -236,6 +302,15 @@ async def detect_intent(text: str, history: list[dict[str, str]] | None = None) 
         return done(intent_result(raw, "review", "high", "包含审批编号", "rule"))
     if GREETING_RE.match(raw):
         return done(intent_result(raw, "greeting", "high", "整句为问候语", "rule"))
+    quote_intent = classify_quote(raw)
+    if quote_intent:
+        return done(quote_intent)
+    analysis_intent = classify_quote_analysis(raw)
+    if analysis_intent:
+        return done(analysis_intent)
+    department_intent = classify_department(raw)
+    if department_intent and department_intent["slots"].get("case_id"):
+        return done(department_intent)
 
     api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
     base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
@@ -259,6 +334,13 @@ async def detect_intent(text: str, history: list[dict[str, str]] | None = None) 
             intent = data.get("intent")
             if intent in INTENT_LABELS and intent != "onboarding_ambiguous":
                 confidence = data.get("confidence") if data.get("confidence") in ("high", "medium", "low") else "medium"
+                if intent == "department_job":
+                    routed = classify_department(raw)
+                    if routed:
+                        routed["source"] = "llm"
+                        routed["confidence"] = confidence
+                        routed["reason"] = str(data.get("reason") or routed["reason"])[:60]
+                        return done(routed)
                 return done(intent_result(raw, intent, confidence, str(data.get("reason") or "")[:60], "llm", model=model))
             logger.warning("intent_llm_unparsed content=%r", (resp.choices[0].message.content or "")[:200])
         except Exception as exc:
@@ -359,7 +441,7 @@ def build_chat_reply(
     tenant = ctx.get("tenant_id", "")
 
     if intent == "greeting":
-        return "在的，有什么我可以帮你的？你可以直接问我问题，也可以让我帮你处理入职规划、文件核对或审批。"
+        return "在的。你直接说要办的事就行，比如对账、入职、审批或专利规划，我会按你的账号权限去办。"
 
     if intent == "onboarding_ambiguous":
         return f"你想办理入职规划的话，还需要确认一下：{parsed['reason']}。你可以直接告诉我具体岗位和需求，比如「专利流程主管入职，只要账号」。"
@@ -368,10 +450,32 @@ def build_chat_reply(
         return "可以的。请从左侧「文件与附件」上传对应分镜、图片或配音并发布，绑定到当前对话编号后点「触发沙箱核对」，结果会同步回这里的执行记录。"
 
     if intent == "review":
-        return "好的，你可以在左侧「审批中心」查看待处理审批，或切换到审批流程输入编号（例如 review-001）进行复核。"
+        return "已识别这是审批事项。请到左侧「审批中心」处理，或直接告诉我审批单号，例如 review-001。"
 
     if intent == "patent":
-        return "了解，涉及专利分析或检索规划的话，可以把顶部模式切到 patent-planner 直接发起任务，或者先告诉我你想调研的技术方向。"
+        return "正在按当前登录账号办理专利检索规划。"
+
+    if intent == "department_job":
+        slots = parsed.get("slots") or {}
+        if not slots.get("case_id"):
+            sample = slots.get("sample_case") or "业务单号"
+            return f"已识别要办理的部门作业。请补充业务单号，例如 {sample}。"
+        return "正在按当前登录账号办理这张业务单。"
+
+    if intent == "quote_read":
+        quote_id = (parsed.get("slots") or {}).get("quote_id")
+        if not quote_id:
+            return "请提供报价编号，例如 quote-001。公开报价只能按当前登录账号的权限查询。"
+        return f"正在按当前登录账号查询 {quote_id} 的公开报价。"
+
+    if intent == "quote_cost":
+        quote_id = (parsed.get("slots") or {}).get("quote_id")
+        if not quote_id:
+            return "请提供报价编号，例如 quote-001。内部成本只能由有权限的账号查询。"
+        return f"正在按当前登录账号核对 {quote_id} 的内部成本权限。"
+
+    if intent == "quote_analysis":
+        return "已识别这是项目报价分析。请补充项目、月份和要核对的报价编号。整份报告仍按当前登录账号的报价和附件权限办理。"
 
     # 上下文记忆与身份问答兜底
     if re.search(r"我是谁|还记得我|我叫什么", raw):
@@ -437,7 +541,7 @@ async def stream_chat_reply(
     base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
     model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
 
-    if intent in ("file_audit", "review", "patent", "onboarding_ambiguous") or not (api_key and base_url):
+    if intent in ("file_audit", "review", "patent", "onboarding_ambiguous", "quote_read", "quote_cost", "quote_analysis", "department_job") or not (api_key and base_url):
         yield "delta", build_chat_reply(parsed, history=history, user_context=user_context)
         yield "done", {"source": "fallback", "model": None}
         return

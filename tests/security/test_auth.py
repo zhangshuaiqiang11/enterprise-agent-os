@@ -72,6 +72,14 @@ def test_identity_contract(
 
     assert isinstance(user["permissions"], list)
 
+    assert isinstance(user["display_name"], str)
+
+    assert isinstance(user["tenant_name"], str)
+
+    assert isinstance(user["role_items"], list)
+
+    assert isinstance(user["permission_items"], list)
+
     assert "password" not in user
 
     assert "password_hash" not in user

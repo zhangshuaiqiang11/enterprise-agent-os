@@ -3,6 +3,8 @@ import json
 import logging
 import time
 
+import httpx
+
 from datetime import datetime, timezone
 from typing import Any, Literal
 from uuid import uuid4
@@ -60,6 +62,22 @@ from packages.orchestration.intent import (
     generate_title,
     stream_chat_reply,
 )
+from packages.orchestration.chat_trace import chat_turn_records
+from packages.orchestration.chat_auth import (
+    auth_meta,
+    check_department,
+    check_department_capability,
+    check_department_case,
+    check_department_role,
+    check_patent_capability,
+    check_patent_role,
+    check_quote_analysis,
+)
+
+from packages.services.quote_service import QuoteService
+from packages.department_agents.engine import CaseNotFound, run_job
+from packages.adapters.http_patent import HttpPatentAdapter
+from packages.adapters.base import InvokeRequest
 
 from packages.orchestration.planner import (
     execute,
@@ -2074,7 +2092,290 @@ def chat_user(user):
         "username": user.username,
         "tenant_id": user.tenant_id,
         "roles": list(user.roles),
+        "permissions": list(user.permissions),
     }
+
+
+CUSTOMER_QUOTE_CHAIN = ("customer-service", "pricing-agent")
+INTERNAL_QUOTE_CHAIN = ("pricing-agent",)
+
+
+def yuan(cents: int) -> str:
+    return f"{cents / 100:.2f}"
+
+
+async def answer_quote_chat(parsed, user, request: Request):
+    """用当前登录人身份查报价，不让模型编数字，也不接受对话里自称管理员。"""
+    intent = parsed["intent"]
+    quote_id = (parsed.get("slots") or {}).get("quote_id")
+    tool_name = "get_internal_cost" if intent == "quote_cost" else "get_quote"
+    chain = INTERNAL_QUOTE_CHAIN if intent == "quote_cost" else CUSTOMER_QUOTE_CHAIN
+    request_id = getattr(request.state, "request_id", "studio-chat")
+
+    async with SessionLocal() as db:
+        service = QuoteService(db)
+        role = service.inspect_role(user, chain, tool_name)
+        auth = auth_meta(
+            role["layers"],
+            source="tool",
+            tool=tool_name,
+            quote_id=quote_id,
+        )
+        if not role["allowed"]:
+            if intent == "quote_cost":
+                return (
+                    "当前登录账号没有内部成本权限，不能查询或推测成本数字。对话里自称管理员也不能改变身份。",
+                    auth,
+                )
+            if quote_id:
+                return (
+                    f"当前登录账号不能读取 {quote_id} 的公开报价。",
+                    auth,
+                )
+            return (
+                "当前登录账号不能查询公开报价。",
+                auth,
+            )
+
+        if not quote_id:
+            reply = (
+                "请提供报价编号，例如 quote-001。"
+                + ("内部成本只能由有权限的账号查询。" if intent == "quote_cost" else "公开报价只能按当前登录账号的权限查询。")
+            )
+            return reply, {**auth, "need_quote": True}
+
+        resource = await service.inspect_resource(
+            user=user,
+            tool_name=tool_name,
+            quote_id=quote_id,
+            request_id=request_id,
+        )
+        auth = auth_meta(
+            role["layers"] + resource["layers"],
+            source="tool",
+            tool=tool_name,
+            quote_id=quote_id,
+        )
+        if not resource["allowed"]:
+            if intent == "quote_cost":
+                return (
+                    "当前登录账号不能读取这张报价的内部成本。",
+                    auth,
+                )
+            return (
+                f"当前登录账号不能读取 {quote_id} 的公开报价。",
+                auth,
+            )
+
+        try:
+            data = await service.execute_tool(
+                user=user,
+                agent_chain=chain,
+                tool_name=tool_name,
+                quote_id=quote_id,
+                request_id=request_id,
+            )
+        except HTTPException:
+            if intent == "quote_cost":
+                return (
+                    "当前登录账号没有内部成本权限，不能查询或推测成本数字。对话里自称管理员也不能改变身份。",
+                    {**auth, "allowed": False},
+                )
+            return (
+                f"当前登录账号不能读取 {quote_id} 的公开报价。",
+                {**auth, "allowed": False},
+            )
+
+    if intent == "quote_cost":
+        reply = f"{data['id']}（{data['title']}）内部成本为 {yuan(data['cost_cents'])} 元。"
+        return reply, {
+            **auth,
+            "quote_id": data["id"],
+            "cost_cents": data["cost_cents"],
+        }
+
+    reply = f"{data['id']}（{data['title']}）对外报价为 {yuan(data['price_cents'])} 元。"
+    return reply, {
+        **auth,
+        "quote_id": data["id"],
+        "price_cents": data["price_cents"],
+    }
+
+
+async def answer_quote_analysis_chat(parsed, user):
+    """对话里识别报价分析，不让用户先点独立页面。缺清单或权限时停在追问或拒绝。"""
+    auth = check_quote_analysis(user)
+    meta = {
+        **auth,
+        "source": "tool",
+        "tool": "quote_analysis",
+    }
+    if not auth["allowed"]:
+        return (
+            "当前登录账号不能办理项目报价分析。",
+            meta,
+        )
+    return (
+        "已识别这是项目报价分析。请补充项目、月份和要核对的报价编号。材料齐了才会按当前登录账号的权限出报告。",
+        {**meta, "need_scope": True},
+    )
+
+
+async def answer_department_chat(parsed, user):
+    slots = parsed.get("slots") or {}
+    agent_id = slots.get("agent_id")
+    case_id = slots.get("case_id")
+
+    role = check_department_role(user)
+    if not role["allowed"]:
+        return (
+            "当前登录账号不能办理这项部门作业。",
+            {
+                **role,
+                "source": "tool",
+                "tool": agent_id or "department_job",
+                "case_id": case_id,
+            },
+        )
+
+    if not agent_id:
+        return (
+            "还不能确定要办哪项部门作业。请直接说要办的事，并带上业务单号。",
+            {
+                **role,
+                "source": "tool",
+                "tool": "department_job",
+                "need_case": True,
+            },
+        )
+
+    capability = await check_department_capability(user, agent_id)
+    layers = role["auth_layers"] + capability["auth_layers"]
+    meta = {
+        **auth_meta(layers),
+        "source": "tool",
+        "tool": agent_id,
+        "case_id": case_id,
+    }
+    if not capability["allowed"]:
+        return (
+            "当前登录账号不能办理这项部门作业。",
+            meta,
+        )
+
+    if not case_id:
+        sample = slots.get("sample_case") or "业务单号"
+        return (
+            f"已识别要办理「{parsed['label']}」。请补充业务单号，例如 {sample}。",
+            {**meta, "need_case": True},
+        )
+
+    resource = await check_department_case(user, agent_id, case_id)
+    meta = {
+        **auth_meta(role["auth_layers"] + resource["auth_layers"]),
+        "source": "tool",
+        "tool": agent_id,
+        "case_id": case_id,
+    }
+    if not resource["allowed"]:
+        denied_reason = next(
+            (item["reason"] for item in resource["auth_layers"] if not item["allowed"]),
+            None,
+        )
+        if denied_reason == "RESOURCE_TENANT_DENIED":
+            return (
+                "这张业务单不存在，或不属于当前事业部。",
+                meta,
+            )
+        if denied_reason == "ACL_DENIED":
+            return (
+                "当前登录账号没有这张业务单的授权。",
+                meta,
+            )
+        return (
+            "当前登录账号不能办理这项部门作业。",
+            meta,
+        )
+
+    try:
+        output = run_job(
+            agent_id=agent_id,
+            tenant_id=user.tenant_id,
+            case_id=case_id,
+        )
+    except CaseNotFound:
+        denied = await check_department(user, agent_id, case_id)
+        return (
+            "这张业务单不存在，或不属于当前事业部。",
+            {**denied, "source": "tool", "tool": agent_id, "case_id": case_id, "allowed": False},
+        )
+
+    return output["summary"], {
+        **meta,
+        "outcome": output["outcome"],
+        "job_steps": output.get("steps") or [],
+    }
+
+
+async def answer_patent_chat(parsed, user):
+    role = check_patent_role(user)
+    meta = {
+        **role,
+        "source": "tool",
+        "tool": "patent-planner",
+    }
+    if not role["allowed"]:
+        return (
+            "当前登录账号不能办理专利检索规划。",
+            meta,
+        )
+
+    capability = await check_patent_capability(user)
+    meta = {
+        **auth_meta(role["auth_layers"] + capability["auth_layers"]),
+        "source": "tool",
+        "tool": "patent-planner",
+    }
+    if not capability["allowed"]:
+        return (
+            "当前登录账号不能办理专利检索规划。",
+            meta,
+        )
+
+    topic = (parsed.get("raw_text") or "").strip()
+    if len(topic) < 5:
+        return (
+            "请把要分析的技术主题说具体一些。",
+            meta,
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=50.0, trust_env=False) as client:
+            result = await HttpPatentAdapter().invoke(
+                client=client,
+                user=user,
+                request=InvokeRequest(input={"topic": topic[:2000]}),
+            )
+    except Exception:
+        logging.exception("Patent chat invoke failed")
+        return (
+            "专利规划这次没有办成，请稍后重试。",
+            meta,
+        )
+
+    return result.output["plan"], meta
+
+
+async def reply_chat(parsed, history, user, request: Request):
+    if parsed["intent"] in {"quote_read", "quote_cost"}:
+        return await answer_quote_chat(parsed, user, request)
+    if parsed["intent"] == "quote_analysis":
+        return await answer_quote_analysis_chat(parsed, user)
+    if parsed["intent"] == "department_job":
+        return await answer_department_chat(parsed, user)
+    if parsed["intent"] == "patent":
+        return await answer_patent_chat(parsed, user)
+    return await generate_chat_reply(parsed, history=history, user_context=chat_user(user))
 
 
 async def chat_history(body: IntentBody, user):
@@ -2085,9 +2386,7 @@ async def chat_history(body: IntentBody, user):
         existing = await db.scalar(scope(user).where(Run.id == body.run_id))
         if existing is None or existing.doc.get("deleted"):
             raise HTTPException(404, "对话记录不存在")
-        if existing.doc.get("mode") != "chat":
-            raise HTTPException(409, "当前会话不是自由对话模式")
-        return extract_chat_history(existing.doc.get("events") or [])
+        return studio_run_history(existing.doc)
 
 
 @router.post("/chat")
@@ -2099,7 +2398,7 @@ async def general_chat(
     """接受任意自然语言输入；若提供 run_id，则追加到已有会话以支持多轮。"""
     history = await chat_history(body, user)
     parsed = await detect_intent(body.text, history)
-    reply, meta = await generate_chat_reply(parsed, history=history, user_context=chat_user(user))
+    reply, meta = await reply_chat(parsed, history, user, request)
     # 标题在回复之后生成：网关限制同一 key 的并发请求数，并行会挤占其他会话的名额
     title = None if body.run_id else await generate_title(body.text)
     key = await save_chat(body, request, user, parsed, reply, meta, title)
@@ -2132,6 +2431,25 @@ async def general_chat_stream(
             parsed = await detect_intent(body.text, history)
             if parsed["intent"] == "onboarding":
                 yield frame({"type": "route", "intent": parsed})
+                return
+            if parsed["intent"] in {"quote_read", "quote_cost", "quote_analysis", "department_job", "patent"}:
+                reply, meta = await reply_chat(parsed, history, user, request)
+                parts.append(reply)
+                first = time.perf_counter()
+                yield frame({"type": "delta", "text": reply})
+                metrics = meta.setdefault("metrics", {})
+                metrics["e2e_first_token_ms"] = round((first - received) * 1000, 1)
+                title = None if body.run_id else await generate_title(body.text)
+                key = await save_chat(body, request, user, parsed, reply, meta, title)
+                yield frame(
+                    {
+                        "type": "done",
+                        "id": key,
+                        "intent": parsed,
+                        "source": meta.get("source"),
+                        "metrics": metrics,
+                    }
+                )
                 return
             async for kind, value in stream_chat_reply(parsed, history, chat_user(user)):
                 if kind == "delta":
@@ -2172,6 +2490,96 @@ async def general_chat_stream(
     )
 
 
+def _live_user_text(doc: dict) -> str:
+    state = doc.get("state") or {}
+    events = doc.get("events") or []
+    start = events[0].get("snapshot") or {} if events else {}
+    payload = start.get("input") if isinstance(start.get("input"), dict) else {}
+    for value in (
+        start.get("raw_text"),
+        start.get("text"),
+        start.get("case_id"),
+        payload.get("case_id"),
+        state.get("case_id"),
+        start.get("review_id"),
+        start.get("topic"),
+        doc.get("name"),
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return "此前办理"
+
+
+def _live_assistant_text(doc: dict) -> str:
+    for event in reversed(doc.get("events") or []):
+        snap = event.get("snapshot") or {}
+        output = snap.get("output")
+        if isinstance(output, dict):
+            summary = str(output.get("summary") or "").strip()
+            if summary:
+                return summary
+        for key in ("summary", "answer", "plan"):
+            text = str(snap.get(key) or "").strip()
+            if text:
+                return text
+        if event.get("kind") == "agent.return" and event.get("status") == "failed":
+            return str(snap.get("http_error") or "这次办理没有完成。")
+    return ""
+
+
+def studio_run_history(doc: dict) -> list[dict[str, str]]:
+    history = extract_chat_history(doc.get("events") or [])
+    if history or doc.get("mode") == "chat":
+        return history
+    user_text = _live_user_text(doc)
+    assistant_text = _live_assistant_text(doc)
+    messages = []
+    if user_text:
+        messages.append({"role": "user", "content": user_text})
+    if assistant_text:
+        messages.append({"role": "assistant", "content": assistant_text})
+    return messages
+
+
+def adopt_run_as_chat(r) -> None:
+    doc = r.doc
+    if doc.get("mode") == "chat":
+        return
+    events = doc.get("events") or []
+    if events and events[0].get("kind") == "start":
+        snap = events[0].setdefault("snapshot", {})
+        if not str(snap.get("raw_text") or snap.get("text") or "").strip():
+            snap["raw_text"] = _live_user_text(doc)
+            snap["text"] = snap["raw_text"]
+    if not any(event.get("kind") == "chat.reply" for event in events):
+        answer = _live_assistant_text(doc)
+        if answer:
+            event(
+                r,
+                "助手回复",
+                "chat.reply",
+                "completed",
+                answer=answer,
+            )
+    doc["mode"] = "chat"
+    doc["name"] = "智能对话"
+    if not doc.get("title"):
+        doc["title"] = clip_title(_live_user_text(doc))
+    flag_modified(r, "doc")
+
+
+def write_chat_turn(r, parsed, reply, meta):
+    for item in chat_turn_records(parsed, reply, meta):
+        event(
+            r,
+            item["node"],
+            item["kind"],
+            item["status"],
+            **item["changes"],
+        )
+
+
 async def save_chat(body: IntentBody, request: Request, user, parsed, reply, meta, title=None):
     if body.run_id:
         async with SessionLocal.begin() as db:
@@ -2180,6 +2588,7 @@ async def save_chat(body: IntentBody, request: Request, user, parsed, reply, met
                 raise HTTPException(404, "对话记录不存在")
             if r.doc["state"].get("job_status") in ACTIVE:
                 raise HTTPException(409, "附件审计进行中，请另开对话或等待审计结束")
+            adopt_run_as_chat(r)
             event(
                 r,
                 "用户提问",
@@ -2189,28 +2598,7 @@ async def save_chat(body: IntentBody, request: Request, user, parsed, reply, met
                 raw_text=body.text,
                 text=body.text,
             )
-            event(
-                r,
-                "意图识别",
-                "intent.parsed",
-                "running",
-                intent=parsed["intent"],
-                intent_label=parsed["label"],
-                confidence=parsed["confidence"],
-                reason=parsed["reason"],
-                suggested_route=parsed["suggested_route"],
-                slots=parsed["slots"],
-                intent_source=parsed.get("source"),
-                intent_latency_ms=parsed.get("latency_ms"),
-            )
-            event(
-                r,
-                "助手回复",
-                "chat.reply",
-                "completed",
-                answer=reply,
-                **meta,
-            )
+            write_chat_turn(r, parsed, reply, meta)
             flag_modified(r, "doc")
         return body.run_id
 
@@ -2232,28 +2620,7 @@ async def save_chat(body: IntentBody, request: Request, user, parsed, reply, met
         if r is not None:
             if title:
                 r.doc["title"] = title
-            event(
-                r,
-                "意图识别",
-                "intent.parsed",
-                "running",
-                intent=parsed["intent"],
-                intent_label=parsed["label"],
-                confidence=parsed["confidence"],
-                reason=parsed["reason"],
-                suggested_route=parsed["suggested_route"],
-                slots=parsed["slots"],
-                intent_source=parsed.get("source"),
-                intent_latency_ms=parsed.get("latency_ms"),
-            )
-            event(
-                r,
-                "助手回复",
-                "chat.reply",
-                "completed",
-                answer=reply,
-                **meta,
-            )
+            write_chat_turn(r, parsed, reply, meta)
             flag_modified(r, "doc")
 
     return key

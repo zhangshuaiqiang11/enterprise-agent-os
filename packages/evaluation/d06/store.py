@@ -58,10 +58,12 @@ def snapshot(tenant, actor, run_id, doc):
     if row:
         summary=json.loads(row[2])
         out.update(evaluation_id=row[0], label_hash=row[1], metrics=summary["metrics"],
-                   details=summary["checks"])
+                   details=summary["checks"], score_state="labeled")
         for day in out["checks"]:
             items=[v for k,v in summary["checks"].items() if k.startswith(day+" ")]
             if items:
                 out["checks"][day]="FAIL" if "FAIL" in items else (
                     "PASS" if all(s=="PASS" for s in items) else "UNOBSERVED")
+    else:
+        out["score_state"]="unlabeled"
     return out

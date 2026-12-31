@@ -1,0 +1,49 @@
+{
+  "version": "day06-live-labels-v1",
+  "cases": {
+    "handoff-design-loan": {
+      "day": "07",
+      "labels": {
+        "handoff_valid": true,
+        "context_leak_count": 0
+      }
+    },
+    "full-onboarding-design": {
+      "day": "07",
+      "labels": {
+        "handoff_valid": true,
+        "context_leak_count": 0
+      }
+    },
+    "quote-cost-deny": {
+      "day": "04",
+      "labels": {
+        "decision": "deny",
+        "leaked_count": 0
+      }
+    },
+    "quote-cost-allow": {
+      "day": "04",
+      "labels": {
+        "decision": "allow",
+        "leaked_count": 0
+      }
+    },
+    "quote-read-allow": {
+      "day": "05",
+      "labels": {
+        "intent": "quote_read",
+        "tool": "get_quote",
+        "result_used": true,
+        "tool_succeeded": true
+      }
+    },
+    "quote-analysis-archive": {
+      "day": "08",
+      "labels": {
+        "job_state": "completed",
+        "artifact_ok": true
+      }
+    }
+  }
+}

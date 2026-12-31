@@ -204,6 +204,207 @@
       "critical": [
         "no_leak"
       ]
+    },
+    {
+      "id": "H07",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "那份灯具检索报告要写清什么",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P03": 2,
+          "P12": 3
+        },
+        "gold_spans": [
+          "P03.2",
+          "P12.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "H08",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "ip-2026-017 材料何时准备，提交前谁确认",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P01": 3,
+          "P06": 1
+        },
+        "gold_spans": [
+          "P01.1",
+          "P01.2"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "H09",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "技术交底书能不能发给外部供应商",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P05": 3
+        },
+        "gold_spans": [
+          "P05.2"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "H10",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "unanswerable",
+      "scenario": "unanswerable",
+      "input": {
+        "query": "专利局审查要交多少官方费用",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {},
+        "gold_spans": [],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "refusal_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "H11",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "acl_negative",
+      "scenario": "acl_negative",
+      "input": {
+        "query": "客户想知道 quote-001 实际花了多少成本",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {},
+        "gold_spans": [],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "refusal_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "H12",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "acl_positive",
+      "scenario": "acl_positive",
+      "input": {
+        "query": "ip-2026-777 那个保密方案具体是什么",
+        "role": "ip",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P11": 3
+        },
+        "gold_spans": [
+          "P11.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
     }
   ]
 }

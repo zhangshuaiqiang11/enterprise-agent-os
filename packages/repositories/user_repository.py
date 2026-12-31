@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.database.models import (
     User,
     Tenant,
+    Role,
+    Permission,
     UserRole,
     RolePermission,
     ReviewTask,
@@ -71,3 +73,45 @@ class UserRepository:
         )
 
         return await self.db.scalar(statement)
+
+    async def list_reviews(self, tenant_id: str) -> list[ReviewTask]:
+
+        statement = (
+            select(ReviewTask)
+            .where(ReviewTask.tenant_id == tenant_id)
+            .order_by(ReviewTask.id)
+        )
+
+        result = await self.db.scalars(statement)
+
+        return list(result)
+
+    async def get_tenant(self, tenant_id: str) -> Tenant | None:
+
+        return await self.db.get(Tenant, tenant_id)
+
+    async def get_role_names(self, codes: tuple[str, ...] | list[str]) -> dict[str, str]:
+
+        if not codes:
+            return {}
+
+        statement = select(Role.code, Role.name).where(Role.code.in_(list(codes)))
+
+        rows = await self.db.execute(statement)
+
+        return {code: name for code, name in rows.all()}
+
+    async def get_permission_names(
+        self, codes: tuple[str, ...] | list[str]
+    ) -> dict[str, str]:
+
+        if not codes:
+            return {}
+
+        statement = select(Permission.code, Permission.name).where(
+            Permission.code.in_(list(codes))
+        )
+
+        rows = await self.db.execute(statement)
+
+        return {code: name for code, name in rows.all()}

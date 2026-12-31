@@ -25,6 +25,10 @@ from packages.repositories.agent_repository import (
     AgentRepository,
 )
 
+from packages.repositories.user_repository import (
+    UserRepository,
+)
+
 from packages.services.user_service import Principal
 
 from packages.adapters.registry import (
@@ -156,6 +160,31 @@ class AgentService:
                 detail="Agent invocation denied",
             )
 
+        if agent.id == "secure-review":
+
+            review_id = request.input.get("review_id")
+
+            if not isinstance(review_id, str) or not review_id.strip():
+
+                raise HTTPException(
+                    status_code=422,
+                    detail="请提供审批单号",
+                )
+
+            async with SessionLocal() as db:
+
+                task = await UserRepository(db).get_review(
+                    review_id.strip(),
+                    user.tenant_id,
+                )
+
+            if task is None:
+
+                raise HTTPException(
+                    status_code=404,
+                    detail="审批任务不存在",
+                )
+
         logger.info(
             "Agent invocation request_id=%s " "tenant=%s user=%s agent=%s version=%s",
             request_id,
@@ -182,6 +211,13 @@ class AgentService:
             raise HTTPException(
                 status_code=422,
                 detail="Invalid agent input",
+            ) from None
+
+        except LookupError:
+
+            raise HTTPException(
+                status_code=404,
+                detail="业务单不存在",
             ) from None
 
         except (

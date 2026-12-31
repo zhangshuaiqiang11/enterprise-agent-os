@@ -7,10 +7,23 @@ import type {
   ListResult,
 } from '../types'
 
+export interface ReviewTaskItem {
+  review_id: string
+  title: string
+}
+
 export async function getReviewsApi() {
   const { data } = await http.get<
     ListResult<ReviewTask>
   >('/ops/reviews')
+
+  return data
+}
+
+export async function getReviewTasksApi() {
+  const { data } = await http.get<ListResult<ReviewTaskItem>>(
+    '/reviews',
+  )
 
   return data
 }

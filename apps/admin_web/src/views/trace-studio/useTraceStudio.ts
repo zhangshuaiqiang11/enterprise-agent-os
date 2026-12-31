@@ -6,7 +6,9 @@ import http, { getAccessToken, setAccessToken } from "../../api/http";
 
 import { invokeAgentApi } from "../../api/agents";
 
-import { getReviewsApi, submitDecisionApi } from "../../api/reviews";
+import { getReviewTasksApi, getReviewsApi, submitDecisionApi, type ReviewTaskItem } from "../../api/reviews";
+
+import { getAgentsApi } from "../../api/agents";
 
 import { useAuthStore } from "../../stores/auth";
 
@@ -17,7 +19,7 @@ import { useStudioChat } from "../../composables/useStudioChat";
 import { studioSession } from "../../utils/studioSession";
 import type { Conversation, Evidence, Interrupt, Point, Row, Run } from "../../types/studio";
 
-import { approvalNotice, decisionKind, roles10, spokenChoice } from "../../utils/studioChat";
+import { approvalNotice, decisionKind, roles10, spokenChoice, stepLabel } from "../../utils/studioChat";
 import { planScope, type ChatAsk } from "../../utils/planScope";
 
 export function useTraceStudio() {
@@ -77,6 +79,10 @@ export function useTraceStudio() {
 
   const graphId = ref("secure-review");
 
+  const reviewTasks = ref<ReviewTaskItem[]>([]);
+
+  const availableAgents = ref<string[]>([]);
+
   const view = ref<"graph" | "chat">("chat");
 
   const pane = ref<"interact" | "trace">("interact");
@@ -85,7 +91,7 @@ export function useTraceStudio() {
 
   const raw = ref(true);
 
-  const draft = ref('{\n  "review_id": "review-001"\n}');
+  const draft = ref('{\n  "review_id": ""\n}');
 
   const language = ref<"zh-CN" | "en-US">("zh-CN");
 
@@ -136,7 +142,7 @@ export function useTraceStudio() {
       null,
       2
     ),
-    "secure-review": '{\n  "review_id": "review-001"\n}',
+    "secure-review": '{\n  "review_id": ""\n}',
 
     "patent-planner": '{\n  "topic": "固态电池电解质"\n}',
 
@@ -162,7 +168,39 @@ export function useTraceStudio() {
     cancel: "取消任务",
   };
 
-  const nodes = computed(() => graphs[graphId.value] || graphs["secure-review"]);
+  function latestChatTurn(r: Run) {
+    const events = r.events || [];
+    let start = events[0]?.seq ?? 1;
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      if (events[i].kind === "chat.user" || events[i].kind === "start") {
+        start = events[i].seq;
+        break;
+      }
+    }
+    const reply = [...events].reverse().find((event) => event.kind === "chat.reply" && event.seq >= start);
+    return { start, end: reply?.seq ?? events.at(-1)?.seq ?? start };
+  }
+
+  const chatTurnEvents = computed(() => {
+    const r = run.value;
+    if (!r || r.mode !== "chat") {
+      return [];
+    }
+    const range = path.value ?? latestChatTurn(r);
+    return (r.events || []).filter((event) => event.seq >= range.start && event.seq <= range.end);
+  });
+
+  const nodes = computed(() => {
+    if (run.value?.mode === "chat") {
+      const events = chatTurnEvents.value;
+      return events.map((event, index) => ({
+        id: String(event.seq),
+        label: stepLabel(event.node),
+        kind: index === 0 ? "start" : index === events.length - 1 ? "end" : "node",
+      }));
+    }
+    return graphs[graphId.value] || graphs["secure-review"];
+  });
 
   const point = computed(
     () => selected.value
@@ -354,6 +392,7 @@ export function useTraceStudio() {
     beginFlight,
     appendFlight,
     endFlight,
+    failFlight,
     indexRun,
     markAutoRole,
     pickChat,
@@ -375,6 +414,7 @@ export function useTraceStudio() {
     submitPlan,
     submitGeneralChat,
     ask,
+    reviewTasks,
   });
 
   const draftKey = computed(() => "draft:" + (active.value || "new:" + graphId.value));
@@ -448,6 +488,17 @@ export function useTraceStudio() {
     const all = run.value?.events ?? [];
     return range ? all.filter(e => e.seq >= range.start && e.seq <= range.end) : all;
   });
+  function showTurnGraph() {
+    const r = run.value;
+    view.value = "graph";
+    focusPane.value = "main";
+    if (r?.mode === "chat") {
+      const range = latestChatTurn(r);
+      path.value = { run: r.id, start: range.start, end: range.end, message: "" };
+      pane.value = "trace";
+    }
+  }
+
   function inspectReply(range: Evidence) {
     const r = run.value;
     if (!r || r.id !== range.run || range.start > range.end ||
@@ -756,8 +807,11 @@ export function useTraceStudio() {
   // 每个会话独立记录“正在回复”，不占用全局 busy：回复生成期间可切换会话、新建对话并行提问
   async function submitGeneralChat(text: string, live = false) {
     const origin = active.value;
+    // 只要当前停在一条已落库记录上，就追加到这条，不因为旧记录不是 chat 模式而另开对话
     const sameChatThread =
-      origin && run.value?.id === origin && run.value.mode === "chat" ? origin : "";
+      origin && !isPending(origin) && (!run.value || run.value.id === origin)
+        ? origin
+        : "";
     // 已有会话用 run id；新对话服务端首轮还没有记录，先用临时 key 占位
     const key = sameChatThread || newFlightKey();
     if (!beginFlight(key, text)) {
@@ -982,6 +1036,10 @@ export function useTraceStudio() {
   }
 
   function owns(r: Run, event: Point, id: string) {
+    if (r.mode === "chat") {
+      return String(event.seq) === id;
+    }
+
     if (id === "__start__") {
       return event.node === "入口";
     }
@@ -1008,6 +1066,20 @@ export function useTraceStudio() {
 
     if (r.state.skipped?.includes(id)) {
       return "skip";
+    }
+
+    if (r.mode === "chat") {
+      const hit = r.events.find((item) => String(item.seq) === id);
+      if (!hit) {
+        return "idle";
+      }
+      if (["failed", "denied", "rejected", "cancelled"].includes(hit.status)) {
+        return hit.status;
+      }
+      if (hit.status === "waiting" || hit.status.startsWith("waiting")) {
+        return "current";
+      }
+      return "done";
     }
 
     if (id === "__start__") {
@@ -1076,6 +1148,24 @@ export function useTraceStudio() {
   function fieldsOf(r: Run, id: string): Field[] {
     const state = snapshotOf(r, id);
 
+    if (r.mode === "chat") {
+      return pick(state, [
+        "raw_text",
+        "intent_label",
+        "intent_source",
+        "slots",
+        "layer",
+        "allowed",
+        "reason",
+        "detail",
+        "tool",
+        "case_id",
+        "quote_id",
+        "outcome",
+        "answer",
+      ]);
+    }
+
     if (id === "__start__") {
       if (r.mode === "live") {
         return pick(state, ["review_id", "topic", "language"]);
@@ -1139,12 +1229,73 @@ export function useTraceStudio() {
     return pick(state, Object.keys(state).slice(0, 6));
   }
 
+  function reviewSample() {
+    const reviewId = reviewTasks.value[0]?.review_id || "";
+
+    return JSON.stringify({ review_id: reviewId }, null, 2);
+  }
+
   function applyGraph(id: string) {
     graphId.value = graphs[id] ? id : "lab";
 
-    draft.value = samples[graphId.value];
+    draft.value =
+      graphId.value === "secure-review" ? reviewSample() : samples[graphId.value];
 
     picked.value = nodes.value[1]?.id || "__start__";
+  }
+
+  const graphOptions = computed(() => {
+    const options = [
+      { id: "secure-review", label: "审批复核" },
+      { id: "patent-planner", label: "专利规划" },
+      { id: "plan", label: "入职规划" },
+      { id: "lab", label: "设备申请演练" },
+    ];
+
+    return options.filter((item) => {
+      if (item.id === "secure-review" || item.id === "patent-planner") {
+        return !availableAgents.value.length || availableAgents.value.includes(item.id);
+      }
+
+      return true;
+    });
+  });
+
+  async function loadStudioScope() {
+    try {
+      const agents = await getAgentsApi();
+      availableAgents.value = agents.items.map((item) => item.id);
+    } catch {
+      availableAgents.value = [];
+    }
+
+    if (auth.hasPermission("review:read")) {
+      try {
+        const tasks = await getReviewTasksApi();
+        reviewTasks.value = tasks.items;
+      } catch {
+        reviewTasks.value = [];
+      }
+    } else {
+      reviewTasks.value = [];
+    }
+
+    if (
+      (graphId.value === "secure-review" || graphId.value === "patent-planner") &&
+      availableAgents.value.length &&
+      !availableAgents.value.includes(graphId.value)
+    ) {
+      applyGraph(graphOptions.value[0]?.id || "plan");
+    } else if (graphId.value === "secure-review") {
+      try {
+        const current = JSON.parse(draft.value) as { review_id?: string };
+        if (!reviewTasks.value.some((task) => task.review_id === current.review_id)) {
+          draft.value = reviewSample();
+        }
+      } catch {
+        draft.value = reviewSample();
+      }
+    }
   }
 
   function selectValue(event: Event) {
@@ -1291,7 +1442,7 @@ export function useTraceStudio() {
         clearChatLocal();
       } else {
         applyGraph(
-          data.mode === "plan" || data.mode === "chat"
+          data.mode === "plan"
             ? "plan"
             : data.mode === "live"
               ? data.name
@@ -1436,28 +1587,44 @@ export function useTraceStudio() {
       if (result.status === "waiting_input") {
         ElMessage.success("工作流已进入人工审批");
       }
-    } catch {
-      // HTTP错误由已有拦截器统一提示；仍在原占位窗口时回到空白状态并保留输入
-      endFlight(key);
-      await history();
-      if (active.value === key) {
-        active.value = "";
-        if (rawInput && !chatDraft.value.trim()) chatDraft.value = rawInput;
+    } catch (error) {
+      // 失败后留下刚发出的问题和失败说明，输入框也把原文放回去
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "这次发送失败，请稍后重试。";
+      failFlight(key, message);
+      const known = new Set(list.value.map((item) => item.id));
+      try {
+        await history();
+      } catch {
+        // 列表刷新失败时，至少保住当前窗口里的问题
       }
+      if (active.value === key) {
+        const created = list.value.find((item) => !known.has(item.id));
+        if (created) {
+          endFlight(key);
+          await open(created.id);
+        }
+        if (rawInput) chatDraft.value = rawInput;
+      }
+      return false;
     } finally {
       setBusy(key, false);
     }
+
+    return true;
   }
 
   async function submit() {
     if (busy.value) {
-      return;
+      return false;
     }
 
     const payload = readDraft();
 
     if (!payload) {
-      return;
+      return false;
     }
     if (graphId.value === "plan") {
       return submitPlan(payload);
@@ -1467,10 +1634,10 @@ export function useTraceStudio() {
       const mode = payload.mode === "deny" ? "deny" : "normal";
 
       await start(mode);
-      return;
+      return true;
     }
 
-    await invokeLive(payload);
+    return invokeLive(payload);
   }
 
   function liveInput() {
@@ -1758,6 +1925,8 @@ export function useTraceStudio() {
     syncNarrow();
     narrowMedia.addEventListener("change", syncNarrow);
 
+    await loadStudioScope();
+
     await history();
 
     if (active.value) return;
@@ -1893,6 +2062,7 @@ export function useTraceStudio() {
     path,
     pathEvents,
     inspectReply,
+    showTurnGraph,
     backToMessage,
     done10,
     start10,
@@ -1927,6 +2097,8 @@ export function useTraceStudio() {
     retryNode,
     forkNode,
     rerunGraph,
+    graphOptions,
+    reviewTasks,
     fresh,
     removeThreads,
     clearThreads,

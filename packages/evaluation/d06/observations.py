@@ -122,6 +122,6 @@ def inspect_document(doc):
             for key in ("submit_to_draft_ms", "draft_to_decision_ms"):
                 if stats[key] is not None:
                     facts[key] = stats[key]
-    return {"origin":"studio","facts":facts,"event_count":len(events) if isinstance(events,list) else None,
+    return {"origin":"studio","score_state":"unlabeled","facts":facts,"event_count":len(events) if isinstance(events,list) else None,
             "ordering":check_trace(events),"release":"NOT_EVALUATED",
             "checks":{d:"UNOBSERVED" for d in ["03","04","05","06","07","08"]}}

@@ -50,6 +50,7 @@ async def main():
                 [
                     {"role_code": "customer_service", "permission_code": "quote:read"},
                     {"role_code": "advisor", "permission_code": "quote:read"},
+                    {"role_code": "lab_reviewer", "permission_code": "quote:read"},
                     {"role_code": "cost_viewer", "permission_code": "quote:cost"},
                 ],
             )
@@ -112,6 +113,16 @@ async def main():
                     {
                         "quote_id": "quote-001",
                         "user_id": "user-002",
+                        "action": "quote:read",
+                    },
+                    {
+                        "quote_id": "quote-001",
+                        "user_id": "user-004",
+                        "action": "quote:read",
+                    },
+                    {
+                        "quote_id": "quote-002",
+                        "user_id": "user-004",
                         "action": "quote:read",
                     },
                     {

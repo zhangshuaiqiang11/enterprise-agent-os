@@ -1,9 +1,18 @@
+export interface NamedCode {
+    code: string
+    name: string
+  }
+
 export interface UserInfo {
     user_id: string
     username: string
+    display_name?: string
     tenant_id: string
+    tenant_name?: string
     roles: string[]
     permissions: string[]
+    role_items?: NamedCode[]
+    permission_items?: NamedCode[]
   }
   
   export interface LoginRequest {

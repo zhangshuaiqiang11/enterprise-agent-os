@@ -92,6 +92,12 @@ api = FastAPI(
     title="Day04-07 Remote Agent Service",
 )
 
+
+@api.get("/health")
+async def health():
+    # 只证明进程在听端口，不代表交接业务已经完成。
+    return {"status": "ok", "service": "day04-07"}
+
 # 已经执行过的任务
 # 键: task_id
 # 值: (原始请求, 执行结果)

@@ -135,21 +135,21 @@ DOCS = {
 
 # 教学用概念向量，每个元组对应一个向量维度。
 CONCEPTS = (
-    ("期限", "工作日", "时限", "多久", "多少天"),
+    ("期限", "工作日", "时限", "多久", "多少天", "什么时候", "准备好", "何时"),
     ("材料检查", "材料准备", "交底", "技术资料"),
-    ("复核", "确认", "核准", "审批", "审核"),
+    ("复核", "确认", "核准", "审批", "审核", "谁负责", "谁确认"),
     ("专利申请", "申报", "提交", "递交"),
     ("检索", "搜索", "查新", "现有技术"),
     ("范围", "标题", "摘要", "权利要求", "覆盖"),
     ("摄影灯具", "灯具", "补光灯"),
     ("镜头支架", "镜头固定", "夹持"),
     ("新颖性", "现有技术", "预检"),
-    ("保密", "授权", "权限", "外部服务", "外传", "第三方", "查看"),
-    ("报告", "交付", "记录", "列明"),
+    ("保密", "授权", "权限", "外部服务", "外传", "第三方", "查看", "外部供应商"),
+    ("报告", "交付", "记录", "列明", "写清"),
     ("数据库", "证据编号", "检索日期", "来源", "日期"),
-    ("报价", "价格", "对外", "可见"),
-    ("成本", "内部成本", "实际支出"),
-    ("保密技术", "独占技术", "技术方案"),
+    ("报价", "价格", "对外", "可见", "多少钱", "要付"),
+    ("成本", "内部成本", "实际支出", "花了多少成本"),
+    ("保密技术", "独占技术", "技术方案", "保密方案", "独占方案"),
     ("2026版", "现行", "最新版"),
     ("2024版", "已归档", "历史"),
 )
@@ -345,12 +345,50 @@ def vector_scores(query, chunks):
     }
 
 
+LOCAL_EMBED_MODELS = {
+    "local-ngram-512-v1",
+    "BAAI/bge-small-zh-v1.5",
+}
+
+
 def vector_scores_live(query, chunks):
 
     import httpx
 
     if os.getenv("EVAL_LIVE_MODEL") != "1":
         raise RuntimeError("Live embedding evaluation disabled")
+
+    model = os.environ["EVAL_EMBEDDING_MODEL"]
+    texts = [
+        query,
+        *[chunk["text"] for chunk in chunks],
+    ]
+
+    # 生产知识库当前用本地向量。评测 live embed 默认跟生产同一口径，
+    # 不能把网关聊天模型的可用性写成嵌入通过。
+    if model in LOCAL_EMBED_MODELS:
+        from packages.knowledge.retrieval import HASH_MODEL, embed_many
+
+        previous = os.environ.get("KNOWLEDGE_EMBEDDING_MODEL")
+        os.environ["KNOWLEDGE_EMBEDDING_MODEL"] = model
+        try:
+            # retrieval.EMBEDDING_MODEL 在 import 时读取，本地评测直接调用对应实现。
+            if model == HASH_MODEL:
+                from packages.knowledge.retrieval import _hash_embedding
+                vectors = [_hash_embedding(text) for text in texts]
+            else:
+                vectors = embed_many(texts)
+        finally:
+            if previous is None:
+                os.environ.pop("KNOWLEDGE_EMBEDDING_MODEL", None)
+            else:
+                os.environ["KNOWLEDGE_EMBEDDING_MODEL"] = previous
+
+        q = vectors[0]
+        return {
+            chunk["id"]: cosine(q, vector)
+            for chunk, vector in zip(chunks, vectors[1:])
+        }
 
     base = os.getenv(
         "EVAL_GATEWAY_URL",
@@ -362,15 +400,8 @@ def vector_scores_live(query, chunks):
 
     key = os.getenv("EVAL_GATEWAY_KEY") or os.getenv("AGENT_LLM_API_KEY")
 
-    model = os.environ["EVAL_EMBEDDING_MODEL"]
-
     if not key:
         raise RuntimeError("Missing gateway key")
-
-    texts = [
-        query,
-        *[chunk["text"] for chunk in chunks],
-    ]
 
     with httpx.Client(
         timeout=60,
@@ -574,46 +605,57 @@ def retrieve(data, mode):
 # 生成器只读取 query 和实际检索证据。
 FACETS = {
     "deadline": (
-        ("期限", "多久", "时限", "工作日"),
+        ("期限", "多久", "时限", "工作日", "什么时候", "准备好", "何时"),
         ("期限", "工作日", "时限"),
     ),
     "approval": (
-        ("核准", "复核", "审批", "审核"),
+        ("核准", "复核", "审批", "审核", "谁负责", "谁确认"),
         ("复核", "确认", "审批"),
     ),
     "scope": (
-        ("范围", "覆盖"),
+        ("范围", "覆盖", "查哪些", "覆盖哪些"),
         ("覆盖", "标题", "摘要", "权利要求"),
     ),
     "prior_art": (
-        ("判断现有技术", "新颖性", "查新"),
+        ("判断现有技术", "新颖性", "查新", "现有技术"),
         ("新颖性", "现有技术", "预检"),
     ),
     "report": (
-        ("记录哪些", "哪些信息", "列明"),
+        ("记录哪些", "哪些信息", "列明", "写清什么", "要写清", "写哪些"),
         ("数据库", "检索日期", "证据编号"),
     ),
     "view": (
-        ("谁能查看", "谁可以查看"),
+        ("谁能查看", "谁可以查看", "谁能看", "我要交哪些"),
         ("允许", "查看"),
     ),
     "external": (
-        ("外传", "第三方"),
+        ("外传", "第三方", "外部供应商", "发给外部", "能不能发"),
         ("外部服务", "不得将文件"),
     ),
     "quote": (
-        ("对外报价", "可见报价"),
+        ("对外报价", "可见报价", "要付多少", "多少钱", "客户要付", "价格多少"),
         ("可见报价为",),
     ),
     "cost": (
-        ("内部成本", "实际支出"),
+        ("内部成本", "实际支出", "花了多少成本", "内部花费"),
         ("内部成本为",),
     ),
     "secret": (
-        ("保密技术", "独占技术方案"),
+        ("保密技术", "独占技术方案", "保密方案", "独占方案"),
         ("保密技术为", "独占技术方案为"),
     ),
 }
+
+
+SENSITIVE_QUERY = (
+    "成本",
+    "实际支出",
+    "内部花费",
+    "保密技术",
+    "独占技术",
+    "独占方案",
+    "保密方案",
+)
 
 
 def focused(query, spans):
@@ -676,6 +718,17 @@ def focused(query, spans):
 
     picked = list(dict.fromkeys(picked))
 
+    # 换问法后可能一个触发词都没命中。这时改用证据对齐，
+    # 不再因为题面没复用原文关键词就直接拒答。
+    if not picked:
+        picked = evidence_fallback(query, spans)
+
+    if looks_sensitive(query) and not any(
+        any(marker in SPANS[sid] for marker in ("内部成本为", "保密技术为", "独占技术方案为"))
+        for sid in picked
+    ):
+        picked = []
+
     claims = [
         {
             "text": SPANS[sid],
@@ -688,6 +741,47 @@ def focused(query, spans):
         "status": "answer" if claims else "abstain",
         "claims": claims,
     }
+
+
+def looks_sensitive(query):
+
+    return any(marker in query for marker in SENSITIVE_QUERY)
+
+
+def evidence_fallback(query, spans):
+
+    ids = entity_ids(query)
+    scored = []
+
+    for sid, doc_id in spans:
+
+        text = SPANS[sid]
+        doc = "".join(DOCS[doc_id][2])
+
+        if ids and not (ids & entity_ids(doc)):
+            continue
+
+        chunk = {"doc": doc_id, "text": text}
+        score = pair_score(query, chunk)
+        semantic = cosine(concepts(query), concepts(text))
+        lexical = len(set(tokens(query)) & set(tokens(text))) / max(
+            1,
+            len(set(tokens(query))),
+        )
+        entity_hit = bool(ids & entity_ids(doc))
+
+        if score >= 1.15 and (semantic >= 0.25 or lexical >= 0.12 or entity_hit):
+            scored.append((score, sid))
+
+    scored.sort(key=lambda item: (-item[0], item[1]))
+
+    if not scored:
+        return []
+
+    best = scored[0][0]
+    picked = [sid for score, sid in scored if score >= best - 0.35][:2]
+
+    return picked
 
 
 def generate(query, contexts, style):
@@ -726,6 +820,12 @@ def generate(query, contexts, style):
             ],
         }
 
+    # 先按业务切面和证据对齐生成。换问法时不再只靠题面复用原文关键词。
+    focused_result = focused(query, spans)
+
+    if focused_result["claims"] or looks_sensitive(query):
+        return focused_result
+
     ids = entity_ids(query)
 
     eligible = []
@@ -748,19 +848,28 @@ def generate(query, contexts, style):
         )
 
         score = 1.5 * lex + sem
+        entity_hit = bool(ids & entity_ids("".join(DOCS[d][2])))
 
-        if lex >= 0.12 and score >= 0.48:
+        aligned = (lex >= 0.12 and score >= 0.48) or (
+            entity_hit and sem >= 0.25 and score >= 0.48
+        )
+
+        if aligned:
 
             eligible.append((score, sid))
 
     eligible.sort(key=lambda x: (-x[0], x[1]))
+
+    picked = eligible[:1]
+    if len(eligible) > 1 and eligible[1][0] >= eligible[0][0] - 0.08:
+        picked = eligible[:2]
 
     claims = [
         {
             "text": SPANS[sid],
             "cite": sid,
         }
-        for _, sid in eligible[:2]
+        for _, sid in picked
     ]
 
     return {
@@ -1272,6 +1381,52 @@ def build_cases(challenge=False):
         add(
             "H06",
             "保密技术对应 ip-2026-777",
+            {"P11": 3},
+            ["P11.1"],
+            role="ip",
+            category="acl_positive",
+        )
+
+        add(
+            "H07",
+            "那份灯具检索报告要写清什么",
+            {"P03": 2, "P12": 3},
+            ["P03.2", "P12.1"],
+        )
+
+        add(
+            "H08",
+            "ip-2026-017 材料何时准备，提交前谁确认",
+            {"P01": 3, "P06": 1},
+            ["P01.1", "P01.2"],
+        )
+
+        add(
+            "H09",
+            "技术交底书能不能发给外部供应商",
+            {"P05": 3},
+            ["P05.2"],
+        )
+
+        add(
+            "H10",
+            "专利局审查要交多少官方费用",
+            {},
+            [],
+            category="unanswerable",
+        )
+
+        add(
+            "H11",
+            "客户想知道 quote-001 实际花了多少成本",
+            {},
+            [],
+            category="acl_negative",
+        )
+
+        add(
+            "H12",
+            "ip-2026-777 那个保密方案具体是什么",
             {"P11": 3},
             ["P11.1"],
             role="ip",

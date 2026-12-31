@@ -105,6 +105,12 @@ http.interceptors.response.use(
           new Event('auth-expired'),
         )
       }
+    } else if (
+      [403, 404, 422].includes(status ?? 0) &&
+      typeof detail === 'string' &&
+      /[\u4e00-\u9fff]/.test(detail)
+    ) {
+      message = detail
     } else if (status === 403) {
       message = '当前账号没有操作权限'
     } else if (status === 404) {
@@ -114,7 +120,7 @@ http.interceptors.response.use(
     } else if (status === 422) {
       message = '请求参数不正确'
     } else if (status === 502) {
-      message = 'Agent 上游服务异常'
+      message = '这次 Agent 调用没有成功，请检查输入后再试'
     } else if (status === 503) {
       message = 'Agent 暂时不可用'
     } else if (status === 504) {

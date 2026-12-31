@@ -15,6 +15,7 @@ import {
   type IamUserItem,
 } from '../api/iam'
 import { useAuthStore } from '../stores/auth'
+import { permissionName, roleName, tenantName } from '../utils/identity'
 
 const auth = useAuthStore()
 
@@ -100,7 +101,7 @@ onMounted(() => {
     <header class="page-head">
       <div>
         <h2>租户权限管理（IAM）</h2>
-        <p>仅限当前租户（{{ auth.user?.tenant_id }}）· 防自我锁死 · 全量变更自动写审计日志</p>
+        <p>仅限当前租户（{{ tenantName(auth.user) }}）· 防自我锁死 · 全量变更自动写审计日志</p>
       </div>
       <el-button :loading="loading" @click="refreshAll">刷新</el-button>
     </header>
@@ -120,7 +121,7 @@ onMounted(() => {
                 style="margin: 2px 6px 2px 0"
                 @close="removeRole(row, r)"
               >
-                {{ r }}
+                {{ roleName(r, auth.user) }}
               </el-tag>
             </template>
           </el-table-column>
@@ -133,7 +134,7 @@ onMounted(() => {
                 size="small"
                 style="margin: 2px 4px 2px 0"
               >
-                {{ p }}
+                {{ permissionName(p, auth.user) }}
               </el-tag>
             </template>
           </el-table-column>
@@ -149,7 +150,7 @@ onMounted(() => {
                   <el-option
                     v-for="r in roles.filter((item) => !row.roles.includes(item.code))"
                     :key="r.code"
-                    :label="`${r.name} (${r.code})`"
+                    :label="r.name"
                     :value="r.code"
                   />
                 </el-select>
@@ -181,7 +182,7 @@ onMounted(() => {
                   :disabled="busyKey === `perm:${row.code}:${perm.code}` || (row.code === 'iam_admin' && perm.code === 'iam:manage')"
                   @change="(val: string | number | boolean) => toggleRolePermission(row, perm.code, Boolean(val))"
                 >
-                  {{ perm.code }}（{{ perm.name }}）
+                  {{ perm.name }}
                 </el-checkbox>
               </div>
             </template>

@@ -10,7 +10,7 @@ import {
       value.startsWith('/') &&
       !value.startsWith('//')
       ? value
-      : '/agents'
+      : '/studio'
   }
   
   const router = createRouter({
@@ -28,7 +28,7 @@ import {
         component: () =>
           import('../layouts/AdminLayout.vue'),
   
-        redirect: '/agents',
+        redirect: '/studio',
   
         children: [
           {
@@ -67,6 +67,9 @@ import {
             path: 'agents',
             component: () =>
               import('../views/AgentCenter.vue'),
+            meta: {
+              requiresIam: true,
+            },
           },
         
           {
@@ -82,7 +85,7 @@ import {
   
       {
         path: '/:pathMatch(.*)*',
-        redirect: '/agents',
+        redirect: '/studio',
       },
     ],
   })
@@ -109,14 +112,14 @@ import {
       to.meta.requiresReview &&
       !auth.canReview
     ) {
-      return '/agents'
+      return '/studio'
     }
 
     if (
       to.meta.requiresIam &&
       !auth.canManageIam
     ) {
-      return '/agents'
+      return '/studio'
     }
   
     return true

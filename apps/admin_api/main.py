@@ -138,9 +138,39 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
 
 
 @app.get("/api/v1/auth/me")
-async def me(request: Request, user: Principal = Depends(get_current_user)):
+async def me(
+    request: Request,
+    user: Principal = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
 
-    return {"request_id": request.state.request_id, "user": user}
+    profile = await UserService(db).build_profile(user)
+
+    return {"request_id": request.state.request_id, "user": profile}
+
+
+@app.get("/api/v1/reviews")
+async def list_reviews(
+    user: Principal = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+
+    if "review:read" not in user.permissions:
+
+        raise HTTPException(status_code=403, detail="无权查看审批任务")
+
+    tasks = await UserRepository(db).list_reviews(user.tenant_id)
+
+    return {
+        "total": len(tasks),
+        "items": [
+            {
+                "review_id": task.id,
+                "title": task.title,
+            }
+            for task in tasks
+        ],
+    }
 
 
 @app.get("/api/v1/reviews/{review_id}")

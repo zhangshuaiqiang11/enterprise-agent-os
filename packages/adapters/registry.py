@@ -16,6 +16,14 @@ from packages.adapters.configured_review import (
     ConfiguredReviewAdapter,
 )
 
+from packages.adapters.local_department import (
+    LocalDepartmentAdapter,
+)
+
+from packages.department_agents.catalog import (
+    DEPARTMENT_IDS,
+)
+
 from packages.registry.ai_registry import (
     NacosAIRegistry,
 )
@@ -94,6 +102,18 @@ def resolve_binding(
             required_permissions=required,
         )
 
+    if is_department_template(
+        agent_id,
+        protocol,
+        binding,
+    ):
+        return AdapterBinding(
+            agent_id=agent_id,
+            protocol=protocol,
+            adapter=LocalDepartmentAdapter(agent_id),
+            required_permissions=required,
+        )
+
     return BINDINGS.get(binding)
 
 
@@ -104,6 +124,26 @@ REVIEW_TEMPLATE_PERMISSIONS = frozenset(
         "review:approve",
     }
 )
+
+DEPARTMENT_PERMISSIONS = frozenset(
+    {
+        "agent:invoke",
+        "dept:run",
+    }
+)
+
+
+def is_department_template(
+    agent_id: str,
+    protocol: str,
+    binding: str,
+) -> bool:
+
+    return (
+        protocol == "local"
+        and binding == "local-department-v1"
+        and agent_id in DEPARTMENT_IDS
+    )
 
 
 def is_review_template(
@@ -136,6 +176,13 @@ def get_required_permissions(
         binding,
     ):
         return REVIEW_TEMPLATE_PERMISSIONS
+
+    if is_department_template(
+        agent_id,
+        protocol,
+        binding,
+    ):
+        return DEPARTMENT_PERMISSIONS
 
     original = BINDINGS.get(binding)
 

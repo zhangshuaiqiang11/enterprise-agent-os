@@ -10,7 +10,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT"
 
 RUN_DIR="$ROOT/local_data/run"
-SERVICES="opensandbox worker aegra patent_agent mcp admin_api admin_web"
+SERVICES="opensandbox worker aegra patent_agent mcp day04_07 admin_api admin_web"
 TIMEOUT="${START_TIMEOUT:-90}"
 
 env_value() {
@@ -46,6 +46,7 @@ port_of() {
     aegra) echo "$AEGRA_PORT" ;;
     patent_agent) echo "$PATENT_PORT" ;;
     mcp) echo "$MCP_PORT" ;;
+    day04_07) echo "18107" ;;
     admin_api) echo "$ADMIN_PORT" ;;
     admin_web) echo "$WEB_PORT" ;;
     worker) echo "-" ;;
@@ -170,6 +171,8 @@ start() {
   py mcp uvicorn apps.ip_mcp_server.server:create_app --factory \
     --host 127.0.0.1 --port "$MCP_PORT" \
     --reload --reload-dir apps --reload-dir packages
+  py day04_07 uvicorn scripts.labs.day04_07:api --host 127.0.0.1 --port 18107 \
+    --reload --reload-dir scripts/labs
   py admin_api uvicorn apps.admin_api.main:app --host 127.0.0.1 --port "$ADMIN_PORT" \
     --reload --reload-dir apps --reload-dir packages
   launch admin_web sh -c 'cd apps/admin_web && exec ./node_modules/.bin/vite'

@@ -27,6 +27,8 @@ ROLE_GRANTS = [
     {"role_code": "advisor", "permission_code": "file:write"},
     {"role_code": "advisor", "permission_code": "file:bind"},
     {"role_code": "advisor", "permission_code": "file:sandbox"},
+    {"role_code": "lab_reviewer", "permission_code": "agent:invoke"},
+    {"role_code": "lab_reviewer", "permission_code": "file:read"},
     # 租户文件管理员角色（可跨 owner 管理同租户文件）
     {"role_code": "file_admin", "permission_code": "agent:invoke"},
     {"role_code": "file_admin", "permission_code": "file:read"},

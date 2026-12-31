@@ -13,6 +13,7 @@ const props = defineProps<{
   rev?: number;
   canAudit: boolean;
   isPlan?: boolean;
+  emptyHint?: string;
 }>();
 
 const emit = defineEmits<{
@@ -103,7 +104,7 @@ defineExpose({ follow });
           <p>可以直接输入任何问题，例如「在吗」「帮我统计第三集分镜和配音附件」</p>
           <p>系统会先识别意图并保留原文；如涉及入职规划（如「流程入职，只要账号」）再进入规划确认</p>
         </template>
-        <p v-else>直接输入你的问题或业务编号。需要确认时，在下方回复即可。</p>
+        <p v-else>{{ emptyHint || "直接输入你的问题或业务编号。需要确认时，在下方回复即可。" }}</p>
       </div>
 
       <div v-else-if="total && !messages.length" class="chat-empty">

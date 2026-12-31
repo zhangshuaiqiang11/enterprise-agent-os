@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import EvaluationPanel from "./EvaluationPanel.vue";
 import ChatComposer from "../components/studio/ChatComposer.vue";
 
 import ChatMessageList from "../components/studio/ChatMessageList.vue";
@@ -19,6 +18,7 @@ const {
   deleting,
   link,
   graphId,
+  graphOptions,
   view,
   pane,
   picked,
@@ -38,8 +38,6 @@ const {
   interrupt,
   runtimeActions,
   full10,
-  fault10,
-  labOpen,
   historyOpen,
   narrow,
   focusPane,
@@ -49,9 +47,9 @@ const {
   path,
   pathEvents,
   inspectReply,
+  showTurnGraph,
   backToMessage,
   done10,
-  start10,
   jump10,
   planNodes,
   eventPhase,
@@ -89,7 +87,6 @@ const {
   is07,
   step07,
   point07,
-  send07,
   rpc07,
   chatQuery,
   chatDraft,
@@ -116,18 +113,21 @@ const {
         <span class="slash">/</span>
 
         <select
-          v-if="!is07 || view === 'chat'"
+          v-if="view === 'graph' && run?.mode !== 'chat'"
           :value="graphId"
           @change="onGraphChange"
         >
-          <option value="secure-review">secure-review</option>
-          <option value="patent-planner">patent-planner</option>
-          <option value="plan">入职规划 DAG</option>
-          <option value="lab">设备申请演练</option>
+          <option
+            v-for="item in graphOptions"
+            :key="item.id"
+            :value="item.id"
+          >
+            {{ item.label }}
+          </option>
         </select>
 
         <div class="tabs">
-          <button :class="{ on: view === 'graph' }" @click="view = 'graph'; focusPane = 'main'">
+          <button :class="{ on: view === 'graph' }" @click="showTurnGraph()">
             流程图
           </button>
           <button :class="{ on: view === 'chat' }" @click="backToMessage()">
@@ -137,17 +137,12 @@ const {
       </div>
 
       <div class="bar-actions">
-        <EvaluationPanel :run-id="run?.id" />
         <button
           v-if="view === 'chat' && narrow"
           class="ghost"
           @click="historyOpen = !historyOpen"
         >
           对话列表
-        </button>
-        <router-link class="ghost" to="/studio/quote-analysis">报价分析</router-link>
-        <button class="ghost" :class="{ on: labOpen }" @click="labOpen = !labOpen">
-          演练
         </button>
       </div>
 
@@ -178,33 +173,6 @@ const {
         <small v-if="link">{{ link }}</small>
       </div>
     </header>
-
-    <div v-if="labOpen" class="lab-panel">
-      <span>第七课</span>
-      <button
-        v-for="(label, role) in {
-          frontend: '前端',
-          design: '设计',
-          test: '全量验收',
-        }"
-        :key="role"
-        class="ghost"
-        :disabled="busy"
-        @click="send07(String(role))"
-      >
-        {{ label }}
-      </button>
-      <span>第十课</span>
-      <select aria-label="第十课演练" v-model="fault10" :disabled="busy">
-        <option value="normal">正常</option>
-        <option value="device_timeout">设备超时</option>
-        <option value="device_fail">设备失败</option>
-        <option value="hr_fail">HR 失败</option>
-      </select>
-      <button class="start10" :disabled="busy || (!!run && !final.includes(run.status))" @click="start10(); labOpen = false">
-        开始入职协作
-      </button>
-    </div>
 
     <div v-if="full10 && run" class="line10">
       <b>协作角色 · {{ done10 }}/10</b>
@@ -445,7 +413,7 @@ const {
         <!-- ========================================= -->
 
         <div
-          v-if="view === 'graph' && graphId === 'plan'"
+          v-if="view === 'graph' && graphId === 'plan' && run?.mode === 'plan'"
           class="graph-pane"
           style="overflow: auto"
         >
@@ -572,6 +540,7 @@ const {
             :run-id="run?.id"
             :rev="run?.rev"
             :is-plan="graphId === 'plan'"
+            :empty-hint="'直接说要办的事，比如对账、入职、审批或专利规划。不用先选模块。'"
             :can-audit="run?.mode === 'plan' && auditRows.length > 0"
             @jump="run && jump10(run.rev)"
             @path="inspectReply"
@@ -601,12 +570,13 @@ const {
             :choices="chatChoices"
             :notice="choiceOnly ? choiceNote : readOnlyNote"
             :busy="busy || chatFlying"
+            :placeholder="'直接说要办的事，Shift+Enter 换行'"
             @submit="onChatSubmit"
             @pick="pickChat"
           />
         </div>
 
-        <div v-if="view === 'graph' && graphId !== 'plan'" class="input-pane">
+        <div v-if="view === 'graph' && graphId !== 'plan' && run?.mode !== 'chat'" class="input-pane">
           <div class="input-head">
             <b>Input</b>
 
@@ -647,13 +617,13 @@ const {
           <div class="tabs">
             <button
               :class="{ on: pane === 'interact' }"
-              v-if="graphId !== 'plan'"
+              v-if="graphId !== 'plan' || run?.mode === 'chat'"
               @click="pane = 'interact'"
             >
               节点
             </button>
             <button
-              v-if="graphId === 'plan'"
+              v-if="graphId === 'plan' && run?.mode === 'plan'"
               :class="{ on: auditOpen }"
               @click="showAudit()"
             >

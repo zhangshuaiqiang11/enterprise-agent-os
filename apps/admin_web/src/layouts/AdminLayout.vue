@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import { useRoute, useRouter } from 'vue-router'
 
@@ -15,6 +15,13 @@ import {
 } from '@element-plus/icons-vue'
 
 import { useAuthStore } from '../stores/auth'
+
+import {
+  accountName,
+  permissionNames,
+  roleNames,
+  tenantName,
+} from '../utils/identity'
 
 const auth = useAuthStore()
 
@@ -46,6 +53,16 @@ function logout() {
   auth.logout()
   void router.replace('/login')
 }
+
+const displayName = computed(() => accountName(auth.user))
+
+const tenantLabel = computed(() => tenantName(auth.user))
+
+const rolesLabel = computed(() => roleNames(auth.user))
+
+const permissionsLabel = computed(() => permissionNames(auth.user))
+
+const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
 </script>
 
 <template>
@@ -77,9 +94,9 @@ function logout() {
         :default-active="route.path"
         style="border-right: none"
       >
-        <el-menu-item index="/agents">
+        <el-menu-item index="/studio">
           <el-icon><Grid /></el-icon>
-          <template #title>Agent 中心</template>
+          <template #title>工作台</template>
         </el-menu-item>
 
         <el-menu-item
@@ -104,9 +121,12 @@ function logout() {
           <el-icon><Key /></el-icon>
           <template #title>权限管理</template>
         </el-menu-item>
-        <el-menu-item index="/studio">
+        <el-menu-item
+          v-if="auth.canManageIam"
+          index="/agents"
+        >
           <el-icon><Grid /></el-icon>
-          <template #title>运行观测中心</template>
+          <template #title>能力目录</template>
         </el-menu-item>
       </el-menu>
     </aside>
@@ -127,22 +147,55 @@ function logout() {
           </button>
 
           <el-tag type="info">
-            {{ auth.user?.tenant_id }}
+            {{ tenantLabel }}
           </el-tag>
         </div>
 
         <div class="user-area">
-          <span>
-            {{ auth.user?.username }}
-          </span>
-
-          <el-tag
-            v-for="role in auth.user?.roles"
-            :key="role"
-            size="small"
+          <el-popover
+            placement="bottom-end"
+            trigger="hover"
+            :width="280"
+            :show-after="80"
+            :hide-after="120"
           >
-            {{ role }}
-          </el-tag>
+            <template #reference>
+              <button
+                class="avatar-btn"
+                type="button"
+                :title="displayName"
+              >
+                <span class="avatar">{{ avatarText }}</span>
+                <span class="account-name">{{ displayName }}</span>
+              </button>
+            </template>
+
+            <div class="account-card">
+              <p class="account-card-title">当前登录账号</p>
+              <dl>
+                <div>
+                  <dt>账号名称</dt>
+                  <dd>{{ displayName }}</dd>
+                </div>
+                <div>
+                  <dt>登录名</dt>
+                  <dd>{{ auth.user?.username }}</dd>
+                </div>
+                <div>
+                  <dt>所属租户</dt>
+                  <dd>{{ tenantLabel }}</dd>
+                </div>
+                <div>
+                  <dt>角色</dt>
+                  <dd>{{ rolesLabel.join('、') || '未分配角色' }}</dd>
+                </div>
+                <div>
+                  <dt>权限</dt>
+                  <dd>{{ permissionsLabel.join('、') || '暂无权限' }}</dd>
+                </div>
+              </dl>
+            </div>
+          </el-popover>
 
           <el-button
             :icon="SwitchButton"
@@ -208,7 +261,7 @@ function logout() {
 }
 
 .topbar-left :deep(.el-tag__content),
-.user-area > span:first-child {
+.account-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -289,6 +342,72 @@ function logout() {
   gap: 12px;
 }
 
+.avatar-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 180px;
+  padding: 4px 8px 4px 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #111827;
+  cursor: pointer;
+}
+
+.avatar-btn:hover {
+  background: #f1f5f9;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #315de9;
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+  flex: none;
+}
+
+.account-name {
+  font-size: 14px;
+}
+
+.account-card-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.account-card dl {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.account-card dl > div {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+  align-items: start;
+}
+
+.account-card dt {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.account-card dd {
+  margin: 0;
+  color: #111827;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 @media (max-width: 800px) {
   .topbar {
     padding: 0 12px;
@@ -299,7 +418,7 @@ function logout() {
     gap: 6px;
   }
 
-  .user-area > span { display: none; }
+  .account-name { display: none; }
 
   .topbar-left {
     flex: 1;
