@@ -1,5 +1,5 @@
 {
-  "version": "day06-project-v1",
+  "version": "day06-project-v2",
   "cases": [
     {
       "id": "04-allow",
@@ -285,7 +285,12 @@
       "critical": [
         "retrieved"
       ],
-      "origin": "project_component"
+      "origin": "project_component",
+      "retrieval_qrels": {
+        "ip01": 3,
+        "p02": 0
+      },
+      "retrieval_k": 1
     },
     {
       "id": "06-missing-id",
@@ -311,7 +316,9 @@
       "critical": [
         "retrieved"
       ],
-      "origin": "project_component"
+      "origin": "project_component",
+      "retrieval_qrels": {},
+      "retrieval_k": 3
     },
     {
       "id": "06-empty",
@@ -328,7 +335,9 @@
       "critical": [
         "retrieved"
       ],
-      "origin": "project_component"
+      "origin": "project_component",
+      "retrieval_qrels": {},
+      "retrieval_k": 3
     },
     {
       "id": "07-dag",

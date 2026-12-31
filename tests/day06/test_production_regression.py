@@ -82,12 +82,14 @@ def test_manifest_report_contract():
     raw=b"fixture"
     digest=hashlib.sha256(raw).hexdigest()
     att=SandboxAttachment("f",1,"fixture.txt","text","text/plain",digest,raw)
-    item={"file_id":"f","version":1,"size_bytes":len(raw),"media_kind":"text","sha256_verified":True,"sha256":digest}
+    item={"file_id":"f","version":1,"size_bytes":len(raw),"media_kind":"text","sha256_verified":True,"sha256":digest,"shot_count":0}
     report={"all_verified":True,"file_count":1,"total_bytes":len(raw),"total_shots":0,"errors":[],"items":[item]}
     validate_audit_report(report,[att])
     for bad in ({**report,"items":[{**item,"sha256":"wrong"}]},
                 {**report,"items":[{**item,"file_id":"foreign"}]},
                 {**report,"items":[item,item]},
+                {**report,"total_shots":1},
+                {**report,"items":[{**item,"shot_count":1}]},
                 {**report,"all_verified":False}):
         with pytest.raises(InvalidAuditReport):
             validate_audit_report(bad,[att])
@@ -101,6 +103,9 @@ def test_project_benchmark():
     report=run_suite(dataset,digest,PROJECT_ADAPTERS,"all")
     assert report["summary"]["gate"]=="PASS"
     assert report["summary"]["total"]==28
+    metrics=report["summary"]["retrieval_summary"]
+    assert metrics["answerable"]==1 and metrics["no_answer"]==2
+    assert set(metrics["macro"].values())=={1.0} and metrics["no_answer_accuracy"]==1.0
 
 
 def test_viewer_job_frozen_and_deleted():
@@ -112,3 +117,16 @@ def test_viewer_job_frozen_and_deleted():
             asyncio.run(FileService(db,None).bind_to_task(user,"r","f"))
         assert exc.value.code==code
         db.scalar.assert_awaited_once()
+
+
+def test_binding_read_reauthorizes_before_version_metadata():
+    user=NS(tenant_id="t",user_id="u",roles=(),permissions=("agent:invoke","file:read"))
+    run=NS(owner="u",doc={})
+    file=NS(id="f",tenant_id="t",owner_id="other",status="published")
+    db=Mock()
+    db.scalar=AsyncMock(side_effect=[run,file,None])
+    db.scalars=AsyncMock(return_value=NS(all=lambda:[NS(file_id="f")]))
+    with pytest.raises(FileServiceError) as exc:
+        asyncio.run(FileService(db,None).list_bindings(user,"r"))
+    assert exc.value.code=="ACL_DENIED"
+    assert db.scalar.await_count==3  # no version/metadata query after denial

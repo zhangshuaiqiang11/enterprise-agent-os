@@ -112,6 +112,13 @@ def inspect_document(doc):
         if doc.get("mode") == "quote-analysis" and all("at" in e and "status" in e for e in events):
             from packages.quote_analysis.observation import observe_run
             stats = observe_run(events)
+            for attempt in stats["attempts"][-1:]:
+                evaluation = attempt.get("evaluation")
+                if isinstance(evaluation, dict) and evaluation.get("version") == "quote-report-v1":
+                    checks = evaluation.get("checks")
+                    if isinstance(checks, dict) and checks and all(type(v) is bool for v in checks.values()):
+                        facts["quote_report_selfcheck_passed"] = sum(checks.values())
+                        facts["quote_report_selfcheck_total"] = len(checks)
             for key in ("submit_to_draft_ms", "draft_to_decision_ms"):
                 if stats[key] is not None:
                     facts[key] = stats[key]

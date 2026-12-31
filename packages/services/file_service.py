@@ -55,7 +55,7 @@ def _has_admin_override(user: Principal) -> bool:
 
 
 def _effective_file_permissions(user: Principal, file_row: AssetFile) -> tuple[str, ...]:
-    """确保上传文件遵守显式 RBAC，或使用安全的所有者默认权限。"""
+    """文件读取遵守显式 RBAC，所有者身份仅参与 ACL 判断。"""
     return tuple(user.permissions)
 
 
@@ -510,6 +510,10 @@ class FileService:
         result = []
         for binding in rows:
             file_row = await self._get_file_in_tenant(user.tenant_id, binding.file_id)
+            if file_row is None:
+                raise FileServiceError("NOT_VISIBLE", "绑定文件已不可访问。", 404)
+            await self._authorize_file_action(user, file_row, "file:read", DEFAULT_FILE_CHAIN,
+                                              require_published=False)
             version_row = await self.db.scalar(
                 select(AssetFileVersion).where(
                     AssetFileVersion.file_id == binding.file_id,

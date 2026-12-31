@@ -153,6 +153,7 @@ def validate_audit_report(report: dict, attachments: list[SandboxAttachment]) ->
                 or not isinstance(report["items"], list) or len(report["items"]) != len(attachments)):
             raise ValueError
         seen = set()
+        expected_shots = 0
         for item in report["items"]:
             key = (item["file_id"], item["version"])
             a = expected[key]
@@ -161,8 +162,12 @@ def validate_audit_report(report: dict, attachments: list[SandboxAttachment]) ->
                     or type(item["size_bytes"]) is not int or item["size_bytes"] != len(a.data)
                     or item["media_kind"] != a.media_kind):
                 raise ValueError
+            shots = sum(row.lstrip().startswith("镜头") for row in a.data.decode("utf-8").splitlines()) if a.media_kind == "text" else None
+            if type(item.get("shot_count")) is not type(shots) or item.get("shot_count") != shots:
+                raise ValueError
+            expected_shots += shots or 0
             seen.add(key)
-        if seen != expected.keys():
+        if seen != expected.keys() or report["total_shots"] != expected_shots:
             raise ValueError
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise InvalidAuditReport("SANDBOX_REPORT_INVALID") from exc

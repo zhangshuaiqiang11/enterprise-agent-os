@@ -35,7 +35,7 @@ export function showPanel(modal:HTMLDialogElement, runId:string|null|undefined, 
     row("事件序号严格递增",r.ordering);
     if(r.facts && Object.keys(r.facts).length){
       body.append(el("h3","实际运行观测"));
-      const fields:Record<string,string>={job_status:"任务状态",attempt:"尝试次数",all_verified:"完整性自检",retry_exhausted:"重试耗尽",error_code:"错误码",job_started_count:"任务开始次数",job_completed_count:"任务完成次数",cleanup_pending_count:"清理事件数",submit_to_draft_ms:"提交至草稿 (ms)",draft_to_decision_ms:"草稿至审批 (ms)"};
+      const fields:Record<string,string>={job_status:"任务状态",attempt:"尝试次数",all_verified:"完整性自检",retry_exhausted:"重试耗尽",error_code:"错误码",job_started_count:"任务开始次数",job_completed_count:"任务完成次数",cleanup_pending_count:"清理事件数",quote_report_selfcheck_passed:"报价报告自检通过项",quote_report_selfcheck_total:"报价报告自检总项",submit_to_draft_ms:"提交至草稿 (ms)",draft_to_decision_ms:"草稿至审批 (ms)"};
       for(const [key,value] of Object.entries(r.facts))row(fields[key]??key,String(value));
     }
     const names:Record<string,string>={"03":"模型与恢复","04":"权限","05":"工具与技能","06":"检索与引用","07":"协作与记忆","08":"基础设施"};

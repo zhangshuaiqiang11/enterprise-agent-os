@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-EVALUATOR_VERSION = "0.2.0"
+EVALUATOR_VERSION = "0.2.1"
 
 
 class NotRun(RuntimeError):
@@ -154,6 +154,19 @@ def evaluate(case, adapters):
 
         result["telemetry"] = actual["telemetry"]
 
+    # The relevance labels remain outside adapter input. Metrics are derived by
+    # the evaluator from actual ranked IDs, including separate no-answer cases.
+    if "retrieval_qrels" in case:
+        from packages.evaluation.d06.observations import retrieval
+        try:
+            ids = actual["retrieved"]
+            if not isinstance(ids, list) or any(not isinstance(i, str) for i in ids):
+                raise ValueError("invalid retrieved IDs")
+            result["retrieval_metrics"] = retrieval(ids, case["retrieval_qrels"], case["retrieval_k"])
+        except (KeyError, TypeError, ValueError) as exc:
+            result.update(status="ERROR", reason=type(exc).__name__)
+            return result
+
     result["checks"] = []
     for key, expected in case["expected"].items():
 
@@ -223,7 +236,15 @@ def summarize(rows):
 
     p95 = latencies[math.ceil(0.95 * len(latencies)) - 1] if latencies else None
 
+    retrieval_rows = [row["retrieval_metrics"] for row in rows if "retrieval_metrics" in row]
+    answerable = [r for r in retrieval_rows if "recall" in r]
+    no_answer = [r for r in retrieval_rows if "empty_correct" in r]
+    ranking = {key: sum(r[key] for r in answerable) / len(answerable)
+               for key in ("recall", "precision", "hit", "rr", "ndcg")} if answerable else {}
     return {
+        "retrieval_summary": {"answerable": len(answerable), "no_answer": len(no_answer),
+                              "macro": ranking,
+                              "no_answer_accuracy": sum(r["empty_correct"] for r in no_answer) / len(no_answer) if no_answer else None},
         "total": total,
         "counts": {status: counts[status] for status in STATUSES},
         "gradable_coverage": coverage,

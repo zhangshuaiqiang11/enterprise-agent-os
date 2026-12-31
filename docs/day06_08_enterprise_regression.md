@@ -3,8 +3,8 @@
 ## 证据等级和发布边界
 
 - **reference**：43 个教学对照用例。14/43 → 43/43 属于隔离模拟，不能证明 OpenSandbox、MinIO、Celery 或线上 RAG 已通过。
-- **project_component**：28 个固定用例，直接运行真实项目的权限决策、工具白名单、检索排名、DAG 编译、记忆缓存键、对象键、文件头、SQL 解析和队列状态函数。相同数据与 evaluator 0.2.0：24/28 → 28/28（4 个修复，0 个回归）。不包含真正的 LLM、RAG ACL 查询或实际 broker 消费。
-- **production regression**：最初从原始源码运行 15 个针对性 badcase（15 未通过），候选全部通过。另加沙箱报告合同、项目 Benchmark 和冻结/删除绑定回归。全部仓库单测及 Day06 新增测试运行结果：260 passed，其中 6 个 PostgreSQL 夹具实验（真实 SQL、真实 FileService 查询、RLS、只读、并发条件更新、Studio 范围）；其余含 mock、纯函数、SQLite 等。未进行线上部署。
+- **project_component**：28 个固定用例，直接运行真实项目的权限决策、工具白名单、检索排名、DAG 编译、记忆缓存键、对象键、文件头、SQL 解析和队列状态函数。相同数据与 evaluator 0.2.1：24/28 → 28/28（4 个修复，0 个回归）。不包含真正的 LLM、RAG ACL 查询或实际 broker 消费。RAG 小样本只含 1 个有答案与 2 个无答案场景：Recall@1、Precision@1、MRR、NDCG 均为 1.0，无答案准确率 2/2；样本量极小，仅用于回归机制验证。
+- **production regression**：最初从原始源码运行 15 个针对性 badcase（15 未通过），候选全部通过。另加沙箱报告合同、项目 Benchmark、冻结/删除绑定与 ACL 撤回后读取回归。全部仓库单测及 Day06 新增测试运行结果：261 passed，其中 6 个 PostgreSQL 夹具实验（真实 SQL、真实 FileService 查询、RLS、只读、并发条件更新、Studio 范围）；其余含 mock、纯函数、SQLite 等。未进行线上部署。
 - **live**：现有 Day06-03 的 33 条，21 PASS，12 NOT_RUN（未授权付费模型）；旧 Day06-01 的 28 条，18 PASS，10 NOT_RUN（缺少原始 Adapter）。缺失不能用离线近似观测冒充通过；发布始终待验。无生产基线、峰值性能、真实模型幻觉率、真实沙箱逃逸成功率或端到端运营 SLO 结论。
 
 同一数据 SHA-256、同一评分版本、相同范围和相同依赖才允许成对比较。关键断言异常或缺失记为 UNOBSERVED，并阻断 Gate。基础设施完整性红线采用 100% 实验用例通过；线上指标需基于独立数据、统计置信区间和业务负责人签字。
