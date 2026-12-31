@@ -586,7 +586,8 @@ def model_json(data):
 
     if os.getenv("EVAL_LIVE_MODEL") != "1":
 
-        raise RuntimeError("Live model evaluation " "must be explicitly enabled")
+        from packages.evaluation.engine import NotRun
+        raise NotRun("Live model evaluation must be explicitly enabled")
 
     model = os.environ["EVAL_MODEL"]
 

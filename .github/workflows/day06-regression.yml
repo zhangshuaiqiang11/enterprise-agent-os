@@ -1,0 +1,31 @@
+name: Day06 offline regression
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  component-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLATFORM_DB_USER: fixture
+      PLATFORM_DB_PASSWORD: fixture
+      PLATFORM_DB_HOST: 127.0.0.1
+      PLATFORM_DB_PORT: '15488'
+      PLATFORM_DB_NAME: postgres
+      JWT_SECRET_KEY: fixture-only-not-a-production-secret
+      JWT_ISSUER: fixture
+      JWT_AUDIENCE: fixture
+      EVAL_LIVE_MODEL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --python 3.12 --group dev
+      - run: uv run --no-sync pytest tests/unit tests/day06 -q
+      - run: uv run --no-sync python -m packages.evaluation.engine --dataset packages/evaluation/datasets/day06_04_08_project.json --target-version "$GITHUB_SHA" --out /tmp/day06-project.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm run build && npm run test:markdown
+        working-directory: apps/admin_web

@@ -1,0 +1,14 @@
+dialog.d06-panel{width:min(92vw,760px);max-height:86vh;border:none;border-radius:16px;padding:0;color:var(--el-text-color-primary,#162946);background:var(--el-bg-color,#fff);box-shadow:0 24px 90px #10223444;font:14px/1.6 system-ui,sans-serif}
+.d06-panel::backdrop{background:#14264280}
+.d06-panel header,.d06-panel nav,.d06-panel .d06-filter,.d06-panel .d06-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.d06-panel header,.d06-panel .d06-row{justify-content:space-between}
+.d06-panel header,.d06-panel nav,.d06-panel section{padding:12px 22px}
+.d06-panel section{max-height:58vh;overflow:auto;overflow-wrap:anywhere}
+.d06-panel button{border:1px solid #8696ab66;border-radius:8px;padding:6px 12px;background:transparent;color:inherit;cursor:pointer}
+.d06-panel button[aria-pressed=true]{background:#225cc2;color:#fff}
+.d06-panel button:disabled{opacity:.5;cursor:default}
+.d06-panel h2{margin:0;font-size:20px}
+.d06-panel details,.d06-panel .d06-row{border-bottom:1px solid #8996ac44;padding:10px 0}
+.d06-panel summary{cursor:pointer;font-family:ui-monospace,monospace}
+.d06-panel pre{white-space:pre-wrap;padding:12px;background:#8094aa16}
+.d06-panel .d06-PASS{color:#06835f}.d06-panel .d06-FAIL{color:#d03838}

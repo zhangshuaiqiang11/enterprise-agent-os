@@ -52,8 +52,10 @@ from apps.admin_api.routers.operations import (
 
 from apps.admin_api.routers.studio import (
     router as studio_router,
+    viewer as studio_viewer,
 )
 
+from apps.admin_api.routers.day06_evidence import build_router as build_evidence_router
 from apps.admin_api.routers.data_sources import router as data_sources_router
 from apps.admin_api.routers.quote_analysis import router as quote_analysis_router
 from packages.data_sources.query_service import reader_engine
@@ -89,6 +91,7 @@ app.include_router(runtime_auth_router)
 app.include_router(mcp_auth_router)
 app.include_router(operations_router)
 app.include_router(studio_router)
+app.include_router(build_evidence_router(studio_viewer))
 app.include_router(quote_analysis_router)
 app.include_router(files_router)
 app.include_router(data_sources_router)

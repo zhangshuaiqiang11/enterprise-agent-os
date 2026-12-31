@@ -1,7 +1,7 @@
 import json
 import re
 
-from graphlib import TopologicalSorter
+from graphlib import CycleError, TopologicalSorter
 from typing import Literal
 from uuid import UUID
 from time import perf_counter
@@ -101,7 +101,10 @@ def compile_plan(plan):
     # 检查循环依赖
     sorter = TopologicalSorter(deps)
 
-    sorter.prepare()
+    try:
+        sorter.prepare()
+    except CycleError as exc:
+        raise InvalidPlan("cyclic_dependency") from exc
 
     layers = []
 

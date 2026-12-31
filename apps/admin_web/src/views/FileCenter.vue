@@ -30,6 +30,8 @@ const auth = useAuthStore()
 const router = useRouter()
 
 const loading = ref(false)
+const fileListError = ref(false)
+let fileListGeneration = 0
 const uploading = ref(false)
 type AuditAction = 'submit' | 'cancel' | 'retry'
 const auditing = ref<AuditAction | null>(null)
@@ -176,6 +178,8 @@ function metadataSummary(meta?: Record<string, unknown>) {
 }
 
 async function loadFiles() {
+  const generation = ++fileListGeneration
+  fileListError.value = false
   loading.value = true
   try {
     const res = await listFilesApi({
@@ -183,9 +187,17 @@ async function loadFiles() {
       media_kind: filterKind.value || undefined,
       status: filterStatus.value || undefined,
     })
-    items.value = res.items
+    if (generation === fileListGeneration && pageActive) items.value = res.items
+  } catch {
+    if (generation === fileListGeneration && pageActive) {
+      // A failed permission refresh must not leave previously visible assets on screen.
+      items.value = []
+      detail.value = null
+      detailDrawer.value = false
+      fileListError.value = true
+    }
   } finally {
-    loading.value = false
+    if (generation === fileListGeneration && pageActive) loading.value = false
   }
 }
 
@@ -436,6 +448,7 @@ onUnmounted(() => {
       <p v-if="outOfAttempts">已达到本次运行的执行次数上限，请确认原因后使用新的运行记录。</p>
       <p v-else-if="auditJob.error_code === 'BINDINGS_CHANGED'">附件绑定已变更。使用新版本请重新提交，重试需要先恢复原绑定。</p>
       <p v-else-if="auditJob.can_retry">重试会使用原附件和版本。如需更换附件，重新绑定后点击“触发沙箱核对”。</p>
+      <p v-if="auditJob.error_code === 'SANDBOX_REPORT_INVALID'">完整性核验失败，未交付结果。请检查文件版本和审计记录。</p>
       <p v-if="auditJob.error_code">错误代码：{{ auditJob.error_code }}</p>
       <template v-if="auditJob.report">
         <p>
@@ -460,6 +473,7 @@ onUnmounted(() => {
       </template>
     </el-card>
 
+    <el-alert v-if="fileListError" type="warning" :closable="false" title="文件列表未能刷新，请检查权限或连接后重试。" />
     <el-table v-loading="loading" :data="items" border stripe>
       <el-table-column prop="filename" label="文件名" min-width="200" />
       <el-table-column prop="project_id" label="项目" width="140" />

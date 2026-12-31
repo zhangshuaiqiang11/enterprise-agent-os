@@ -1,4 +1,8 @@
-from packages.services.user_service import Principal
+from __future__ import annotations
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from packages.services.user_service import Principal
 
 AGENT_TOOLS = {
     "customer-service": {

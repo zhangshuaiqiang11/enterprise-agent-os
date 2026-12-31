@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EvaluationPanel from "./EvaluationPanel.vue";
 import ChatComposer from "../components/studio/ChatComposer.vue";
 
 import ChatMessageList from "../components/studio/ChatMessageList.vue";
@@ -136,6 +137,7 @@ const {
       </div>
 
       <div class="bar-actions">
+        <EvaluationPanel :run-id="run?.id" />
         <button
           v-if="view === 'chat' && narrow"
           class="ghost"

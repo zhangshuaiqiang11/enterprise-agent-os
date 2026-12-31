@@ -318,10 +318,17 @@ def build_object_key(
     sha256: str,
     extension: str,
 ) -> str:
-    safe_tenant = re.sub(r"[^a-zA-Z0-9_-]", "_", tenant_id)[:64]
+    # Never collapse two distinct tenant/file IDs into one storage prefix.
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value)
+           for value in (tenant_id, file_id)):
+        raise FileValidationError("INVALID_STORAGE_ID", "存储标识非法。", 422)
+    if type(version) is not int or version < 1 or not re.fullmatch(r"[a-fA-F0-9]{12,64}", sha256):
+        raise FileValidationError("INVALID_STORAGE_VERSION", "版本或哈希非法。", 422)
+    if extension and not SAFE_EXT_RE.fullmatch(extension.lower()):
+        raise FileValidationError("INVALID_STORAGE_EXTENSION", "文件扩展名非法。", 422)
+    safe_tenant, safe_file = tenant_id, file_id
     safe_project = validate_project_id(project_id)
-    safe_file = re.sub(r"[^a-zA-Z0-9_-]", "_", file_id)[:64]
-    ext = extension.lower() if SAFE_EXT_RE.match(extension.lower()) else ""
+    ext = extension.lower()
     return f"tenants/{safe_tenant}/projects/{safe_project}/{safe_file}/v{version}-{sha256[:12]}{ext}"
 
 

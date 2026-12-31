@@ -78,6 +78,7 @@ for entry in manifest:
         "media_kind": entry["media_kind"],
         "size_bytes": len(raw),
         "sha256_verified": verified,
+        "sha256": digest,
         "shot_count": shots,
         "metadata": entry.get("metadata", {}),
     })
@@ -95,6 +96,10 @@ REPORT_OUTPUT = "\nprint(json.dumps(report, ensure_ascii=False))"
 
 
 class CommandTimedOut(RuntimeError):
+    pass
+
+
+class InvalidAuditReport(RuntimeError):
     pass
 
 
@@ -133,6 +138,39 @@ def connection_config() -> ConnectionConfig:
         request_timeout=timedelta(seconds=180),
         use_server_proxy=True,
     )
+
+
+def validate_audit_report(report: dict, attachments: list[SandboxAttachment]) -> None:
+    """Match the returned report to the trusted manifest, not just its success flag."""
+    expected = {(a.file_id, a.version): a for a in attachments}
+    try:
+        if (len(expected) != len(attachments) or not attachments
+                or report["all_verified"] is not True or report["errors"] != []
+                or type(report["file_count"]) is not int or report["file_count"] != len(attachments)
+                or type(report["total_bytes"]) is not int
+                or report["total_bytes"] != sum(len(a.data) for a in attachments)
+                or type(report["total_shots"]) is not int or report["total_shots"] < 0
+                or not isinstance(report["items"], list) or len(report["items"]) != len(attachments)):
+            raise ValueError
+        seen = set()
+        expected_shots = 0
+        for item in report["items"]:
+            key = (item["file_id"], item["version"])
+            a = expected[key]
+            if (key in seen or type(item["version"]) is not int
+                    or item["sha256_verified"] is not True or item["sha256"] != a.sha256
+                    or type(item["size_bytes"]) is not int or item["size_bytes"] != len(a.data)
+                    or item["media_kind"] != a.media_kind):
+                raise ValueError
+            shots = sum(row.lstrip().startswith("镜头") for row in a.data.decode("utf-8").splitlines()) if a.media_kind == "text" else None
+            if type(item.get("shot_count")) is not type(shots) or item.get("shot_count") != shots:
+                raise ValueError
+            expected_shots += shots or 0
+            seen.add(key)
+        if seen != expected.keys() or report["total_shots"] != expected_shots:
+            raise ValueError
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise InvalidAuditReport("SANDBOX_REPORT_INVALID") from exc
 
 
 async def run_attachment_audit(
@@ -277,7 +315,11 @@ async def run_attachment_audit(
         if result.exit_code not in (None, 0):
             raise RuntimeError("COMMAND_EXIT_NONZERO")
 
-        report = json.loads(result.text.strip())
+        try:
+            report = json.loads(result.text.strip())
+        except (ValueError, AttributeError) as exc:
+            raise InvalidAuditReport("SANDBOX_REPORT_INVALID") from exc
+        validate_audit_report(report, attachments)
         await emit(
             "sandbox.command.completed",
             file_count=report["file_count"],

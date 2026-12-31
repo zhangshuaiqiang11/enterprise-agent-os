@@ -83,3 +83,7 @@ from packages.evaluation.rag_adapters import (
 )
 
 ADAPTERS.update(RAG_ADAPTERS)
+
+from packages.evaluation.project_adapters import PROJECT_ADAPTERS
+
+ADAPTERS.update(PROJECT_ADAPTERS)

@@ -9,8 +9,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
-from packages.security.policy import effective_permissions
-from packages.services.file_service import DEFAULT_FILE_CHAIN
+from packages.security.policy import DEFAULT_FILE_CHAIN, effective_permissions
 
 MAX_ROWS = 50
 
@@ -80,9 +79,15 @@ def parse(question: str) -> Plan:
 
 
 def compile_query(plan: Plan, snapshot: list[dict], user) -> Query:
-    if not 1 <= plan.limit <= MAX_ROWS:
+    if not isinstance(plan.metric, Metric):
+        raise Rejected("invalid_metric", "未知查询指标")
+    if type(plan.limit) is not int or not 1 <= plan.limit <= MAX_ROWS:
         raise Rejected("row_budget", "查询行数超出预算")
     is_file = plan.metric in (Metric.FILES, Metric.TYPES)
+    if plan.above_cents is not None and (
+        is_file or type(plan.above_cents) is not int or not 0 <= plan.above_cents <= 999_999_999
+    ):
+        raise Rejected("invalid_filter", "金额筛选条件无效")
     if is_file:
         table, permission, chain = "asset_files", "file:read", DEFAULT_FILE_CHAIN
         required = {"tenant_id", "owner_id", "status"}
