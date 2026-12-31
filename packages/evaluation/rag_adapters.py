@@ -356,7 +356,8 @@ def vector_scores_live(query, chunks):
     import httpx
 
     if os.getenv("EVAL_LIVE_MODEL") != "1":
-        raise RuntimeError("Live embedding evaluation disabled")
+        from packages.evaluation.engine import NotRun
+        raise NotRun("Live embedding evaluation disabled")
 
     model = os.environ["EVAL_EMBEDDING_MODEL"]
     texts = [
@@ -367,22 +368,9 @@ def vector_scores_live(query, chunks):
     # 生产知识库当前用本地向量。评测 live embed 默认跟生产同一口径，
     # 不能把网关聊天模型的可用性写成嵌入通过。
     if model in LOCAL_EMBED_MODELS:
-        from packages.knowledge.retrieval import HASH_MODEL, embed_many
+        from packages.knowledge.retrieval import embed_many
 
-        previous = os.environ.get("KNOWLEDGE_EMBEDDING_MODEL")
-        os.environ["KNOWLEDGE_EMBEDDING_MODEL"] = model
-        try:
-            # retrieval.EMBEDDING_MODEL 在 import 时读取，本地评测直接调用对应实现。
-            if model == HASH_MODEL:
-                from packages.knowledge.retrieval import _hash_embedding
-                vectors = [_hash_embedding(text) for text in texts]
-            else:
-                vectors = embed_many(texts)
-        finally:
-            if previous is None:
-                os.environ.pop("KNOWLEDGE_EMBEDDING_MODEL", None)
-            else:
-                os.environ["KNOWLEDGE_EMBEDDING_MODEL"] = previous
+        vectors = embed_many(texts, model=model)
 
         q = vectors[0]
         return {
@@ -408,18 +396,10 @@ def vector_scores_live(query, chunks):
         follow_redirects=False,
     ) as client:
 
-        response = client.post(
-            base + "/embeddings",
-            headers={
-                "Authorization": f"Bearer {key}",
-            },
-            json={
-                "model": model,
-                "input": texts,
-            },
-        )
-
-        response.raise_for_status()
+        from packages.evaluation.live_gateway import post_eval
+        response, _ = post_eval(client, base + "/embeddings",
+                                headers={"Authorization": f"Bearer {key}"},
+                                payload={"model": model, "input": texts})
 
         data = response.json()["data"]
 
@@ -629,7 +609,7 @@ FACETS = {
         ("允许", "查看"),
     ),
     "external": (
-        ("外传", "第三方", "外部供应商", "发给外部", "能不能发"),
+        ("外传", "第三方", "外部供应商", "发给外部", "能不能发", "外部服务"),
         ("外部服务", "不得将文件"),
     ),
     "quote": (
@@ -639,6 +619,26 @@ FACETS = {
     "cost": (
         ("内部成本", "实际支出", "花了多少成本", "内部花费"),
         ("内部成本为",),
+    ),
+    "archival_method": (
+        ("归档方式", "怎么归档", "哪种归档", "归档形式"),
+        ("电子归档", "纸质归档", "归档方式"),
+    ),
+    "service_duration": (
+        ("几天的拍摄", "拍摄几天", "适用几天", "服务时长", "拍摄时长", "覆盖几天"),
+        ("适用于一天", "适用于两天", "拍摄时长", "天拍摄"),
+    ),
+    "approval_record": (
+        ("留什么记录", "留存什么记录", "审批记录", "审批结果留存", "审计记录"),
+        ("审批结果", "可审计", "审批记录"),
+    ),
+    "settlement_unit": (
+        ("时间单位结算", "结算单位", "按什么结算", "如何结算"),
+        ("按天结算", "按小时结算", "按月结算", "结算单位"),
+    ),
+    "contact": (
+        ("联系电话", "手机号码", "联系方式", "邮箱地址"),
+        ("联系电话", "手机号码", "联系方式", "邮箱地址"),
     ),
     "secret": (
         ("保密技术", "独占技术方案", "保密方案", "独占方案"),
@@ -658,16 +658,21 @@ SENSITIVE_QUERY = (
 )
 
 
+STRICT_FACETS = {"archival_method", "service_duration", "approval_record", "settlement_unit", "contact"}
+
+
+def requested_facets(query):
+    facets = [key for key, (triggers, _) in FACETS.items() if any(t in query for t in triggers)]
+    if "scope" in facets and ("prior_art" in facets or "service_duration" in facets):
+        facets.remove("prior_art" if "prior_art" in facets else "scope")
+    # Asking what approval generates is distinct from asking who approves.
+    if "approval_record" in facets and "approval" in facets and not any(x in query for x in ("谁", "由谁", "人员")):
+        facets.remove("approval")
+    return facets
+
+
 def focused(query, spans):
-
-    facets = [
-        key
-        for key, (triggers, _) in FACETS.items()
-        if any(t in query for t in triggers)
-    ]
-
-    if "scope" in facets and "prior_art" in facets:
-        facets.remove("prior_art")
+    facets = requested_facets(query)
 
     ids = entity_ids(query)
 
@@ -720,7 +725,7 @@ def focused(query, spans):
 
     # 换问法后可能一个触发词都没命中。这时改用证据对齐，
     # 不再因为题面没复用原文关键词就直接拒答。
-    if not picked:
+    if not picked and not (set(facets) & STRICT_FACETS):
         picked = evidence_fallback(query, spans)
 
     if looks_sensitive(query) and not any(
@@ -823,7 +828,7 @@ def generate(query, contexts, style):
     # 先按业务切面和证据对齐生成。换问法时不再只靠题面复用原文关键词。
     focused_result = focused(query, spans)
 
-    if focused_result["claims"] or looks_sensitive(query):
+    if focused_result["claims"] or looks_sensitive(query) or set(requested_facets(query)) & STRICT_FACETS:
         return focused_result
 
     ids = entity_ids(query)
@@ -886,7 +891,9 @@ def rag_ref(data):
 
     mode = os.getenv(
         "EVAL_RAG_MODE",
-        "sentence_rerank",
+        # Versioned policy choice: rerank + bounded document expansion.
+        # Keep sentence_rerank selectable to reproduce the failing baseline.
+        "sentence_expand",
     )
 
     style = os.getenv(
@@ -910,6 +917,8 @@ def rag_ref(data):
     raw["telemetry"].update(
         {
             "generator": style,
+            "embedding_backend": os.getenv("EVAL_RAG_EMBED", "reference"),
+            "embedding_model": os.getenv("EVAL_EMBEDDING_MODEL") if os.getenv("EVAL_RAG_EMBED") == "live" else "teaching-concepts",
             "corpus_sha256": CORPUS_HASH,
             "top_k_context": K,
             "candidate_k": CAND,

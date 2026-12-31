@@ -98,6 +98,7 @@ async def main():
                     {"code": "quote:read", "name": "读取公开报价"},
                     {"code": "file:read", "name": "读取文件与下载版本"},
                     {"code": "dept:run", "name": "运行部门作业助手"},
+                    {"code": "web:search", "name": "公开互联网搜索"},
                 ],
             )
 
@@ -124,6 +125,7 @@ async def main():
                     {"role_code": "advisor", "permission_code": "review:read"},
                     {"role_code": "advisor", "permission_code": "review:approve"},
                     {"role_code": "advisor", "permission_code": "dept:run"},
+                    {"role_code": "advisor", "permission_code": "web:search"},
                     {"role_code": "lab_reviewer", "permission_code": "agent:invoke"},
                     {"role_code": "lab_reviewer", "permission_code": "review:read"},
                     {"role_code": "lab_reviewer", "permission_code": "review:approve"},

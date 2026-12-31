@@ -224,6 +224,33 @@ def main():
         assert json.loads(data.content)["total_cents"] == 250050
         assert get_object_store().read_bytes(report_keys[0]) == data.content
         results["snapshot_retained_after_price_change"] = True
+        if os.getenv("DAY06_CHAT_QUOTE_LIVE") == "1":
+            # Explicit chat submission is governed by the existing admission path.
+            command = (f"提交报价分析 项目=media 月份=2026-12 清单={file_id} 制度={policy} "
+                       f"知识源={kb_id} SQL源={sql_id} 审批人={reviewer} 请求号=chat-e2e")
+            chat = call("POST", API + "/studio/chat", json={"text": command})
+            assert chat["intent"]["intent"] == "quote_analysis"
+            doc = call("GET", API + "/studio/" + chat["id"])
+            linked = doc["state"]["analysis_run_id"]
+            assert linked and linked != chat["id"]
+            chat2 = call("POST", API + "/studio/chat", json={"text": command, "run_id": chat["id"]})
+            assert chat2["id"] == chat["id"]
+            again = call("GET", API + "/studio/" + chat["id"])
+            assert again["state"]["analysis_run_id"] == linked and again["state"]["replayed"]
+            linked_info = wait(linked, "waiting_approval")
+            assert linked_info["report"]["row_count"] == 2
+            call("POST", API + "/studio/chat", 409, json={"text": "你好", "run_id": linked})
+            assert call("GET", API + "/studio/" + linked)["mode"] == "quote-analysis"
+            linked_digest = linked_info["digest"]
+            report_keys.append(f"reports/quote-analysis/{linked}/{linked_digest}.json")
+            call("POST", BASE + "/" + linked + "/decision", headers=rev,
+                 json={"decision": "approve", "digest": linked_digest})
+            artifact = client.get(BASE + "/" + linked + "/artifact", headers=own)
+            assert artifact.status_code == 200 and hashlib.sha256(artifact.content).hexdigest() == linked_digest
+            results["chat_archive_verified"] = True
+            results["chat_submission_verified"] = True
+            results["chat_replay_same_job"] = True
+            results["workflow_mode_preserved"] = True
         with engine.begin() as c:
             c.execute(text("UPDATE iam.quotes SET price_cents=150050 WHERE id=:id"), {"id": ids[1]})
         missing = submit("missing-policy", policy_file_id=blank)["run_id"]
@@ -275,12 +302,13 @@ def main():
         results.update(replayed=True, cancelled=True, policy_missing_blocked=True, rejected=True,
                        archive_digest_verified=True, quote_acl_revocation_blocked=True)
         metrics = call("GET", BASE + "/metrics")
-        assert metrics["runs"] == 5 and metrics["attempts"] == 6 and metrics["retried_runs"] == 1
-        assert metrics["evaluation"] == {"pass": 3, "fail": 0, "unscored": 2}
-        assert metrics["decisions"] == {"archived": 1, "rejected": 1}
-        assert metrics["stages"]["rag"]["samples"] == 5 and metrics["stages"]["rag"]["failed"] == 1
-        assert metrics["stages"]["sql"]["samples"] == 4 and metrics["stages"]["sql"]["failed"] == 1
-        assert metrics["timings"]["submit_to_draft"]["samples"] == 3
+        extra = int(results.get("chat_submission_verified", False))
+        assert metrics["runs"] == 5 + extra and metrics["attempts"] == 6 + extra and metrics["retried_runs"] == 1
+        assert metrics["evaluation"] == {"pass": 3 + extra, "fail": 0, "unscored": 2}
+        assert metrics["decisions"] == {"archived": 1 + extra, "rejected": 1}
+        assert metrics["stages"]["rag"]["samples"] == 5 + extra and metrics["stages"]["rag"]["failed"] == 1
+        assert metrics["stages"]["sql"]["samples"] == 4 + extra and metrics["stages"]["sql"]["failed"] == 1
+        assert metrics["timings"]["submit_to_draft"]["samples"] == 3 + extra
         rev_metrics = call("GET", BASE + "/metrics", headers=rev)
         assert rev_metrics["runs"] == 0 and rev_metrics["stages"]["sql"]["p95_ms"] is None
         other_metrics = call("GET", BASE + "/metrics", headers=other_headers)
@@ -296,7 +324,7 @@ def main():
         import asyncio
         async def check_sandboxes():
             confirmed = set()
-            for check_run in (rid, retry, rejected):
+            for check_run in (rid, retry, rejected, *([linked] if extra else [])):
                 with engine.connect() as c:
                     attempts = c.execute(text("SELECT id,sandbox_id,sandbox_phase FROM iam.audit_attempts WHERE run_id=:r"),
                                          {"r": check_run}).all()
@@ -306,7 +334,7 @@ def main():
                         seen, gone = await reclaim(audit_tags(namespace, check_run, attempt.id), attempt.sandbox_id)
                         assert not seen and gone
                         confirmed.add(attempt.sandbox_id)
-            assert len(confirmed) == 3
+            assert len(confirmed) == 3 + extra
             return len(confirmed)
         results["sandbox_instances_confirmed_absent"] = asyncio.run(check_sandboxes())
         results["sandbox_cleanup_verified"] = True

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 
 from contextlib import asynccontextmanager
@@ -22,13 +23,14 @@ MCP_URL = os.environ["MCP_RESOURCE_URL"]
 @asynccontextmanager
 async def connect_mcp(
     token: str,
+    *, timeout: float = 15,
 ):
 
     async with httpx.AsyncClient(
         headers={
             "Authorization": f"Bearer {token}",
         },
-        timeout=httpx.Timeout(15.0),
+        timeout=httpx.Timeout(timeout),
         follow_redirects=False,
     ) as http_client:
 
@@ -59,9 +61,10 @@ async def invoke_tool(
     client: ClientSession,
     name: str,
     arguments: dict,
+    *, timeout: float = 15,
 ):
 
-    async with asyncio.timeout(15):
+    async with asyncio.timeout(timeout):
 
         result = await client.call_tool(
             name,
@@ -74,4 +77,16 @@ async def invoke_tool(
 
         raise RuntimeError(" | ".join(messages) or "Tool execution failed")
 
-    return result.structuredContent
+    if result.structuredContent is not None:
+        return result.structuredContent
+    # Some MCP servers advertise unstructured TextContent containing JSON.
+    if len(result.content) == 1 and getattr(result.content[0], "type", None) == "text":
+        raw = result.content[0].text
+        if len(raw) <= 32_000:
+            try:
+                value = json.loads(raw)
+                if isinstance(value, dict):
+                    return value
+            except (ValueError, TypeError):
+                pass
+    return None

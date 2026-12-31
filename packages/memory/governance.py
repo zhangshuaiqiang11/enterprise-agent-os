@@ -301,6 +301,10 @@ class MemoryGovernance:
 
             raise ValueError("Invalid memory scope")
 
+        if (sensitivity in ("confidential", "restricted")
+                and "memory:sensitive:write" not in identity.permissions):
+            raise MemoryDenied("SENSITIVE_MEMORY_DENIED")
+
         if not 0 <= confidence <= 1:
             raise ValueError("confidence must be 0..1")
 
@@ -386,6 +390,10 @@ class MemoryGovernance:
                     namespace,
                     key,
                 )
+
+                if (current is not None and current["sensitivity"] in ("confidential", "restricted")
+                        and "memory:sensitive:write" not in identity.permissions):
+                    raise MemoryDenied("SENSITIVE_MEMORY_DENIED")
 
                 candidate = await conn.fetchrow(
                     """
@@ -483,7 +491,8 @@ class MemoryGovernance:
 
                 # 第二种：当前记忆已被过期或撤销
 
-                if current["status"] == "deleted":
+                if (current["status"] == "deleted" or
+                        (current["expires_at"] and current["expires_at"] <= datetime.now(timezone.utc))):
 
                     if policy["auto_approve"] and eligible:
 
@@ -719,6 +728,12 @@ class MemoryGovernance:
                     conflict["current_memory_id"],
                     identity.tenant_id,
                 )
+
+                if current is None or candidate is None:
+                    raise KeyError("Memory conflict records unavailable")
+                if (any(row["sensitivity"] in ("confidential", "restricted") for row in (current, candidate))
+                        and "memory:sensitive:write" not in identity.permissions):
+                    raise MemoryDenied("SENSITIVE_MEMORY_DENIED")
 
                 if decision == "accept_candidate":
 

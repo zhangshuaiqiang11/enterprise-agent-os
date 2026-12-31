@@ -151,6 +151,7 @@ async def runtime_request(
 async def list_pending_reviews(
     request: Request,
     user: Principal = Depends(get_reviewer),
+    review_id: str | None = None,
 ):
 
     client = request.app.state.agent_http
@@ -165,6 +166,7 @@ async def list_pending_reviews(
             "metadata": {
                 "business_type": "ip_review",
                 "entry": "secure-review",
+                **({"review_id": review_id} if review_id else {}),
             },
             "limit": 50,
         },
@@ -178,6 +180,7 @@ async def list_pending_reviews(
         )
 
     candidates = []
+    target_review_id = review_id
 
     for thread in threads:
 
@@ -189,6 +192,7 @@ async def list_pending_reviews(
             metadata.get("business_type") != "ip_review"
             or metadata.get("entry") != "secure-review"
             or not isinstance(review_id, str)
+            or (target_review_id and target_review_id != review_id)
         ):
             continue
 

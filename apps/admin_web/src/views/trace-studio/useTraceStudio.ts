@@ -1,6 +1,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick, watch, useTemplateRef } from "vue";
 
 import { ElMessage, ElMessageBox } from "element-plus";
+import { useRouter } from "vue-router";
 
 import http, { getAccessToken, setAccessToken } from "../../api/http";
 
@@ -44,6 +45,7 @@ export function useTraceStudio() {
   };
 
   const auth = useAuthStore();
+  const router = useRouter();
 
   const list = ref<Row[]>([]);
 
@@ -1161,6 +1163,13 @@ export function useTraceStudio() {
         "tool",
         "case_id",
         "quote_id",
+        "review_id",
+        "review_thread_id",
+        "review_decision",
+        "provider",
+        "result_count",
+        "error_code",
+        "source",
         "outcome",
         "answer",
       ]);
@@ -1400,6 +1409,10 @@ export function useTraceStudio() {
   }
 
   async function open(id: string, keepLocal = false) {
+    if (list.value.find(row => row.id === id)?.mode === "quote-analysis") {
+      await router.push({ path: "/studio/quote-analysis", query: { run: id } });
+      return;
+    }
     // 新对话首轮仍在生成，服务端还没有这条记录，直接回到它的临时窗口
     if (isPending(id) && hasFlight(id)) {
       enterPending(id);
@@ -1429,6 +1442,10 @@ export function useTraceStudio() {
         return;
       }
 
+      if (data.mode === "quote-analysis") {
+        await router.push({ path: "/studio/quote-analysis", query: { run: id } });
+        return;
+      }
       cache.write("last", id);
       const pending = cache.read("pending:" + id).slice(0, 32);
       const saved = data.conversation?.turns.find(t => t.id === pending);

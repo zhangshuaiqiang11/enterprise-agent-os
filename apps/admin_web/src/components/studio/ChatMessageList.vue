@@ -136,6 +136,11 @@ defineExpose({ follow });
           ></div>
           <p v-else>{{ item.body }}</p>
 
+          <RouterLink
+            v-if="item.analysisRunId"
+            class="source-link"
+            :to="{ path: '/studio/quote-analysis', query: { run: item.analysisRunId } }"
+          >查看报价分析进度与报告 ↗</RouterLink>
           <button
             v-if="item.evidence"
             class="source-link"

@@ -10,6 +10,8 @@ from openai import AsyncOpenAI
 
 from packages.orchestration.department_route import classify_department
 from packages.orchestration.onboarding import identify
+from packages.tooling.public_search import search_slots
+from packages.orchestration.review_chat import review_slots, is_review_followup
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +27,7 @@ IntentKind = Literal[
     "quote_analysis",
     "department_job",
     "general_qa",
+    "web_search",
 ]
 
 GREETING_RE = re.compile(
@@ -59,6 +62,7 @@ QUOTE_COST_RE = re.compile(r"(内部成本|实际支出|实际花了|内部花�
 QUOTE_READ_RE = re.compile(r"(对外报价|可见报价|报价多少|客户要付|要付多少|价格多少|查[询看]?报价)")
 
 QUOTE_ANALYSIS_RE = re.compile(r"(报价分析|摄影摄像报价)")
+_EXPLICIT_REVIEW_ACTION = re.compile(r"(?:请|帮我|替我|麻烦)(?:帮我)?(?:批准|驳回|审批|复核)(?:这|该|此|当前|待|报销|审批|申请|单|任务)")
 
 
 # In fallback mode a department or workflow keyword alone is weak evidence.
@@ -74,6 +78,9 @@ _PATENT_REQUEST = re.compile(r"(?:做|进行|执行|开展|发起|帮我|请)(?:
 def classify_intent(text: str) -> dict[str, Any]:
     """关键词规则版分类，仅在大模型不可用时由 detect_intent 兜底调用；不拒绝、不改写 raw_text。"""
     raw = text.strip()
+    search = search_slots(raw)
+    if search is not None:
+        return intent_result(raw, "web_search", "high", "明确公开搜索请求", "rule", slots=search)
 
     if GREETING_RE.match(raw):
         return {
@@ -86,16 +93,21 @@ def classify_intent(text: str) -> dict[str, Any]:
             "slots": {},
         }
 
+    if REVIEW_ID_RE.search(raw):
+        return intent_result(raw, "review", "high", "包含审批编号", "rule", slots=review_slots(raw))
+    analysis_intent = classify_quote_analysis(raw)
+    if analysis_intent:
+        return analysis_intent
     quote_intent = classify_quote(raw)
     if quote_intent:
         return quote_intent
 
-    analysis_intent = classify_quote_analysis(raw)
-    if analysis_intent:
-        return analysis_intent
-
     department_intent = classify_department(raw)
-    if department_intent:
+    if department_intent and department_intent["slots"].get("case_id"):
+        return department_intent
+    if _EXPLICIT_REVIEW_ACTION.search(raw):
+        return intent_result(raw, "review", "high", "明确请求审批动作", "rule")
+    if department_intent and not _EXPLANATION.search(raw):
         return department_intent
 
     if _EXPLANATION.search(raw) and not (_ACTION_CLAUSE.search(raw) or REVIEW_ID_RE.search(raw)):
@@ -191,6 +203,7 @@ INTENT_LABELS: dict[str, tuple[str, str]] = {
     "onboarding_ambiguous": ("入职规划（需补充确认）", "chat"),
     "file_audit": ("文件与多模态沙箱核对", "files"),
     "review": ("人工审批 / 复核查询", "reviews"),
+    "web_search": ("公开资料搜索", "search"),
     "patent": ("专利分析 / 检索规划", "patent-planner"),
     "quote_read": ("公开报价查询", "quotes"),
     "quote_cost": ("内部成本查询", "quotes"),
@@ -289,33 +302,53 @@ def onboarding_slots(parsed: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def detect_intent(text: str, history: list[dict[str, str]] | None = None) -> dict[str, Any]:
+async def _model_admitted(user_context: dict | None) -> bool:
+    # Legacy/offline lab functions may have no authenticated context.
+    # Production Studio passes the verified principal, never chat-provided identity.
+    if not user_context or not user_context.get("user_id"):
+        return True
+    from packages.tooling.quota import acquire_studio_model
+    try:
+        return await acquire_studio_model(user_context["tenant_id"], user_context["user_id"])
+    except Exception:
+        logger.warning("studio_model_quota_unavailable")
+        return False
+
+
+async def detect_intent(text: str, history: list[dict[str, str]] | None = None, *, user_context: dict | None = None) -> dict[str, Any]:
     """意图识别：编号等明确标识走规则，其余由大模型做语义判断；模型不可用时退回关键词规则。"""
     raw = text.strip()
     started = time.perf_counter()
 
     def done(result: dict[str, Any]) -> dict[str, Any]:
         result["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
+        if result["intent"] == "review":
+            result["slots"] = review_slots(raw, history)
         return onboarding_slots(result) if result["intent"] == "onboarding" else result
 
-    if REVIEW_ID_RE.search(raw):
+    search = search_slots(raw)
+    if search is not None:
+        return done(intent_result(raw, "web_search", "high", "明确公开搜索请求", "rule", slots=search))
+    if REVIEW_ID_RE.search(raw) or is_review_followup(raw, history):
         return done(intent_result(raw, "review", "high", "包含审批编号", "rule"))
     if GREETING_RE.match(raw):
         return done(intent_result(raw, "greeting", "high", "整句为问候语", "rule"))
-    quote_intent = classify_quote(raw)
-    if quote_intent:
-        return done(quote_intent)
     analysis_intent = classify_quote_analysis(raw)
     if analysis_intent:
         return done(analysis_intent)
+    quote_intent = classify_quote(raw)
+    if quote_intent:
+        return done(quote_intent)
     department_intent = classify_department(raw)
     if department_intent and department_intent["slots"].get("case_id"):
         return done(department_intent)
+    if _EXPLICIT_REVIEW_ACTION.search(raw):
+        return done(intent_result(raw, "review", "high", "明确请求审批动作", "rule"))
 
     api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
     base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
     model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
-    if api_key and base_url:
+    if api_key and base_url and await _model_admitted(user_context):
         context = "\n".join(f"{m['role']}: {m['content'][:200]}" for m in (history or [])[-4:])
         try:
             async with AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=10.0, max_retries=0) as client:
@@ -410,6 +443,8 @@ def extract_chat_history(events: list[dict[str, Any]], max_turns: int = 12) -> l
                 messages.append({"role": "user", "content": content})
         elif kind == "chat.reply":
             answer = str(snap.get("answer") or "").strip()
+            if snap.get("source") == "public_mcp":
+                answer = "[上一轮已展示外部搜索结果；外部内容不进入模型指令上下文]"
             if answer:
                 messages.append({"role": "assistant", "content": answer})
     return messages[-(max_turns * 2) :]
@@ -450,7 +485,8 @@ def build_chat_reply(
         return "可以的。请从左侧「文件与附件」上传对应分镜、图片或配音并发布，绑定到当前对话编号后点「触发沙箱核对」，结果会同步回这里的执行记录。"
 
     if intent == "review":
-        return "已识别这是审批事项。请到左侧「审批中心」处理，或直接告诉我审批单号，例如 review-001。"
+        review_id = (parsed.get("slots") or {}).get("review_id")
+        return f"已收到审批单号 {review_id}，暂时无法连接审批查询服务。" if review_id else "请告诉我审批单号，例如 review-001。"
 
     if intent == "patent":
         return "正在按当前登录账号办理专利检索规划。"
@@ -546,6 +582,11 @@ async def stream_chat_reply(
         yield "done", {"source": "fallback", "model": None}
         return
 
+    if not await _model_admitted(user_context):
+        yield "delta", "当前模型请求配额已用完或配额服务暂不可用。你仍可使用审批、报价等有权限的业务查询，请稍后再试通用对话。"
+        yield "done", {"source": "quota", "model": None}
+        return
+
     system_prompt = (
         "你是 Enterprise Agent OS 的企业智能助手。\n"
         f"当前登录用户：{user_context.get('username', '未知')}，"
@@ -629,13 +670,13 @@ def clip_title(text: str) -> str:
     return text[:TITLE_MAX]
 
 
-async def generate_title(text: str) -> str:
+async def generate_title(text: str, *, user_context: dict | None = None) -> str:
     """把首轮提问提炼成不超过 TITLE_MAX 个字的会话标题；模型不可用时退化为截断原文。"""
     fallback = clip_title(text) or "新对话"
     api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
     base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
     model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
-    if not (api_key and base_url):
+    if not (api_key and base_url) or not await _model_admitted(user_context):
         return fallback
     try:
         async with AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=10.0, max_retries=0) as client:

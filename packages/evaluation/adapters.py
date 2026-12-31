@@ -87,3 +87,7 @@ ADAPTERS.update(RAG_ADAPTERS)
 from packages.evaluation.project_adapters import PROJECT_ADAPTERS
 
 ADAPTERS.update(PROJECT_ADAPTERS)
+
+from packages.evaluation.legacy_compat import LEGACY_ADAPTERS
+
+ADAPTERS.update(LEGACY_ADAPTERS)

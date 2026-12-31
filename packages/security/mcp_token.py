@@ -30,6 +30,8 @@ if len(SECRET_KEY.encode()) < 32:
 def create_mcp_token(
     user: Principal,
     agent_id: str,
+    *,
+    lifetime_seconds: int = 300,
 ) -> str:
 
     tools = allowed_tools(
@@ -40,6 +42,8 @@ def create_mcp_token(
     if not tools:
         raise PermissionError("No MCP tools available")
 
+    if not 1 <= lifetime_seconds <= 300:
+        raise ValueError("Invalid token lifetime")
     now = datetime.now(timezone.utc)
 
     payload = {
@@ -49,7 +53,7 @@ def create_mcp_token(
         "iss": ISSUER_URL,
         "aud": RESOURCE_URL,
         "iat": now,
-        "exp": now + timedelta(days=60),
+        "exp": now + timedelta(seconds=lifetime_seconds),
         "jti": str(uuid4()),
         "token_use": "mcp_access",
         "tools": sorted(tools),

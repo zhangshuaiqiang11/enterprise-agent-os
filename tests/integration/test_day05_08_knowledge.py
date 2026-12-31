@@ -83,6 +83,9 @@ async def test_citations_and_live_access(db):
         trace_items = (await client.get("traces")).json()["items"]
         assert trace_items[0]["id"] == result["trace_id"]
         assert trace_items[0]["citations"][0]["text"] == text
+        exact_file = (await search(query="规则.md")).json()
+        assert "找到当前可访问且已索引的文件" in exact_file["answer"]
+        assert [item["file_id"] for item in exact_file["citations"]] == [file.id]
         created = await client.post(
             "evaluation/cases",
             json={
@@ -117,6 +120,7 @@ async def test_citations_and_live_access(db):
         assert not (await search(query="银河系黑洞")).json()["citations"]
         user = owner.model_copy(update={"tenant_id": uuid4().hex, "roles": ("admin",)})
         assert not (await search()).json()["citations"]
+        assert not (await search(query="规则.md")).json()["citations"]
         assert (await client.get(url)).status_code == 404
         user = owner.model_copy(update={"permissions": ("file:read",)})
         assert (await search()).status_code == 403

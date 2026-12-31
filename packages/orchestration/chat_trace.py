@@ -4,6 +4,8 @@ from typing import Any
 
 
 SLOT_INTENTS = {
+    "review",
+    "web_search",
     "department_job",
     "quote_read",
     "quote_cost",
@@ -98,6 +100,7 @@ def chat_turn_records(parsed: dict[str, Any], reply: str, meta: dict[str, Any] |
         meta.get("need_case")
         or meta.get("need_scope")
         or meta.get("need_quote")
+        or meta.get("need_review")
         or (parsed.get("intent") in {"quote_read", "quote_cost"} and not slots.get("quote_id"))
         or (parsed.get("intent") == "department_job" and not slots.get("case_id"))
     )
@@ -112,6 +115,7 @@ def chat_turn_records(parsed: dict[str, Any], reply: str, meta: dict[str, Any] |
                     "need_case": bool(meta.get("need_case")),
                     "need_scope": bool(meta.get("need_scope")),
                     "need_quote": bool(meta.get("need_quote")),
+                    "need_review": bool(meta.get("need_review")),
                 },
             }
         )
@@ -141,18 +145,25 @@ def chat_turn_records(parsed: dict[str, Any], reply: str, meta: dict[str, Any] |
         and not meta.get("need_case")
         and not meta.get("need_scope")
         and not meta.get("need_quote")
+        and not meta.get("need_review")
     )
     if tool_ran:
         records.append(
             {
                 "node": "调用工具",
                 "kind": "tool.called",
-                "status": "completed",
+                "status": "failed" if meta.get("outcome") == "stopped" else "completed",
                 "changes": {
                     "tool": meta.get("tool"),
                     "case_id": meta.get("case_id"),
                     "quote_id": meta.get("quote_id"),
                     "outcome": meta.get("outcome"),
+                    "analysis_run_id": meta.get("analysis_run_id"),
+                    "review_id": meta.get("review_id"),
+                    "review_decision": meta.get("review_decision"),
+                    "provider": meta.get("provider"),
+                    "result_count": meta.get("result_count"),
+                    "error_code": meta.get("error_code"),
                 },
             }
         )

@@ -3,6 +3,7 @@ export type Row = {
   name: string;
   status: string;
   summary?: string;
+  mode?: string;
   updated?: string;
 };
 
@@ -62,6 +63,7 @@ export type ChatStep = {
 export type ChatMessage = {
   id: number | string;
   evidence?: Evidence;
+  analysisRunId?: string;
   role: "user" | "assistant";
   title: string;
   body: string;

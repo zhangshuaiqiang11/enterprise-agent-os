@@ -72,6 +72,8 @@ from packages.orchestration.chat_auth import (
     check_patent_capability,
     check_patent_role,
     check_quote_analysis,
+    tenant_has_agent,
+    _layer,
 )
 
 from packages.services.quote_service import QuoteService
@@ -280,7 +282,56 @@ async def read(
                 detail="运行记录不存在",
             )
 
+        await reauthorize_chat_results(db, user, r.doc)
         return r.doc
+
+
+async def reauthorize_chat_results(db, user, doc):
+    """A saved tool result is still protected data after its grant is revoked.
+
+    Check distinct resources actually called in a chat before exposing the stored
+    snapshots or forwarding history. Keep the audit record intact on denial.
+    """
+    if doc.get("mode") not in {"chat", "live"}:
+        return
+    from packages.department_agents.catalog import DEPARTMENT_AGENTS
+    quotes = set()
+    cases = set()
+    reviews = set()
+    if doc.get("mode") == "live" and doc.get("name") == "secure-review":
+        for ev in doc.get("events") or []:
+            snap = ev.get("snapshot") or {}
+            payload = snap.get("input") if isinstance(snap.get("input"), dict) else {}
+            rid = snap.get("review_id") or payload.get("review_id")
+            if isinstance(rid, str):
+                reviews.add(rid)
+    for event in doc.get("events") or []:
+        if event.get("kind") != "tool.called":
+            continue
+        snap = event.get("snapshot") or {}
+        tool = snap.get("tool")
+        if tool in ("get_quote", "get_internal_cost") and isinstance(snap.get("quote_id"), str):
+            quotes.add((tool, snap["quote_id"]))
+        elif tool == "get_case_review" and isinstance(snap.get("review_id"), str):
+            reviews.add(snap["review_id"])
+        elif isinstance(tool, str) and tool in DEPARTMENT_AGENTS and isinstance(snap.get("case_id"), str):
+            cases.add((tool, snap["case_id"]))
+    if reviews:
+        from packages.repositories.user_repository import UserRepository
+        if not {"agent:invoke", "review:read"} <= set(user.permissions) or not await tenant_has_agent(user, "secure-review"):
+            raise HTTPException(403, "历史审批授权已变化，该会话暂不可读取")
+        for review_id in reviews:
+            if not await UserRepository(db).get_review(review_id, user.tenant_id):
+                raise HTTPException(403, "历史审批授权已变化，该会话暂不可读取")
+    service = QuoteService(db)
+    for tool, quote_id in sorted(quotes):
+        chain = INTERNAL_QUOTE_CHAIN if tool == "get_internal_cost" else CUSTOMER_QUOTE_CHAIN
+        decision = await service.inspect_tool(user, chain, tool, quote_id, "studio-history-access")
+        if not decision["allowed"]:
+            raise HTTPException(403, "历史业务数据授权已变化，该会话暂不可读取，请新建对话")
+    for agent, case_id in sorted(cases):
+        if not (await check_department(user, agent, case_id))["allowed"]:
+            raise HTTPException(403, "历史业务数据授权已变化，该会话暂不可读取，请新建对话")
 
 
 class FollowUp(BaseModel):
@@ -479,6 +530,7 @@ async def recent(
                         "status",
                     )
                 },
+                "mode": r.doc.get("mode"),
                 "summary": next(
                     (
                         str(value)
@@ -2084,12 +2136,13 @@ class IntentBody(BaseModel):
 @router.post("/intent")
 async def parse_intent(body: IntentBody, user=Depends(viewer)):
     """通用意图分类接口。接受任意自由文本。"""
-    return await detect_intent(body.text)
+    return await detect_intent(body.text, user_context=chat_user(user))
 
 
 def chat_user(user):
     return {
         "username": user.username,
+        "user_id": user.user_id,
         "tenant_id": user.tenant_id,
         "roles": list(user.roles),
         "permissions": list(user.permissions),
@@ -2203,21 +2256,44 @@ async def answer_quote_chat(parsed, user, request: Request):
 
 
 async def answer_quote_analysis_chat(parsed, user):
-    """对话里识别报价分析，不让用户先点独立页面。缺清单或权限时停在追问或拒绝。"""
+    """Reuse the same governed queue admission for explicit chat submission."""
+    from packages.quote_analysis.chat_submission import parse_submission, TEMPLATE
+    from apps.admin_api.routers.quote_analysis import Submission, submit
+    from pydantic import ValidationError
+
     auth = check_quote_analysis(user)
-    meta = {
-        **auth,
-        "source": "tool",
-        "tool": "quote_analysis",
-    }
+    meta = {**auth, "source": "tool", "tool": "quote_analysis"}
     if not auth["allowed"]:
-        return (
-            "当前登录账号不能办理项目报价分析。",
-            meta,
-        )
+        return "当前登录账号不能办理项目报价分析。", meta
+    try:
+        command = parse_submission(parsed["raw_text"])
+        if command is None:
+            return (
+                "已识别这是项目报价分析。请补充项目、月份和要核对的报价编号；报价编号须写入清单文件。"
+                "材料齐全后可直接在这里提交：\n" + TEMPLATE,
+                {**meta, "need_scope": True},
+            )
+        values, request_key = command
+        submission = Submission.model_validate(values)
+    except (ValueError, ValidationError):
+        return "提交字段不完整或格式有误。请按此格式补齐：\n" + TEMPLATE, {**meta, "need_scope": True}
+
+    # Same service, same trusted principal, same transaction and idempotency
+    # checks as the dedicated HTTP endpoint. No duplicate execution pipeline.
+    parsed["slots"] = submission.model_dump()
+    try:
+        async with SessionLocal() as db:
+            result = await submit(submission, user, db, "chat:" + request_key)
+    except HTTPException as exc:
+        detail = exc.detail
+        if isinstance(detail, dict):
+            detail = detail.get("message", "提交校验未通过")
+        return f"报价分析未受理（{exc.status_code}）：{detail}", {**meta, "outcome": "stopped"}
+    run_id = result["run_id"]
+    message = "已找到之前提交的任务" if result["replayed"] else "报价分析已受理并进入异步队列"
     return (
-        "已识别这是项目报价分析。请补充项目、月份和要核对的报价编号。材料齐了才会按当前登录账号的权限出报告。",
-        {**meta, "need_scope": True},
+        f"{message}，任务编号：{run_id}。报告仍需后台核对与独立审批，请在运行记录中查看进度。",
+        {**meta, "outcome": "queued", "analysis_run_id": run_id, "replayed": result["replayed"]},
     )
 
 
@@ -2366,7 +2442,149 @@ async def answer_patent_chat(parsed, user):
     return result.output["plan"], meta
 
 
+async def _studio_mcp(user, agent, tool, args):
+    from packages.security.mcp_token import create_mcp_token
+    from packages.tooling.client import connect_mcp, discover_tools, invoke_tool
+    token = create_mcp_token(user, agent, lifetime_seconds=120)
+    async with asyncio.timeout(35):
+        async with connect_mcp(token, timeout=32) as client:
+            tools = await discover_tools(client)
+            if tool not in {item.name for item in tools}:
+                raise PermissionError("MCP tool not advertised")
+            return await invoke_tool(client, tool, args, timeout=30)
+
+
+async def answer_review_chat(parsed, user, request):
+    """Read actual review data; explicit confirmation only for human decisions."""
+    from packages.repositories.user_repository import UserRepository
+    from apps.admin_api.routers.operations import get_reviewer, list_pending_reviews, submit_decision, DecisionRequest
+    from uuid import UUID
+    slots = parsed.get("slots") or {}
+    review_id = slots.get("review_id")
+    action = slots.get("action", "read")
+    tool = "get_case_review"
+    role_ok = {"agent:invoke", "review:read"} <= set(user.permissions)
+    layers = [_layer("RBAC", role_ok, "ALLOW" if role_ok else "RBAC_DENIED", "审批读取权限")]
+    if not role_ok:
+        return "当前账号无权查看审批单。", auth_meta(layers, source="mcp", tool=tool)
+    enabled = await tenant_has_agent(user, "secure-review")
+    layers.append(_layer("ABAC", enabled, "ALLOW" if enabled else "TENANT_AGENT_DENIED", "审批能力租户授权"))
+    if not enabled:
+        return "当前租户未启用审批能力。", auth_meta(layers, source="mcp", tool=tool)
+    if not review_id:
+        reply = ("请先查询审批单并选择待审批流程，再确认决定。"
+                 if action in {"select_index", "approve", "reject"} else
+                 "一次只能处理一张审批单，请明确其中一个单号。" if slots.get("ambiguous") else "请提供审批单号，例如 review-001。")
+        return reply, auth_meta(layers, source="mcp", tool=tool, need_review=True)
+    async with SessionLocal() as db:
+        record = await UserRepository(db).get_review(review_id, user.tenant_id)
+    layers.append(_layer("ABAC", record is not None, "ALLOW" if record else "RESOURCE_TENANT_DENIED", "审批单属于当前租户"))
+    meta = auth_meta(layers, source="mcp", tool=tool, review_id=review_id)
+    if not record:
+        return f"无法查看 {review_id}：单号不存在或不在当前租户授权范围内。", meta
+    try:
+        data = await _studio_mcp(user, "secure-review", tool, {"review_id": review_id})
+        if not isinstance(data, dict) or data.get("review_id") != review_id:
+            raise RuntimeError("Invalid review result")
+    except Exception:
+        return f"已收到 {review_id}，审批查询服务暂不可用，请稍后重试。", {**meta, "outcome": "stopped"}
+    title = str(data.get("title") or "")[:255]
+    reply = f"已查到审批单 {review_id}：{title}。"
+    # The runtime thread list is available only to actual approvers.
+    if "review:approve" not in user.permissions:
+        return reply + " 当前账号只有查看权限，不能处理审批。", meta
+    try:
+        await get_reviewer(user)
+        pending = await list_pending_reviews(request, user, review_id=review_id)
+        items = pending["items"]
+    except HTTPException:
+        return reply + " 暂时无法核实运行时审批状态，未执行任何决定。", meta
+    if not items:
+        return reply + " 当前未查到待审批流程（可能尚未发起或已处理）。", meta
+    selected = slots.get("selected_thread_id") or slots.get("expected_thread_id")
+    if selected:
+        matched = [item for item in items if item["thread_id"] == selected]
+        if len(matched) != 1:
+            return reply + " 所选流程已处理或不在本单授权范围内，请重新查询。", meta
+        items = matched
+    if len(items) != 1:
+        choices = [f"{index}. {item['thread_id']}（创建：{item.get('created_at') or '未知'}）" for index, item in enumerate(items[:10], 1)]
+        return reply + f" 目前有 {len(items)} 条待审批流程，请先在对话中明确选择：\n" + "\n".join(choices) + "\n直接发送「选择第2条」（按需要更换序号），再确认批准或驳回。", {**meta, "review_choices": [item["thread_id"] for item in items[:10]]}
+    if action in {"approve", "reject"}:
+        if slots.get("expected_thread_id") != items[0]["thread_id"]:
+            return reply + f" 请先查询本单状态，再在同一对话确认{'批准' if action == 'approve' else '驳回'}。", meta
+        # Exact confirmation only; canonical API uses transactional lock and fresh state.
+        bg = BackgroundTasks()
+        try:
+            result = await submit_decision(UUID(items[0]["thread_id"]), DecisionRequest(decision=action), request, bg, user)
+            await bg()
+        except (HTTPException, ValueError):
+            return reply + " 审批未确认完成，请重新查询状态。", {**meta, "outcome": "stopped"}
+        return reply + (" 已批准。" if result["decision"] == "approve" else " 已驳回。"), {**meta, "review_decision": result["decision"], "outcome": "completed"}
+    prompt = f"状态：待审批（流程 {items[0]['thread_id']}）。你可以直接发送「确认批准」或「确认驳回」。"
+    if action in {"request_approve", "request_reject"}:
+        prompt = f"状态：待审批。请发送「确认{'批准' if action == 'request_approve' else '驳回'}」执行决定。"
+    return reply + "\n" + prompt, {**meta, "review_thread_id": items[0]["thread_id"]}
+
+
+async def answer_public_search_chat(parsed, user):
+    from packages.tooling.public_search import validate_query, SEARCH_TOOLS
+    slots = parsed.get("slots") or {}
+    tool = slots.get("tool")
+    allowed = {"agent:invoke", "web:search"} <= set(user.permissions)
+    layers = [_layer("RBAC", allowed, "ALLOW" if allowed else "RBAC_DENIED", "公开搜索权限")]
+    meta = auth_meta(layers, source="public_mcp", tool=tool)
+    if not allowed:
+        return "当前账号未获公开互联网搜索权限。", meta
+    try:
+        query = validate_query(slots.get("query") or "")
+        if tool not in SEARCH_TOOLS:
+            raise ValueError("Unknown tool")
+    except ValueError:
+        return "仅接受单行公开搜索词，不能包含内部编号、凭据或个人信息。请重新输入公开主题。", {**meta, "need_scope": True}
+    try:
+        result = await _studio_mcp(user, "public-research", tool, {"query": query})
+        if not isinstance(result, dict):
+            raise RuntimeError("Invalid search response")
+    except Exception as exc:
+        def find_code(error):
+            if isinstance(error, BaseExceptionGroup):
+                return next((code for child in error.exceptions if (code := find_code(child))), None)
+            # Match only known local MCP error markers, never echo upstream text.
+            return next((code for code in ("SEARCH_UPSTREAM_RATE_LIMITED", "SEARCH_RATE_LIMITED", "SEARCH_QUOTA_UNAVAILABLE", "SEARCH_UPSTREAM_TIMEOUT", "SEARCH_UPSTREAM_UNAVAILABLE") if code in str(error)), None)
+        code = find_code(exc) or "SEARCH_UNAVAILABLE"
+        reason = {
+            "SEARCH_UPSTREAM_RATE_LIMITED": "第三方搜索服务限流",
+            "SEARCH_RATE_LIMITED": "当前用户或租户的搜索额度已用完",
+            "SEARCH_QUOTA_UNAVAILABLE": "搜索配额服务异常，已阻止外部请求",
+            "SEARCH_UPSTREAM_TIMEOUT": "第三方搜索请求超时",
+        }.get(code, "搜索服务暂不可用")
+        return f"公开搜索暂未取得结果：{reason}。请稍后重试，或使用「搜索开源项目」/「搜索百科」查询相应公开资料。", {**meta, "outcome": "stopped", "error_code": code}
+    # Results are untrusted external data and displayed only; never interpreted as tool instructions.
+    meta = {**meta, "provider": str(result.get("provider") or "unknown")[:100], "result_count": len(result.get("results") or []) if "results" in result else None}
+    if "excerpt" in result:
+        excerpt = str(result["excerpt"])[:6000].replace("<", "＜").replace(">", "＞").replace("`", "'")
+        return "来自 Exa MCP 的公开搜索结果（外部内容，需核实）：\n\n" + "\n".join("> " + line for line in excerpt.splitlines()), meta
+    lines = [f"来自 {result.get('provider', '公开搜索')} 的结果（外部内容，需核实）："]
+    from urllib.parse import urlsplit
+    for item in (result.get("results") or [])[:5]:
+        url = str(item.get("url") or "")
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.hostname not in {"github.com", "zh.wikipedia.org", "en.wikipedia.org"}:
+            continue
+        name = str(item.get("title", ""))[:180].replace("[", "［").replace("]", "］")
+        summary = str(item.get("summary", ""))[:350].replace("<", "＜").replace(">", "＞")
+        lines.append(f"- [{name}]({url})：{summary}")
+    if len(lines) == 1:
+        lines.append("没有找到符合条件的结果。")
+    return "\n".join(lines), meta
+
+
 async def reply_chat(parsed, history, user, request: Request):
+    if parsed["intent"] == "review":
+        return await answer_review_chat(parsed, user, request)
+    if parsed["intent"] == "web_search":
+        return await answer_public_search_chat(parsed, user)
     if parsed["intent"] in {"quote_read", "quote_cost"}:
         return await answer_quote_chat(parsed, user, request)
     if parsed["intent"] == "quote_analysis":
@@ -2386,7 +2604,33 @@ async def chat_history(body: IntentBody, user):
         existing = await db.scalar(scope(user).where(Run.id == body.run_id))
         if existing is None or existing.doc.get("deleted"):
             raise HTTPException(404, "对话记录不存在")
+        ensure_chat_compatible(existing.doc)
+        await reauthorize_chat_results(db, user, existing.doc)
         return studio_run_history(existing.doc)
+
+
+async def attach_review_confirmation(body, user, parsed):
+    """Resolve ordinal choices/short confirmations against only a trusted previous turn."""
+    slots = parsed.get("slots") or {}
+    action = slots.get("action")
+    if parsed["intent"] != "review" or action not in {"approve", "reject", "select_index"} or not body.run_id:
+        return
+    async with SessionLocal() as db:
+        existing = await db.scalar(scope(user).where(Run.id == body.run_id))
+        if existing is None:
+            return
+        prior = next((ev.get("snapshot") or {} for ev in reversed(existing.doc.get("events") or [])
+                      if ev.get("kind") == "chat.reply"), {})
+        prior_id = prior.get("review_id")
+        if prior.get("source") != "mcp" or not prior_id or slots.get("review_id") not in {None, prior_id}:
+            return
+        if action == "select_index":
+            choices = prior.get("review_choices") or []
+            index = slots.get("selected_index", 0)
+            if 1 <= index <= len(choices):
+                slots.update(review_id=prior_id, selected_thread_id=choices[index - 1], action="read")
+        elif prior.get("review_thread_id"):
+            slots.update(review_id=prior_id, expected_thread_id=prior["review_thread_id"])
 
 
 @router.post("/chat")
@@ -2397,10 +2641,11 @@ async def general_chat(
 ):
     """接受任意自然语言输入；若提供 run_id，则追加到已有会话以支持多轮。"""
     history = await chat_history(body, user)
-    parsed = await detect_intent(body.text, history)
+    parsed = await detect_intent(body.text, history, user_context=chat_user(user))
+    await attach_review_confirmation(body, user, parsed)
     reply, meta = await reply_chat(parsed, history, user, request)
     # 标题在回复之后生成：网关限制同一 key 的并发请求数，并行会挤占其他会话的名额
-    title = None if body.run_id else await generate_title(body.text)
+    title = None if body.run_id else (clip_title(body.text) if parsed["intent"] != "general_qa" else await generate_title(body.text, user_context=chat_user(user)))
     key = await save_chat(body, request, user, parsed, reply, meta, title)
     return {
         "id": key,
@@ -2428,18 +2673,19 @@ async def general_chat_stream(
         first = None
         try:
             # 意图识别放在流内：前端已先上屏用户消息并显示“正在思考”
-            parsed = await detect_intent(body.text, history)
+            parsed = await detect_intent(body.text, history, user_context=chat_user(user))
+            await attach_review_confirmation(body, user, parsed)
             if parsed["intent"] == "onboarding":
                 yield frame({"type": "route", "intent": parsed})
                 return
-            if parsed["intent"] in {"quote_read", "quote_cost", "quote_analysis", "department_job", "patent"}:
+            if parsed["intent"] in {"quote_read", "quote_cost", "quote_analysis", "department_job", "patent", "review", "web_search"}:
                 reply, meta = await reply_chat(parsed, history, user, request)
                 parts.append(reply)
                 first = time.perf_counter()
                 yield frame({"type": "delta", "text": reply})
                 metrics = meta.setdefault("metrics", {})
                 metrics["e2e_first_token_ms"] = round((first - received) * 1000, 1)
-                title = None if body.run_id else await generate_title(body.text)
+                title = None if body.run_id else (clip_title(body.text) if parsed["intent"] != "general_qa" else await generate_title(body.text, user_context=chat_user(user)))
                 key = await save_chat(body, request, user, parsed, reply, meta, title)
                 yield frame(
                     {
@@ -2463,7 +2709,7 @@ async def general_chat_stream(
             # 含意图识别、读历史等服务端开销的端到端首字延迟
             metrics["e2e_first_token_ms"] = round((first - received) * 1000, 1) if first else None
             # 回复已全部推送给前端；标题在其后生成，避免与回复抢网关并发名额
-            title = None if body.run_id else await generate_title(body.text)
+            title = None if body.run_id else (clip_title(body.text) if parsed["intent"] != "general_qa" else await generate_title(body.text, user_context=chat_user(user)))
             key = await save_chat(body, request, user, parsed, "".join(parts).strip(), meta, title)
             yield frame(
                 {
@@ -2542,8 +2788,18 @@ def studio_run_history(doc: dict) -> list[dict[str, str]]:
     return messages
 
 
+def ensure_chat_compatible(doc: dict) -> None:
+    # A workflow run must retain its mode and state for queue settlement,
+    # independent approval, replay and report download.
+    if doc.get("mode") not in {"chat", "live"} or (doc.get("mode") == "live" and doc.get("name") == "secure-review"):
+        raise HTTPException(409, "该记录是独立工作流，请新建对话；原工作流保持不变")
+    if (doc.get("state") or {}).get("job_status") in ACTIVE:
+        raise HTTPException(409, "附件审计进行中，请另开对话或等待审计结束")
+
+
 def adopt_run_as_chat(r) -> None:
     doc = r.doc
+    ensure_chat_compatible(doc)
     if doc.get("mode") == "chat":
         return
     events = doc.get("events") or []
@@ -2570,6 +2826,10 @@ def adopt_run_as_chat(r) -> None:
 
 
 def write_chat_turn(r, parsed, reply, meta):
+    # Snapshots are cumulative; clear the single-turn approval binding before recording.
+    r.doc["state"]["review_thread_id"] = None
+    r.doc["state"]["review_choices"] = []
+    r.doc["state"]["review_decision"] = None
     for item in chat_turn_records(parsed, reply, meta):
         event(
             r,
@@ -2597,6 +2857,8 @@ async def save_chat(body: IntentBody, request: Request, user, parsed, reply, met
                 actor=user.user_id,
                 raw_text=body.text,
                 text=body.text,
+                analysis_run_id=None,
+                outcome=None,
             )
             write_chat_turn(r, parsed, reply, meta)
             flag_modified(r, "doc")
@@ -3836,13 +4098,10 @@ async def run10(
                 processed=count,
             )
 
-            v = await memory.cache_version(
-                lab,
-                "shared",
-                None,
-                ns,
-                "equipment",
-            )
+            # Corroboration may reuse a version whose outbox was delivered before
+            # the cache-key migration or eviction. Reconcile this exact record;
+            # success still requires the observed Redis version to equal the receipt.
+            v = await memory.sync_cache_record(lab, receipt["memory_id"])
 
             ok = v == receipt["version"]
 

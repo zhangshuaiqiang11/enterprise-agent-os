@@ -12,6 +12,8 @@ import { ElMessage } from 'element-plus'
 import {
   getAgentsApi,
   invokeAgentApi,
+  getMcpCatalogApi,
+  type McpCatalogGroup,
 } from '../api/agents'
 
 import type {
@@ -24,6 +26,16 @@ const router = useRouter()
 const agents = ref<AgentInfo[]>([])
 
 const keyword = ref('')
+const mcpGroups = ref<McpCatalogGroup[]>([])
+const mcpLoading = ref(false)
+const mcpError = ref(false)
+async function loadMcp() {
+  mcpLoading.value = true
+  mcpError.value = false
+  try { mcpGroups.value = (await getMcpCatalogApi()).items }
+  catch { mcpGroups.value = []; mcpError.value = true }
+  finally { mcpLoading.value = false }
+}
 
 const loading = ref(false)
 
@@ -183,7 +195,7 @@ function openReviews() {
   void router.push('/reviews')
 }
 
-onMounted(loadAgents)
+onMounted(() => { void loadAgents(); void loadMcp() })
 </script>
 
 <template>
@@ -201,7 +213,7 @@ onMounted(loadAgents)
 
       <el-button
         :loading="loading"
-        @click="loadAgents"
+        @click="loadAgents(); loadMcp()"
       >
         刷新列表
       </el-button>
@@ -271,6 +283,22 @@ onMounted(loadAgents)
       v-if="!loading && !filteredAgents.length"
       description="暂无可用 Agent"
     />
+
+    <div class="panel mcp-panel" v-loading="mcpLoading">
+      <h2>MCP 工具目录</h2>
+      <p v-if="mcpError">工具目录连接失败，请刷新重试。</p>
+      <p v-else-if="!mcpLoading && !mcpGroups.length">当前账号没有 MCP 工具权限。</p>
+      <div v-for="group in mcpGroups" :key="group.agent_id" class="mcp-group">
+        <strong>{{ group.agent_id }}</strong>
+        <el-tag :type="group.status === 'available' ? 'success' : 'warning'">
+          {{ group.status === 'available' ? '已发现' : '服务不可用' }}
+        </el-tag>
+        <el-table v-if="group.tools.length" :data="group.tools" size="small" style="width: 100%">
+          <el-table-column prop="name" label="工具" min-width="190" />
+          <el-table-column prop="description" label="用途" min-width="220" />
+        </el-table>
+      </div>
+    </div>
 
     <el-drawer
       v-model="drawerVisible"
@@ -377,6 +405,9 @@ onMounted(loadAgents)
 </template>
 
 <style scoped>
+.mcp-panel { margin-top: 24px; padding: 20px; }
+.mcp-group { margin-top: 16px; }
+.mcp-group > .el-tag { margin-left: 8px; }
 .agent-grid {
   display: grid;
   grid-template-columns:

@@ -223,6 +223,26 @@ def _answer(query, hits):
     """Extractive generation. Every sentence is a verbatim span with an evidence ID."""
     if not hits:
         return "当前可访问的资料中没有足够证据。"
+    if all(hit.get("filename_match") for hit in hits):
+        return "找到当前可访问且已索引的文件：\n" + "\n".join(
+            f"{hit['filename']} [{i}]" for i, hit in enumerate(hits, 1)
+        )
+    # A matching document is not proof of a requested contact field. For a
+    # uniquely named business record, require a contact value and that record
+    # in the same authorized evidence chunk; otherwise abstain.
+    identifiers = re.findall(r"(?i)(?<![a-z0-9_-])[a-z]{2,}-[a-z0-9]+(?:-[a-z0-9]+)*(?![a-z0-9_-])", query)
+    if identifiers and re.search(r"联系电话|手机号码|联系方式|邮箱地址", query):
+        contacts = []
+        for i, hit in enumerate(hits, 1):
+            text = str(hit.get("text") or "")
+            if not all(re.search(r"(?<![a-z0-9_-])" + re.escape(key) + r"(?![a-z0-9_-])", text, re.I) for key in identifiers):
+                continue
+            for sentence in re.split(r"(?<=[。！？!?])|\n", text):
+                if re.search(r"联系电话|手机号码|联系方式|邮箱地址|电话|邮箱", sentence) and re.search(
+                    r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|(?<!\d)\+?\d[\d ()-]{6,}\d(?!\d)", sentence
+                ):
+                    contacts.append(f"{sentence.strip()[:600]} [{i}]")
+        return "\n".join(contacts) if contacts else "当前可访问的资料中没有该记录的明确联系方式。"
     terms = retrieval.terms_for_answer(query)
     lines = []
     current = _current_request(query)

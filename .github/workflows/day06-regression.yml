@@ -8,12 +8,25 @@ jobs:
   component-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres-fixture:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 15488:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture -d postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       PLATFORM_DB_USER: fixture
       PLATFORM_DB_PASSWORD: fixture
       PLATFORM_DB_HOST: 127.0.0.1
       PLATFORM_DB_PORT: '15488'
       PLATFORM_DB_NAME: postgres
+      DAY06_DISPOSABLE_PG: 'YES'
+      DAY06_FIXTURE_PASSWORD: fixture
       JWT_SECRET_KEY: fixture-only-not-a-production-secret
       JWT_ISSUER: fixture
       JWT_AUDIENCE: fixture
@@ -23,7 +36,28 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked --python 3.12 --group dev
       - run: uv run --no-sync pytest tests/unit tests/day06 -q
-      - run: uv run --no-sync python -m packages.evaluation.engine --dataset packages/evaluation/datasets/day06_04_08_project.json --target-version "$GITHUB_SHA" --out /tmp/day06-project.json
+      - name: Frozen offline evaluation gates
+        run: |
+          mkdir -p /tmp/day06-regression
+          failed=0
+          for suite in day06_04_08_project day06_04_governance day06_05_agent day06_06_rag day06_06_challenge day06_06_holdout; do
+            dataset="packages/evaluation/datasets/${suite}.json"
+            report="/tmp/day06-regression/${suite}.json"
+            if ! uv run --no-sync python -m packages.evaluation.engine --dataset "$dataset" --target-version "$GITHUB_SHA" --out "$report"; then
+              failed=1
+              if [ -f "$report" ]; then
+                uv run --no-sync python -m packages.evaluation.failure_intake --dataset "$dataset" --report "$report" --out "/tmp/day06-regression/${suite}-candidates.jsonl"
+              fi
+            fi
+          done
+          exit "$failed"
+      - name: Retain evaluation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: day06-evaluation-reports
+          path: /tmp/day06-regression/
+          if-no-files-found: ignore
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

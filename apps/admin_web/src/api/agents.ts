@@ -28,3 +28,13 @@ export async function invokeAgentApi(
 
   return data
 }
+export interface McpCatalogGroup {
+  agent_id: string
+  status: 'available' | 'unavailable'
+  tools: Array<{ name: string; description: string; input_schema: Record<string, unknown> }>
+}
+
+export async function getMcpCatalogApi() {
+  const { data } = await http.get<{ items: McpCatalogGroup[]; total: number }>('/lab/mcp/tools')
+  return data
+}

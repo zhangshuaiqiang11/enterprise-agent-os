@@ -132,6 +132,8 @@ class MemoryRuntime:
         cache = redis_async.from_url(
             redis_url,
             decode_responses=True,
+            socket_connect_timeout=3,
+            socket_timeout=3,
         )
 
         await cache.ping()
@@ -280,6 +282,10 @@ class MemoryRuntime:
                     namespace,
                     key,
                 )
+
+                if (existing is not None and existing["sensitivity"] in ("confidential", "restricted")
+                        and "memory:sensitive:write" not in identity.permissions):
+                    raise MemoryDenied("SENSITIVE_MEMORY_DENIED")
 
                 if existing is None:
 
@@ -450,6 +456,8 @@ class MemoryRuntime:
     ):
 
         shared_allowed = "memory:shared:read" in identity.permissions
+        private_allowed = "memory:private:read" in identity.permissions
+        sensitive_allowed = "memory:sensitive:read" in identity.permissions
 
         async with self.pool.acquire() as conn:
 
@@ -469,6 +477,7 @@ class MemoryRuntime:
                           (
                               scope = 'private'
                               AND owner_agent_id = $2
+                              AND $4::boolean = TRUE
                           )
                           OR
                           (
@@ -477,6 +486,7 @@ class MemoryRuntime:
                               AND $3::boolean = TRUE
                           )
                       )
+                      AND (sensitivity IN ('public', 'internal') OR $5::boolean = TRUE)
                     ORDER BY
                         priority DESC,
                         updated_at DESC
@@ -484,6 +494,8 @@ class MemoryRuntime:
                     identity.tenant_id,
                     identity.agent_id,
                     shared_allowed,
+                    private_allowed,
+                    sensitive_allowed,
                 )
 
                 shared = []
@@ -586,6 +598,35 @@ class MemoryRuntime:
         digest = hashlib.sha256(raw.encode()).hexdigest()
         return "agent-memory:v2:" + digest
 
+    async def sync_cache_record(self, tenant_id, memory_id):
+        """Reconcile one authoritative row, including an evicted/cold cache.
+
+        Serialize cache updates against DB mutations and other dispatchers. Never
+        publish an earlier snapshot after a concurrent update/revocation.
+        This is an internal maintenance operation, not a caller-facing read API.
+        """
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """SELECT * FROM agent_memory_records
+                       WHERE tenant_id = $1 AND id = $2::text::uuid FOR UPDATE""",
+                    tenant_id, str(memory_id),
+                )
+                if row is None:
+                    return None
+                key = self.cache_key(row["tenant_id"], row["scope"], row["owner_agent_id"],
+                                     row["namespace"], row["memory_key"])
+                ttl = -1
+                if row["expires_at"]:
+                    ttl = max(0, int((row["expires_at"] - datetime.now(timezone.utc)).total_seconds()))
+                if row["status"] != "active" or ttl == 0:
+                    await self.redis.delete(key)
+                    return None
+                await self.redis.eval(self.LUA_VERSIONED_WRITE, 1, key, str(row["version"]),
+                                      json.dumps(decode_json(row["value"]), ensure_ascii=False), str(ttl))
+                value = await self.redis.hget(key, "version")
+                return int(value) if value is not None else None
+
     async def dispatch_outbox_once(
         self,
         limit=50,
@@ -622,7 +663,7 @@ class MemoryRuntime:
                         attempts = attempts + 1
                     FROM picked
                     WHERE o.event_id = picked.event_id
-                    RETURNING o.event_id, o.memory_id
+                    RETURNING o.event_id, o.memory_id, o.tenant_id
                     """,
                     limit,
                     tenant_id,
@@ -634,66 +675,7 @@ class MemoryRuntime:
 
             try:
 
-                async with self.pool.acquire() as conn:
-
-                    row = await conn.fetchrow(
-                        """
-                        SELECT *
-                        FROM agent_memory_records
-                        WHERE id = $1
-                        """,
-                        event["memory_id"],
-                    )
-
-                if row is None or row["status"] != "active":
-
-                    if row:
-                        key = self.cache_key(
-                            row["tenant_id"],
-                            row["scope"],
-                            row["owner_agent_id"],
-                            row["namespace"],
-                            row["memory_key"],
-                        )
-
-                        await self.redis.delete(key)
-
-                else:
-
-                    key = self.cache_key(
-                        row["tenant_id"],
-                        row["scope"],
-                        row["owner_agent_id"],
-                        row["namespace"],
-                        row["memory_key"],
-                    )
-
-                    ttl = -1
-
-                    if row["expires_at"]:
-
-                        remaining = (row["expires_at"] - datetime.now(timezone.utc)).total_seconds()
-                        ttl = max(0, int(remaining))
-
-                    if ttl == 0:
-
-                        await self.redis.delete(key)
-
-                    else:
-
-                        value = json.dumps(
-                            decode_json(row["value"]),
-                            ensure_ascii=False,
-                        )
-
-                        await self.redis.eval(
-                            self.LUA_VERSIONED_WRITE,
-                            1,
-                            key,
-                            str(row["version"]),
-                            value,
-                            str(ttl),
-                        )
+                await self.sync_cache_record(event["tenant_id"], event["memory_id"])
 
                 async with self.pool.acquire() as conn:
 
@@ -721,10 +703,10 @@ class MemoryRuntime:
                         SET
                             claimed_at = NULL,
                             last_error = $2
-                        WHERE event_id = $1
+                        WHERE event_id = $1 AND processed_at IS NULL
                         """,
                         event["event_id"],
-                        str(exc)[:500],
+                        type(exc).__name__,
                     )
 
         return processed

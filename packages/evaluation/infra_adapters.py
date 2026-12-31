@@ -620,17 +620,11 @@ def model_json(data):
             "type": "json_object",
         }
 
-    with httpx.Client(timeout=30) as client:
+    from packages.evaluation.live_gateway import post_eval
 
-        response = client.post(
-            base.rstrip("/") + "/chat/completions",
-            headers={
-                "Authorization": "Bearer " + key,
-            },
-            json=payload,
-        )
-
-        response.raise_for_status()
+    with httpx.Client(timeout=30, follow_redirects=False) as client:
+        response, attempts = post_eval(client, base.rstrip("/") + "/chat/completions",
+                                       headers={"Authorization": "Bearer " + key}, payload=payload)
 
         body = response.json()
 
@@ -694,6 +688,7 @@ def model_json(data):
             "requested_model": model,
             "reported_model": body.get("model"),
             "response_id": body.get("id"),
+            "gateway_attempts": attempts,
             "input_tokens": usage.get("prompt_tokens"),
             "output_tokens": usage.get("completion_tokens"),
             "total_tokens": usage.get("total_tokens"),

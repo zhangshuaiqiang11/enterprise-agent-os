@@ -708,6 +708,9 @@ export function useStudioChat(deps: Deps) {
           // 气泡正文保持干净对话感；意图识别结果收纳到「本轮执行路径」和「处理过程」里查看
           title: "助手",
           body: answer,
+          ...(event.snapshot?.tool === "quote_analysis" && event.snapshot?.outcome === "queued" &&
+              typeof event.snapshot?.analysis_run_id === "string" && /^[a-f0-9]{32}$/.test(event.snapshot.analysis_run_id)
+              ? { analysisRunId: event.snapshot.analysis_run_id } : {}),
           time: ago(event.at),
           at: event.at,
           ...(steps.length ? { steps } : {}),

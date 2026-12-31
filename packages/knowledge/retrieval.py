@@ -453,10 +453,11 @@ def _load_bge():
     return torch, tokenizer, model
 
 
-def embed_many(texts: list[str]) -> list[list[float]]:
-    if EMBEDDING_MODEL == HASH_MODEL:
+def embed_many(texts: list[str], *, model: str | None = None) -> list[list[float]]:
+    selected_model = model or EMBEDDING_MODEL
+    if selected_model == HASH_MODEL:
         return [_hash_embedding(text) for text in texts]
-    if EMBEDDING_MODEL != BGE_MODEL:
+    if selected_model != BGE_MODEL:
         raise ValueError("未知的 KNOWLEDGE_EMBEDDING_MODEL")
     torch, tokenizer, model = _load_bge()
     vectors = []
@@ -489,6 +490,15 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return min(1.0, max(-1.0, math.fsum(x * y for x, y in zip(a, b)) / norm))
 
 
+def exact_filename(query: str, filename: str) -> bool:
+    """Only accept a complete filename or stem, never fuzzy metadata matches."""
+    import unicodedata
+    normalize = lambda text: unicodedata.normalize("NFC", text).strip().casefold()
+    target, name = normalize(query), normalize(filename)
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    return bool(target and name and target in {name, stem})
+
+
 def rank(
     query: str,
     candidates: list[dict],
@@ -501,6 +511,18 @@ def rank(
     Input must already be permission-filtered, even before computing IDF. A supplied
     query_vector must come from the same semantic model as all candidate embeddings.
     """
+    # Metadata discovery is distinct from answering a factual question. Only
+    # inspect the already authorized candidate set, and return one real chunk
+    # per exact filename match. No embedding or full-text rerank is necessary.
+    matched = {}
+    for row in candidates:
+        if exact_filename(query, row.get("filename", "")):
+            matched.setdefault(row["file_id"], row)
+    if matched:
+        return [dict({k: v for k, v in row.items() if k != "embedding"},
+                     score=1.0, lexical_score=0.0, vector_score=0.0,
+                     fusion_score=0.0, filename_match=True)
+                for row in list(matched.values())[:max(0, top_k)]]
     words = sorted(terms_for_answer(query))
     if not candidates or not words or top_k < 1:
         return []

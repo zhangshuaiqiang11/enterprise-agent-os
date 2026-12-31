@@ -5,6 +5,7 @@ if TYPE_CHECKING:
     from packages.services.user_service import Principal
 
 AGENT_TOOLS = {
+    "public-research": {"public_web_search", "public_repository_search", "public_encyclopedia_search"},
     "customer-service": {
         "get_quote",
     },
@@ -19,6 +20,9 @@ AGENT_TOOLS = {
 
 
 TOOL_PERMISSIONS = {
+    "public_web_search": {"web:search"},
+    "public_repository_search": {"web:search"},
+    "public_encyclopedia_search": {"web:search"},
     "get_quote": {
         "quote:read",
     },

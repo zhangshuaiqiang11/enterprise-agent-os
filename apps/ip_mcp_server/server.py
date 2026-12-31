@@ -3,6 +3,7 @@ import logging
 from typing import Any
 
 import jwt
+import httpx
 
 from fastapi import HTTPException
 
@@ -42,6 +43,9 @@ from packages.services.user_service import UserService
 from packages.services.quote_service import QuoteService
 
 from packages.tooling.policy import allowed_tools
+from packages.tooling.public_search import search_public, validate_query
+from packages.tooling.quota import acquire_public_search
+from packages.repositories.agent_repository import AgentRepository
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +95,11 @@ async def get_operator():
         except HTTPException:
 
             raise PermissionError("Account unavailable") from None
+
+    if claims["agent_id"] == "secure-review":
+        async with SessionLocal() as db:
+            if not await AgentRepository(db).list_enabled(user.tenant_id, agent_id="secure-review"):
+                raise PermissionError("Agent unavailable")
 
     if user.tenant_id != claims["tenant_id"]:
 
@@ -279,6 +288,54 @@ async def get_case_review(
             "review_id": record.id,
             "title": record.title,
         }
+
+
+async def _public_search(tool: str, query: str) -> dict:
+    user, _, tools = await get_operator()
+    if tool not in tools:
+        raise ToolError("TOOL_PERMISSION_DENIED")
+    try:
+        clean = validate_query(query)
+    except ValueError:
+        raise ToolError("PUBLIC_QUERY_REQUIRED") from None
+    try:
+        admitted = await acquire_public_search(user.tenant_id, user.user_id)
+    except Exception:
+        raise ToolError("SEARCH_QUOTA_UNAVAILABLE") from None
+    if not admitted:
+        raise ToolError("SEARCH_RATE_LIMITED")
+    try:
+        return await search_public(tool, clean)
+    except Exception as exc:
+        # Log only exception class, never raw query or upstream response.
+        def leaves(error):
+            if isinstance(error, BaseExceptionGroup):
+                return [leaf for child in error.exceptions for leaf in leaves(child)]
+            return [error]
+        errors = leaves(exc)
+        rate = any(isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 429 for e in errors)
+        timed_out = any(isinstance(e, (TimeoutError, httpx.TimeoutException)) for e in errors)
+        code = "SEARCH_UPSTREAM_RATE_LIMITED" if rate else "SEARCH_UPSTREAM_TIMEOUT" if timed_out else "SEARCH_UPSTREAM_UNAVAILABLE"
+        logger.warning("Public search upstream failed: %s", code)
+        raise ToolError(code) from None
+
+
+@mcp.tool()
+async def public_web_search(query: str) -> dict[str, Any]:
+    """Search public web sources through Exa's remote MCP. No internal data."""
+    return await _public_search("public_web_search", query)
+
+
+@mcp.tool()
+async def public_repository_search(query: str) -> dict[str, Any]:
+    """Search publicly visible open-source repositories via GitHub API."""
+    return await _public_search("public_repository_search", query)
+
+
+@mcp.tool()
+async def public_encyclopedia_search(query: str) -> dict[str, Any]:
+    """Search public encyclopedia entries using Wikipedia's public API."""
+    return await _public_search("public_encyclopedia_search", query)
 
 
 def create_app():
