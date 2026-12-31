@@ -158,12 +158,12 @@ async def list_files(
     db: AsyncSession = Depends(get_db),
 ):
     service = _service(db)
-    rows = await service.list_files(
-        user=user,
-        project_id=project_id,
-        media_kind=media_kind,
-        status=status,
-    )
+    try:
+        rows = await service.list_files(
+            user=user, project_id=project_id, media_kind=media_kind, status=status,
+        )
+    except FileServiceError as exc:
+        _raise_http(exc)
     items = [_serialize_file(f, v) for f, v in rows]
     return {"total": len(items), "items": items}
 

@@ -13,7 +13,7 @@ from packages.queue.jobs import (
 )
 from packages.queue.publisher import TASK_NAME
 from packages.sandbox.opensandbox_runtime import (
-    CleanupFailed, CommandTimedOut, SandboxCreateTimedOut, run_attachment_audit,
+    CleanupFailed, CommandTimedOut, InvalidAuditReport, SandboxCreateTimedOut, run_attachment_audit,
 )
 from packages.sandbox.reclaim import audit_tags
 from packages.services.file_service import FileService, FileServiceError
@@ -132,6 +132,8 @@ async def _run_audit(run_id: str, task_id: str) -> dict:
         error = "SANDBOX_CREATE_TIMEOUT"
     except CommandTimedOut:
         error = "COMMAND_TIMEOUT"
+    except InvalidAuditReport:
+        error = "SANDBOX_REPORT_INVALID"
     except CleanupFailed:
         error = "CLEANUP_FAILED"
     except (SandboxConnectionException, SandboxTimeoutException, StorageConnectionError):

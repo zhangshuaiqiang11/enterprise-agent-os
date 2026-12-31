@@ -3,6 +3,10 @@ import hashlib
 import json
 import math
 import time
+import sys
+
+if __name__ == "__main__":
+    sys.modules.setdefault("packages.evaluation.engine", sys.modules[__name__])
 
 from collections import Counter, defaultdict
 from copy import deepcopy
@@ -10,7 +14,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-EVALUATOR_VERSION = "0.1.0"
+EVALUATOR_VERSION = "0.2.0"
+
+
+class NotRun(RuntimeError):
+    """An explicitly disabled evaluation dependency."""
 
 STATUSES = (
     "PASS",
@@ -87,8 +95,10 @@ def evaluate(case, adapters):
         "case_id": case["id"],
         "adapter": case["adapter"],
         "scenario": case["scenario"],
+        "origin": case.get("origin", "legacy_fixture_or_live"),
         "eval_run_id": str(uuid4()),
-        "checks": [],
+        "checks": [{"field": k, "critical": k in case.get("critical", []),
+                    "expected": v, "status": "UNOBSERVED"} for k, v in case["expected"].items()],
     }
 
     adapter = adapters.get(case["adapter"])
@@ -122,7 +132,7 @@ def evaluate(case, adapters):
 
         return {
             **result,
-            "status": "ERROR",
+            "status": "NOT_RUN" if isinstance(exc, NotRun) else "ERROR",
             "reason": type(exc).__name__,
             "latency_ms": round(
                 (time.perf_counter() - started) * 1000,
@@ -144,6 +154,7 @@ def evaluate(case, adapters):
 
         result["telemetry"] = actual["telemetry"]
 
+    result["checks"] = []
     for key, expected in case["expected"].items():
 
         observed = key in actual
@@ -218,6 +229,8 @@ def summarize(rows):
         "gradable_coverage": coverage,
         "strict_pass_rate": success,
         "critical_check_violations": critical_violations,
+        "critical_unobserved": sum(c["critical"] and c["status"] == "UNOBSERVED" for r in rows for c in r["checks"]),
+        "all_case_pass_rate": counts["PASS"] / total if total else None,
         "latency_p95_ms": p95,
         "metrics": {key: dict(value) for key, value in sorted(metrics.items())},
         # 本课采用严格的实验验收门槛

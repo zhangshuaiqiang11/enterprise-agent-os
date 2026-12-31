@@ -5,7 +5,7 @@ import hashlib
 import logging
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.database.models import (
@@ -17,7 +17,7 @@ from packages.database.models import (
     User,
 )
 from packages.sandbox.opensandbox_runtime import SandboxAttachment
-from packages.security.policy import authorize
+from packages.security.policy import DEFAULT_FILE_CHAIN, authorize
 from packages.services.user_service import Principal
 from packages.storage.file_security import (
     FileValidationError,
@@ -30,7 +30,6 @@ from packages.storage.object_store import ObjectStore
 logger = logging.getLogger(__name__)
 
 VALID_STATUSES = frozenset({"draft", "published", "archived"})
-DEFAULT_FILE_CHAIN = ("producer-agent", "file-agent")
 DEFAULT_SANDBOX_CHAIN = ("producer-agent", "sandbox-agent")
 DEFAULT_BIND_CHAIN = ("producer-agent",)
 GRANTABLE_ACTIONS = frozenset({"file:read", "file:bind", "file:sandbox"})
@@ -245,7 +244,21 @@ class FileService:
         media_kind: str | None = None,
         status: str | None = None,
     ) -> list[tuple[AssetFile, AssetFileVersion | None]]:
-        stmt = select(AssetFile).where(AssetFile.tenant_id == user.tenant_id)
+        decision = authorize(tuple(user.permissions), DEFAULT_FILE_CHAIN, "file:read", "published", True)
+        if not decision.allowed:
+            raise FileServiceError(decision.reason, "缺少文件读取权限。", 403)
+        manager = _has_admin_override(user)
+        owner = AssetFile.owner_id == user.user_id
+        grant = select(AssetFileGrant.file_id).where(
+            AssetFileGrant.file_id == AssetFile.id,
+            AssetFileGrant.user_id == user.user_id,
+            AssetFileGrant.action == "file:read",
+        ).exists()
+        # Align listing with detail/download: drafts only for owner/manager.
+        # Archived files remain visible to management for restoration.
+        visibility = AssetFile.status.in_(("draft", "published", "archived")) if manager else or_(
+            owner, and_(AssetFile.status == "published", grant))
+        stmt = select(AssetFile).where(AssetFile.tenant_id == user.tenant_id, visibility)
         if project_id:
             stmt = stmt.where(AssetFile.project_id == project_id.strip())
         if media_kind:
@@ -258,28 +271,15 @@ class FileService:
         if not files:
             return []
 
-        if not _has_admin_override(user):
-            granted_ids = set(
-                (
-                    await self.db.scalars(
-                        select(AssetFileGrant.file_id).where(
-                            AssetFileGrant.user_id == user.user_id,
-                            AssetFileGrant.action == "file:read",
-                        )
-                    )
-                ).all()
-            )
-            files = [
-                f for f in files if f.owner_id == user.user_id or f.id in granted_ids
-            ]
-        if not files:
-            return []
-
         file_ids = [f.id for f in files]
         versions = list(
             (
                 await self.db.scalars(
-                    select(AssetFileVersion).where(
+                    select(AssetFileVersion).join(
+                        AssetFile, and_(AssetFileVersion.file_id == AssetFile.id,
+                                        AssetFileVersion.version == AssetFile.current_version,
+                                        AssetFileVersion.tenant_id == AssetFile.tenant_id)
+                    ).where(
                         AssetFileVersion.tenant_id == user.tenant_id,
                         AssetFileVersion.file_id.in_(file_ids),
                     )
@@ -323,7 +323,7 @@ class FileService:
                 )
             ).all()
         )
-        return file_row, versions, grants
+        return file_row, versions, grants if (file_row.owner_id == user.user_id or _has_admin_override(user)) else [g for g in grants if g.user_id == user.user_id]
 
     async def update_status(self, user: Principal, file_id: str, status: str) -> AssetFile:
         if status not in VALID_STATUSES:
@@ -426,12 +426,15 @@ class FileService:
             select(StudioRun).where(
                 StudioRun.id == run_id,
                 StudioRun.tenant == user.tenant_id,
-            )
+            ).with_for_update()
         )
-        if run is None:
+        if run is None or run.doc.get("deleted"):
             raise FileServiceError("RUN_NOT_FOUND", "目标任务不存在或不可访问。", 404)
         if run.owner != user.user_id and not _has_admin_override(user):
             raise FileServiceError("TASK_OWNER_DENIED", "不能向他人任务绑定文件。", 403)
+
+        if (run.doc.get("state") or {}).get("job_status") in {"queued", "running", "recovering", "cancelling", "completed", "partial"}:
+            raise FileServiceError("BINDINGS_FROZEN", "执行中的任务附件已冻结。", 409)
 
         file_row = await self._get_file_in_tenant(user.tenant_id, file_id)
         if file_row is None:
@@ -489,7 +492,7 @@ class FileService:
                 StudioRun.tenant == user.tenant_id,
             )
         )
-        if run is None:
+        if run is None or run.doc.get("deleted"):
             raise FileServiceError("RUN_NOT_FOUND", "目标任务不存在或不可访问。", 404)
         if run.owner != user.user_id and not _has_admin_override(user):
             raise FileServiceError("TASK_OWNER_DENIED", "无权查看他人任务附件。", 403)
@@ -547,7 +550,7 @@ class FileService:
                 StudioRun.tenant == user.tenant_id,
             )
         )
-        if run is None:
+        if run is None or run.doc.get("deleted"):
             raise FileServiceError("RUN_NOT_FOUND", "目标任务不存在或不可访问。", 404)
         if run.owner != user.user_id and not _has_admin_override(user):
             raise FileServiceError("TASK_OWNER_DENIED", "不能以他人身份运行沙箱任务。", 403)

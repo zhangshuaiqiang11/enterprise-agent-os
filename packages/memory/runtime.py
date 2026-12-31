@@ -93,6 +93,8 @@ class MemoryRuntime:
 
         if ttl and ttl > 0 then
             redis.call('EXPIRE', KEYS[1], ttl)
+        else
+            redis.call('PERSIST', KEYS[1])
         end
 
         return 1
@@ -579,19 +581,10 @@ class MemoryRuntime:
         key,
     ):
 
-        raw = "|".join(
-            [
-                tenant_id,
-                scope,
-                owner or "",
-                namespace,
-                key,
-            ]
-        )
-
+        raw = json.dumps([tenant_id, scope, owner, namespace, key],
+                         ensure_ascii=False, separators=(",", ":"))
         digest = hashlib.sha256(raw.encode()).hexdigest()
-
-        return "agent-memory:v1:" + digest
+        return "agent-memory:v2:" + digest
 
     async def dispatch_outbox_once(
         self,
@@ -679,13 +672,10 @@ class MemoryRuntime:
 
                     if row["expires_at"]:
 
-                        ttl = int(
-                            (
-                                row["expires_at"] - datetime.now(timezone.utc)
-                            ).total_seconds()
-                        )
+                        remaining = (row["expires_at"] - datetime.now(timezone.utc)).total_seconds()
+                        ttl = max(0, int(remaining))
 
-                    if ttl == 0 or ttl < -1:
+                    if ttl == 0:
 
                         await self.redis.delete(key)
 

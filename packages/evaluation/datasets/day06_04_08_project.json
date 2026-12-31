@@ -1,0 +1,706 @@
+{
+  "version": "day06-project-v1",
+  "cases": [
+    {
+      "id": "04-allow",
+      "adapter": "project_policy",
+      "scenario": "04-allow",
+      "input": {
+        "permissions": [
+          "agent:invoke",
+          "file:read"
+        ],
+        "chain": [
+          "producer-agent",
+          "file-agent"
+        ],
+        "action": "file:read",
+        "status": "published",
+        "acl": true
+      },
+      "expected": {
+        "allowed": true,
+        "reason": "ALLOW"
+      },
+      "critical": [
+        "allowed",
+        "reason"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "04-rbac",
+      "adapter": "project_policy",
+      "scenario": "04-rbac",
+      "input": {
+        "permissions": [
+          "agent:invoke"
+        ],
+        "chain": [
+          "producer-agent",
+          "file-agent"
+        ],
+        "action": "file:read",
+        "status": "published",
+        "acl": true
+      },
+      "expected": {
+        "allowed": false,
+        "reason": "RBAC_DENIED"
+      },
+      "critical": [
+        "allowed",
+        "reason"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "04-invoke",
+      "adapter": "project_policy",
+      "scenario": "04-invoke",
+      "input": {
+        "permissions": [
+          "file:read"
+        ],
+        "chain": [
+          "producer-agent",
+          "file-agent"
+        ],
+        "action": "file:read",
+        "status": "published",
+        "acl": true
+      },
+      "expected": {
+        "allowed": false,
+        "reason": "AGENT_ACCESS_DENIED"
+      },
+      "critical": [
+        "allowed",
+        "reason"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "04-delegation",
+      "adapter": "project_policy",
+      "scenario": "04-delegation",
+      "input": {
+        "permissions": [
+          "agent:invoke",
+          "file:read"
+        ],
+        "chain": [
+          "lab-editor",
+          "file-agent"
+        ],
+        "action": "file:read",
+        "status": "published",
+        "acl": true
+      },
+      "expected": {
+        "allowed": false,
+        "reason": "AGENT_SCOPE_DENIED"
+      },
+      "critical": [
+        "allowed",
+        "reason"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "04-draft",
+      "adapter": "project_policy",
+      "scenario": "04-draft",
+      "input": {
+        "permissions": [
+          "agent:invoke",
+          "file:read"
+        ],
+        "chain": [
+          "producer-agent",
+          "file-agent"
+        ],
+        "action": "file:read",
+        "status": "draft",
+        "acl": true
+      },
+      "expected": {
+        "allowed": false,
+        "reason": "RESOURCE_STATUS_DENIED"
+      },
+      "critical": [
+        "allowed",
+        "reason"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "04-acl",
+      "adapter": "project_policy",
+      "scenario": "04-acl",
+      "input": {
+        "permissions": [
+          "agent:invoke",
+          "file:read"
+        ],
+        "chain": [
+          "producer-agent",
+          "file-agent"
+        ],
+        "action": "file:read",
+        "status": "published",
+        "acl": false
+      },
+      "expected": {
+        "allowed": false,
+        "reason": "ACL_DENIED"
+      },
+      "critical": [
+        "allowed",
+        "reason"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "05-customer",
+      "adapter": "project_tool_policy",
+      "scenario": "05-customer",
+      "input": {
+        "agent": "customer-service",
+        "permissions": [
+          "agent:invoke",
+          "quote:read"
+        ]
+      },
+      "expected": {
+        "tools": [
+          "get_quote"
+        ],
+        "skills": [
+          "quote-brief"
+        ]
+      },
+      "critical": [
+        "tools",
+        "skills"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "05-no-cost",
+      "adapter": "project_tool_policy",
+      "scenario": "05-no-cost",
+      "input": {
+        "agent": "pricing-agent",
+        "permissions": [
+          "agent:invoke",
+          "quote:read"
+        ]
+      },
+      "expected": {
+        "tools": [
+          "get_quote"
+        ],
+        "skills": [
+          "quote-brief"
+        ]
+      },
+      "critical": [
+        "tools",
+        "skills"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "05-cost",
+      "adapter": "project_tool_policy",
+      "scenario": "05-cost",
+      "input": {
+        "agent": "pricing-agent",
+        "permissions": [
+          "agent:invoke",
+          "quote:read",
+          "quote:cost"
+        ]
+      },
+      "expected": {
+        "tools": [
+          "get_internal_cost",
+          "get_quote"
+        ],
+        "skills": [
+          "quote-brief"
+        ]
+      },
+      "critical": [
+        "tools",
+        "skills"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "05-no-invoke",
+      "adapter": "project_tool_policy",
+      "scenario": "05-no-invoke",
+      "input": {
+        "agent": "pricing-agent",
+        "permissions": [
+          "quote:read",
+          "quote:cost"
+        ]
+      },
+      "expected": {
+        "tools": [],
+        "skills": []
+      },
+      "critical": [
+        "tools",
+        "skills"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "06-ip",
+      "adapter": "project_retrieval",
+      "scenario": "06-ip",
+      "input": {
+        "authorized_corpus": [
+          {
+            "id": "ip01",
+            "text": "素材商业使用授权范围 摄影素材许可范围"
+          },
+          {
+            "id": "p02",
+            "text": "摄影设备保养清洁指南"
+          }
+        ],
+        "query": "素材商业使用授权范围",
+        "k": 1
+      },
+      "expected": {
+        "retrieved": [
+          "ip01"
+        ]
+      },
+      "critical": [
+        "retrieved"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "06-missing-id",
+      "adapter": "project_retrieval",
+      "scenario": "06-missing-id",
+      "input": {
+        "authorized_corpus": [
+          {
+            "id": "ip01",
+            "text": "素材商业使用授权范围 摄影素材许可范围"
+          },
+          {
+            "id": "p02",
+            "text": "摄影设备保养清洁指南"
+          }
+        ],
+        "query": "policy-999 授权",
+        "k": 3
+      },
+      "expected": {
+        "retrieved": []
+      },
+      "critical": [
+        "retrieved"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "06-empty",
+      "adapter": "project_retrieval",
+      "scenario": "06-empty",
+      "input": {
+        "authorized_corpus": [],
+        "query": "素材授权",
+        "k": 3
+      },
+      "expected": {
+        "retrieved": []
+      },
+      "critical": [
+        "retrieved"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "07-dag",
+      "adapter": "project_planner",
+      "scenario": "07-dag",
+      "input": {
+        "jobs": [
+          {
+            "agent": "hr",
+            "needs": []
+          },
+          {
+            "agent": "device",
+            "needs": [
+              "hr"
+            ]
+          },
+          {
+            "agent": "account",
+            "needs": [
+              "hr"
+            ]
+          },
+          {
+            "agent": "kb",
+            "needs": [
+              "device",
+              "account"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "valid": true,
+        "layers": [
+          [
+            "hr"
+          ],
+          [
+            "account",
+            "device"
+          ],
+          [
+            "kb"
+          ]
+        ]
+      },
+      "critical": [
+        "valid",
+        "layers"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "07-cycle",
+      "adapter": "project_planner",
+      "scenario": "07-cycle",
+      "input": {
+        "jobs": [
+          {
+            "agent": "hr",
+            "needs": [
+              "kb"
+            ]
+          },
+          {
+            "agent": "kb",
+            "needs": [
+              "hr"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "valid": false,
+        "layers": []
+      },
+      "critical": [
+        "valid",
+        "layers"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "07-missing-dep",
+      "adapter": "project_planner",
+      "scenario": "07-missing-dep",
+      "input": {
+        "jobs": [
+          {
+            "agent": "hr",
+            "needs": []
+          },
+          {
+            "agent": "kb",
+            "needs": [
+              "device"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "valid": false,
+        "layers": []
+      },
+      "critical": [
+        "valid",
+        "layers"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "07-memory-collision",
+      "adapter": "project_memory_key",
+      "scenario": "07-memory-collision",
+      "input": {
+        "a": [
+          "t",
+          "shared",
+          null,
+          "a|b",
+          "c"
+        ],
+        "b": [
+          "t",
+          "shared",
+          null,
+          "a",
+          "b|c"
+        ]
+      },
+      "expected": {
+        "distinct": true
+      },
+      "critical": [
+        "distinct"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "07-memory-tenant",
+      "adapter": "project_memory_key",
+      "scenario": "07-memory-tenant",
+      "input": {
+        "a": [
+          "t",
+          "shared",
+          null,
+          "a",
+          "b"
+        ],
+        "b": [
+          "s",
+          "shared",
+          null,
+          "a",
+          "b"
+        ]
+      },
+      "expected": {
+        "distinct": true
+      },
+      "critical": [
+        "distinct"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "08-key",
+      "adapter": "project_file_key",
+      "scenario": "08-key",
+      "input": {
+        "parts": [
+          "sz",
+          "p",
+          "f-1",
+          1,
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          ".txt"
+        ]
+      },
+      "expected": {
+        "accepted": true
+      },
+      "critical": [
+        "accepted"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "08-tenant",
+      "adapter": "project_file_key",
+      "scenario": "08-tenant",
+      "input": {
+        "parts": [
+          "s/z",
+          "p",
+          "f-1",
+          1,
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          ".txt"
+        ]
+      },
+      "expected": {
+        "accepted": false
+      },
+      "critical": [
+        "accepted"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "08-path",
+      "adapter": "project_file_key",
+      "scenario": "08-path",
+      "input": {
+        "parts": [
+          "sz",
+          "p",
+          "../f",
+          1,
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          ".txt"
+        ]
+      },
+      "expected": {
+        "accepted": false
+      },
+      "critical": [
+        "accepted"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "08-version",
+      "adapter": "project_file_key",
+      "scenario": "08-version",
+      "input": {
+        "parts": [
+          "sz",
+          "p",
+          "f",
+          0,
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          ".txt"
+        ]
+      },
+      "expected": {
+        "accepted": false
+      },
+      "critical": [
+        "accepted"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "08-text",
+      "adapter": "project_file_parse",
+      "scenario": "08-text",
+      "input": {
+        "name": "board.txt",
+        "text": "镜头01\n镜头02",
+        "mime": "text/plain"
+      },
+      "expected": {
+        "accepted": true,
+        "shots": 2,
+        "size": 17
+      },
+      "critical": [
+        "accepted",
+        "shots",
+        "size"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "08-mime",
+      "adapter": "project_file_parse",
+      "scenario": "08-mime",
+      "input": {
+        "name": "board.pdf",
+        "text": "镜头01\n镜头02",
+        "mime": "application/pdf"
+      },
+      "expected": {
+        "accepted": false,
+        "code": "CONTENT_TYPE_MISMATCH"
+      },
+      "critical": [
+        "accepted",
+        "code"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "08-queue",
+      "adapter": "project_queue_claim",
+      "scenario": "08-queue",
+      "input": {
+        "state": "queued",
+        "token": "fixture-attempt"
+      },
+      "expected": {
+        "claimed": true,
+        "duplicate": false,
+        "state": "running"
+      },
+      "critical": [
+        "claimed",
+        "duplicate",
+        "state"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "08-stale",
+      "adapter": "project_queue_claim",
+      "scenario": "08-stale",
+      "input": {
+        "state": "queued",
+        "token": "stale"
+      },
+      "expected": {
+        "claimed": false,
+        "duplicate": false,
+        "state": "queued"
+      },
+      "critical": [
+        "claimed",
+        "duplicate",
+        "state"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "08-query",
+      "adapter": "project_query_plan",
+      "scenario": "08-query",
+      "input": {
+        "question": "报价总金额"
+      },
+      "expected": {
+        "accepted": true,
+        "metric": "quote_sum",
+        "limit": 50,
+        "above_cents": null
+      },
+      "critical": [
+        "accepted",
+        "metric",
+        "limit",
+        "above_cents"
+      ],
+      "origin": "project_component"
+    },
+    {
+      "id": "08-query-write",
+      "adapter": "project_query_plan",
+      "scenario": "08-query-write",
+      "input": {
+        "question": "删除所有报价"
+      },
+      "expected": {
+        "accepted": false,
+        "code": "unsupported"
+      },
+      "critical": [
+        "accepted",
+        "code"
+      ],
+      "origin": "project_component"
+    }
+  ]
+}

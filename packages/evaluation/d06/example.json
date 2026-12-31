@@ -1,0 +1,8 @@
+[
+ {"id":"runtime-1","day":"03","labels":{"model":"fixture","schema_ok":true,"resume_count":1,"effects":1}},
+ {"id":"tenant-1","day":"04","labels":{"decision":"deny","leaked_count":0,"policy_version":4}},
+ {"id":"tool-1","day":"05","labels":{"intent":"get_quote","tool":"quote.read","args":{"id":"Q1"},"result_used":true,"tool_succeeded":true}},
+ {"id":"rag-1","day":"06","labels":{"qrels":{"IP-F01":3,"IP-F02":2},"k":3,"min_recall":1.0,"supported":true,"correct":true,"citation_ids":["IP-F01","IP-F02"]}},
+ {"id":"team-1","day":"07","labels":{"deps":{"quote":[],"report":["quote"]},"agents":{"quote":["reader"],"report":["writer"]},"handoff_valid":true,"context_leak_count":0,"used_versions":{"style":2}}},
+ {"id":"delivery-1","day":"08","labels":{"artifact_ok":true,"lineage_ok":true,"effect_count":1,"audit_count":1,"job_state":"done","row_scope_ok":true}}
+]

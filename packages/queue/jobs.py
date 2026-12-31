@@ -100,8 +100,14 @@ def cancel(run, job, actor, now):
 def settle(db, run, job, now, *, error=None, denied=False, report=None):
     """仅在销毁成功，或创建从未开始时调用。"""
     if job.status == "cancelling" or run.doc.get("deleted"):
+        job.result = None
         transition(run, job, "cancelled", "job.cancelled")
-    elif report is not None:
+    elif report is not None and error is None and not denied and (
+        isinstance(report, dict) and report.get("all_verified") is True
+        and type(report.get("file_count")) is int and report["file_count"] > 0
+        and type(report.get("total_shots")) is int and report["total_shots"] >= 0
+        and (run.doc.get("mode") != "quote-analysis" or isinstance(report.get("quote_analysis"), dict))
+    ):
         if run.doc.get("mode") == "quote-analysis":
             job.result = report["quote_analysis"]
             run.doc = {**run.doc, "audit_report": {"all_verified": report["all_verified"], "file_count": 1}}
@@ -111,9 +117,13 @@ def settle(db, run, job, now, *, error=None, denied=False, report=None):
                    file_count=report["file_count"], total_shots=report["total_shots"],
                    all_verified=report["all_verified"])
     elif denied:
+        job.result = None
         transition(run, job, "denied", "job.denied", error=error)
     else:
-        transition(run, job, "failed", "job.failed", error=error)
+        error = error or ("SANDBOX_REPORT_INVALID" if report is not None else "MISSING_REPORT")
+        job.result = None
+        transition(run, job, "failed", "job.failed", error=error,
+                   retry_exhausted=error in TRANSIENT and job.number >= MAX_ATTEMPTS)
         if error in TRANSIENT and job.number < MAX_ATTEMPTS:
             enqueue(db, run, job.bindings, now, number=job.number + 1, retry_of=job.id,
                     actor="recovery", delay=2 ** job.number)

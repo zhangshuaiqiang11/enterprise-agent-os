@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+DEFAULT_FILE_CHAIN = ("producer-agent", "file-agent")
+
 
 @dataclass(frozen=True)
 class AgentPolicy:

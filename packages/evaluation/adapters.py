@@ -65,3 +65,7 @@ ADAPTERS = {
 from packages.evaluation.infra_adapters import ADAPTERS as INFRA_ADAPTERS
 
 ADAPTERS.update(INFRA_ADAPTERS)
+
+from packages.evaluation.project_adapters import PROJECT_ADAPTERS
+
+ADAPTERS.update(PROJECT_ADAPTERS)
