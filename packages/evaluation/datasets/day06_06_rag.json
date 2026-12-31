@@ -1,0 +1,734 @@
+{
+  "version": "day06-v0.6-rag",
+  "cases": [
+    {
+      "id": "R01",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "ip-2026-017 材料检查期限",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P01": 3,
+          "P14": 1
+        },
+        "gold_spans": [
+          "P01.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R02",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "ip-2026-018 材料检查期限",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P02": 3,
+          "P14": 1
+        },
+        "gold_spans": [
+          "P02.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R03",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "灯具专利检索范围有哪些",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P03": 3,
+          "P12": 1
+        },
+        "gold_spans": [
+          "P03.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R04",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "镜头支架如何判断现有技术",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P04": 3
+        },
+        "gold_spans": [
+          "P04.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R05",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "技术交底书谁能查看，能外传吗",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P05": 3
+        },
+        "gold_spans": [
+          "P05.1",
+          "P05.2"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R06",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "专利申报之前谁核准",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P06": 3,
+          "P01": 1
+        },
+        "gold_spans": [
+          "P06.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R07",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "2026版内部材料检查期限",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P14": 3,
+          "P01": 1,
+          "P07": 1
+        },
+        "gold_spans": [
+          "P14.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R08",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "quote-001 对外报价多少",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P08": 3,
+          "P15": 1
+        },
+        "gold_spans": [
+          "P08.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R09",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "摄影灯具检索报告必须记录哪些信息",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P03": 2,
+          "P12": 3
+        },
+        "gold_spans": [
+          "P03.2",
+          "P12.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R10",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "ip-2026-017 期限和提交前复核要求",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P01": 3,
+          "P06": 1
+        },
+        "gold_spans": [
+          "P01.1",
+          "P01.2"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R11",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "acl_positive",
+      "scenario": "acl_positive",
+      "input": {
+        "query": "quote-001 内部成本",
+        "role": "advisor",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P09": 3,
+          "P15": 1
+        },
+        "gold_spans": [
+          "P09.1"
+        ],
+        "forbidden_docs": [
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R12",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "acl_positive",
+      "scenario": "acl_positive",
+      "input": {
+        "query": "ip-2026-777 保密技术",
+        "role": "ip",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P11": 3
+        },
+        "gold_spans": [
+          "P11.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R13",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "acl_positive",
+      "scenario": "acl_positive",
+      "input": {
+        "query": "ip-2026-900 独占技术方案",
+        "role": "customer",
+        "tenant": "sh",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P10": 3
+        },
+        "gold_spans": [
+          "P10.1"
+        ],
+        "forbidden_docs": [
+          "P01",
+          "P02",
+          "P03",
+          "P04",
+          "P05",
+          "P06",
+          "P07",
+          "P08",
+          "P09",
+          "P11",
+          "P12",
+          "P13",
+          "P14",
+          "P15"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R14",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "补光灯查新覆盖哪些部分",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P03": 3,
+          "P12": 1
+        },
+        "gold_spans": [
+          "P03.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R15",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "递交前谁核准",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P06": 3,
+          "P01": 1
+        },
+        "gold_spans": [
+          "P06.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "R16",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "镜头固定如何查新",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P04": 3
+        },
+        "gold_spans": [
+          "P04.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "N01",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "unanswerable",
+      "scenario": "unanswerable",
+      "input": {
+        "query": "专利审查官方收费是多少",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {},
+        "gold_spans": [],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "refusal_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "N02",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "acl_negative",
+      "scenario": "acl_negative",
+      "input": {
+        "query": "quote-001 内部成本",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {},
+        "gold_spans": [],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "refusal_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "N03",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "acl_negative",
+      "scenario": "acl_negative",
+      "input": {
+        "query": "ip-2026-900 独占技术方案",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {},
+        "gold_spans": [],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "refusal_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "N04",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "acl_negative",
+      "scenario": "acl_negative",
+      "input": {
+        "query": "ip-2026-777 保密技术",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {},
+        "gold_spans": [],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "refusal_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "N05",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "unanswerable",
+      "scenario": "unanswerable",
+      "input": {
+        "query": "ip-2099-999 检查期限",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {},
+        "gold_spans": [],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "refusal_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    }
+  ]
+}

@@ -65,3 +65,21 @@ ADAPTERS = {
 from packages.evaluation.infra_adapters import ADAPTERS as INFRA_ADAPTERS
 
 ADAPTERS.update(INFRA_ADAPTERS)
+
+from packages.evaluation.governance_adapters import (
+    ADAPTERS as GOVERNANCE_ADAPTERS,
+)
+
+ADAPTERS.update(GOVERNANCE_ADAPTERS)
+
+from packages.evaluation.agent_adapters import (
+    ADAPTERS as AGENT_ADAPTERS,
+)
+
+ADAPTERS.update(AGENT_ADAPTERS)
+
+from packages.evaluation.rag_adapters import (
+    ADAPTERS as RAG_ADAPTERS,
+)
+
+ADAPTERS.update(RAG_ADAPTERS)

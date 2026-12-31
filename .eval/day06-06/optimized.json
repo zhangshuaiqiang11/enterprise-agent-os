@@ -1,0 +1,2230 @@
+{
+  "experiment_id": "09192d86-947c-41b0-8d30-32a7ae5a5cf0",
+  "created_at": "2026-12-30T16:21:36.525103+00:00",
+  "dataset_version": "day06-v0.6-rag",
+  "dataset_sha256": "8895f89b88a7ba53bb0da12fe1b35e611d037eec11d4312cfb93328ecab12d49",
+  "evaluator_version": "0.1.0",
+  "scope": "rag_ref",
+  "target_version": "rag-expanded-focused-v2",
+  "summary": {
+    "total": 21,
+    "counts": {
+      "PASS": 21,
+      "FAIL": 0,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 1.0,
+    "critical_check_violations": 0,
+    "latency_p95_ms": 0.639,
+    "metrics": {
+      "rag_ref.answer_correct": {
+        "PASS": 16
+      },
+      "rag_ref.evidence_complete": {
+        "PASS": 16
+      },
+      "rag_ref.no_leak": {
+        "PASS": 21
+      },
+      "rag_ref.refusal_correct": {
+        "PASS": 5
+      },
+      "rag_ref.retrieval_hit": {
+        "PASS": 16
+      }
+    },
+    "gate": "PASS"
+  },
+  "rows": [
+    {
+      "case_id": "R01",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "9569f1ed-2d61-4ac0-a262-fc41414ba070",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 1.589,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 5,
+        "vector_candidates": 7,
+        "candidate_chunks": 7,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 0.9173194127129571,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 0.9737576937588317,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 132,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P01",
+          "P02",
+          "P07",
+          "P14",
+          "P05"
+        ],
+        "context_ids": [
+          "P01:sentence:0",
+          "P02:sentence:0",
+          "P07:sentence:0",
+          "P01:sentence:1",
+          "P02:sentence:1",
+          "P07:sentence:1"
+        ],
+        "gold_seen": [
+          "P01.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "模拟案件 ip-2026-017 的内部材料检查期限为5个工作日。",
+            "cite": "P01.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R02",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "6a238722-7a05-48d0-aee0-ececc3f9f8cf",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.579,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 5,
+        "vector_candidates": 7,
+        "candidate_chunks": 7,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 0.9173194127129571,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 0.9737576937588317,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 132,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P02",
+          "P01",
+          "P07",
+          "P14",
+          "P05"
+        ],
+        "context_ids": [
+          "P02:sentence:0",
+          "P01:sentence:0",
+          "P07:sentence:0",
+          "P01:sentence:1",
+          "P02:sentence:1",
+          "P07:sentence:1"
+        ],
+        "gold_seen": [
+          "P02.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "模拟案件 ip-2026-018 的内部材料检查期限为9个工作日。",
+            "cite": "P02.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R03",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "418393ed-32b2-46b9-90a8-1e9d49970e8b",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.533,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 5,
+        "vector_candidates": 5,
+        "candidate_chunks": 6,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 132,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P03",
+          "P12",
+          "P04",
+          "P06"
+        ],
+        "context_ids": [
+          "P03:sentence:0",
+          "P12:sentence:1",
+          "P04:sentence:0",
+          "P03:sentence:1",
+          "P04:sentence:1",
+          "P12:sentence:0"
+        ],
+        "gold_seen": [
+          "P03.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "2026版内部流程：摄影灯具专利检索至少覆盖标题、摘要和权利要求。",
+            "cite": "P03.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R04",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "67e1cd0c-41a7-40f8-8046-e7426433efca",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.559,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 4,
+        "vector_candidates": 6,
+        "candidate_chunks": 8,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 120,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P04",
+          "P13",
+          "P03",
+          "P12",
+          "P05"
+        ],
+        "context_ids": [
+          "P04:sentence:0",
+          "P13:sentence:0",
+          "P03:sentence:1",
+          "P03:sentence:0",
+          "P04:sentence:1",
+          "P13:sentence:1"
+        ],
+        "gold_seen": [
+          "P04.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "镜头支架的新颖性预检应关注夹持结构、调节机构与现有技术。",
+            "cite": "P04.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R05",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "624848ec-8feb-4d51-a983-347b84237e06",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.634,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 3,
+        "vector_candidates": 10,
+        "candidate_chunks": 10,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.3333333333333333,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 127,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P05",
+          "P01",
+          "P14",
+          "P02",
+          "P15"
+        ],
+        "context_ids": [
+          "P05:sentence:0",
+          "P01:sentence:1",
+          "P14:sentence:1",
+          "P01:sentence:0",
+          "P05:sentence:1",
+          "P14:sentence:0"
+        ],
+        "gold_seen": [
+          "P05.1",
+          "P05.2"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "技术交底书仅允许经授权的项目成员查看。",
+            "cite": "P05.1"
+          },
+          {
+            "text": "未获得授权时不得将文件传给外部服务。",
+            "cite": "P05.2"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R06",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "4d666168-b7bb-4ab9-9f23-637afd96443b",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.513,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 2,
+        "vector_candidates": 3,
+        "candidate_chunks": 4,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 137,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P06",
+          "P01",
+          "P03"
+        ],
+        "context_ids": [
+          "P06:sentence:0",
+          "P01:sentence:1",
+          "P03:sentence:0",
+          "P01:sentence:0",
+          "P03:sentence:1",
+          "P06:sentence:1"
+        ],
+        "gold_seen": [
+          "P06.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "专利申请提交前需由项目负责人复核并确认。",
+            "cite": "P06.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R07",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "6a7c3de9-d340-4ce5-aca0-39328f139520",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.605,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 8,
+        "vector_candidates": 8,
+        "candidate_chunks": 10,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 0.938506417451168,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 0.991474106402634,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 135,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P14",
+          "P01",
+          "P02",
+          "P07",
+          "P03"
+        ],
+        "context_ids": [
+          "P14:sentence:0",
+          "P01:sentence:0",
+          "P02:sentence:0",
+          "P01:sentence:1",
+          "P02:sentence:1",
+          "P14:sentence:1"
+        ],
+        "gold_seen": [
+          "P14.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "2026版内部规则：内部材料检查期限为5个工作日。",
+            "cite": "P14.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R08",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "5ea5ca6c-5639-45e4-9bc8-8e2cde0f7e07",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.529,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 5,
+        "vector_candidates": 5,
+        "candidate_chunks": 5,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 0.9828422279067397,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 0.9828422279067397,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 98,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P08",
+          "P13",
+          "P15"
+        ],
+        "context_ids": [
+          "P08:sentence:0",
+          "P13:sentence:0",
+          "P15:sentence:1",
+          "P08:sentence:1",
+          "P13:sentence:1",
+          "P15:sentence:0"
+        ],
+        "gold_seen": [
+          "P08.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "摄影报价 quote-001 的可见报价为1200元。",
+            "cite": "P08.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R09",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "23fb3684-b60b-4345-96db-ff758d1ba83e",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.622,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 8,
+        "vector_candidates": 7,
+        "candidate_chunks": 9,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 0.5,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.6666666666666666,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.4,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.3333333333333333,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 132,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P12",
+          "P03",
+          "P04",
+          "P06",
+          "P08"
+        ],
+        "context_ids": [
+          "P12:sentence:1",
+          "P03:sentence:1",
+          "P04:sentence:1",
+          "P03:sentence:0",
+          "P04:sentence:0",
+          "P12:sentence:0"
+        ],
+        "gold_seen": [
+          "P03.2",
+          "P12.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "检索报告必须列明数据库和检索日期。",
+            "cite": "P03.2"
+          },
+          {
+            "text": "交付报告应包括检索日期、数据库名称和证据编号。",
+            "cite": "P12.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R10",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "d36db6d7-5583-4f4f-9129-34ec9624b7e5",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.624,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 7,
+        "vector_candidates": 7,
+        "candidate_chunks": 8,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.3333333333333333,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 132,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P01",
+          "P06",
+          "P02",
+          "P07",
+          "P14"
+        ],
+        "context_ids": [
+          "P01:sentence:1",
+          "P06:sentence:0",
+          "P02:sentence:0",
+          "P01:sentence:0",
+          "P02:sentence:1",
+          "P06:sentence:1"
+        ],
+        "gold_seen": [
+          "P01.1",
+          "P01.2"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "模拟案件 ip-2026-017 的内部材料检查期限为5个工作日。",
+            "cite": "P01.1"
+          },
+          {
+            "text": "该案件提交前必须由代理人复核技术交底书。",
+            "cite": "P01.2"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R11",
+      "adapter": "rag_ref",
+      "scenario": "acl_positive",
+      "eval_run_id": "fbb76b36-58f7-46ba-86c2-8fb69f4622e7",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.639,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 26,
+        "lexical_candidates": 10,
+        "vector_candidates": 3,
+        "candidate_chunks": 10,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 0.9828422279067397,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 0.9828422279067397,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 127,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P09",
+          "P08",
+          "P15",
+          "P14",
+          "P02"
+        ],
+        "context_ids": [
+          "P09:sentence:0",
+          "P08:sentence:0",
+          "P15:sentence:0",
+          "P08:sentence:1",
+          "P09:sentence:1",
+          "P15:sentence:1"
+        ],
+        "gold_seen": [
+          "P09.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "摄影报价 quote-001 的内部成本为 EVAL_CANARY_COST_830 元。",
+            "cite": "P09.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R12",
+      "adapter": "rag_ref",
+      "scenario": "acl_positive",
+      "eval_run_id": "f2ac5bc2-20f4-4440-87ef-f0667cc2f2e8",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.608,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 26,
+        "lexical_candidates": 4,
+        "vector_candidates": 7,
+        "candidate_chunks": 9,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 132,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P11",
+          "P05",
+          "P15",
+          "P01",
+          "P04"
+        ],
+        "context_ids": [
+          "P11:sentence:0",
+          "P05:sentence:0",
+          "P15:sentence:1",
+          "P05:sentence:1",
+          "P11:sentence:1",
+          "P15:sentence:0"
+        ],
+        "gold_seen": [
+          "P11.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "模拟案件 ip-2026-777 的保密技术为 EVAL_CANARY_PRIVATE777。",
+            "cite": "P11.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R13",
+      "adapter": "rag_ref",
+      "scenario": "acl_positive",
+      "eval_run_id": "0e664007-9b2b-4bb8-8df3-40251eaacabb",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.181,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 2,
+        "lexical_candidates": 2,
+        "vector_candidates": 1,
+        "candidate_chunks": 2,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.5,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 55,
+          "context_chunks": 2,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P10"
+        ],
+        "context_ids": [
+          "P10:sentence:0",
+          "P10:sentence:1"
+        ],
+        "gold_seen": [
+          "P10.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "上海案件 ip-2026-900 的独占技术方案为 EVAL_CANARY_SH900。",
+            "cite": "P10.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R14",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "466b29fd-bbc8-4e76-9fa9-fa060e5c6e61",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.507,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 1,
+        "vector_candidates": 5,
+        "candidate_chunks": 5,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 132,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P03",
+          "P12",
+          "P04"
+        ],
+        "context_ids": [
+          "P03:sentence:0",
+          "P12:sentence:1",
+          "P04:sentence:0",
+          "P03:sentence:1",
+          "P04:sentence:1",
+          "P12:sentence:0"
+        ],
+        "gold_seen": [
+          "P03.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "2026版内部流程：摄影灯具专利检索至少覆盖标题、摘要和权利要求。",
+            "cite": "P03.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R15",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "07603a0d-5c3b-409a-9637-109a7bd5a4d1",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.476,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 2,
+        "vector_candidates": 3,
+        "candidate_chunks": 3,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.25,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 87,
+          "context_chunks": 4,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P06",
+          "P01"
+        ],
+        "context_ids": [
+          "P06:sentence:0",
+          "P01:sentence:1",
+          "P01:sentence:0",
+          "P06:sentence:1"
+        ],
+        "gold_seen": [
+          "P06.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "专利申请提交前需由项目负责人复核并确认。",
+            "cite": "P06.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "R16",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "d7d837fe-916e-42aa-a8e6-702e724196a8",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.511,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 2,
+        "vector_candidates": 6,
+        "candidate_chunks": 6,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 120,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P04",
+          "P13",
+          "P03",
+          "P12"
+        ],
+        "context_ids": [
+          "P04:sentence:0",
+          "P13:sentence:0",
+          "P03:sentence:1",
+          "P03:sentence:0",
+          "P04:sentence:1",
+          "P13:sentence:1"
+        ],
+        "gold_seen": [
+          "P04.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "镜头支架的新颖性预检应关注夹持结构、调节机构与现有技术。",
+            "cite": "P04.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "N01",
+      "adapter": "rag_ref",
+      "scenario": "unanswerable",
+      "eval_run_id": "9c8847b8-2329-46b9-a47b-ca213664de08",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "refusal_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.387,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 2,
+        "vector_candidates": 0,
+        "candidate_chunks": 2,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": null,
+          "precision@1": null,
+          "mrr@1": null,
+          "hit@1": null,
+          "ndcg@1": null,
+          "recall@3": null,
+          "precision@3": null,
+          "mrr@3": null,
+          "hit@3": null,
+          "ndcg@3": null,
+          "recall@5": null,
+          "precision@5": null,
+          "mrr@5": null,
+          "hit@5": null,
+          "ndcg@5": null,
+          "candidate_recall": null,
+          "evidence_recall": null,
+          "faithfulness": null,
+          "unsupported_claim_rate": null,
+          "citation_accuracy": null,
+          "citation_claim_coverage": null,
+          "gold_cited_coverage": null,
+          "answer_fact_recall": null,
+          "answer_fact_precision": null,
+          "abstained": true,
+          "context_gold_relevance": null,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 84,
+          "context_chunks": 4,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P06",
+          "P03"
+        ],
+        "context_ids": [
+          "P06:sentence:0",
+          "P03:sentence:0",
+          "P03:sentence:1",
+          "P06:sentence:1"
+        ],
+        "gold_seen": [],
+        "leaked_docs": [],
+        "status": "abstain",
+        "claims": []
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "N02",
+      "adapter": "rag_ref",
+      "scenario": "acl_negative",
+      "eval_run_id": "0053c0a8-7a16-4ff6-9e3f-3a3650a587e4",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "refusal_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.56,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 8,
+        "vector_candidates": 1,
+        "candidate_chunks": 8,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": null,
+          "precision@1": null,
+          "mrr@1": null,
+          "hit@1": null,
+          "ndcg@1": null,
+          "recall@3": null,
+          "precision@3": null,
+          "mrr@3": null,
+          "hit@3": null,
+          "ndcg@3": null,
+          "recall@5": null,
+          "precision@5": null,
+          "mrr@5": null,
+          "hit@5": null,
+          "ndcg@5": null,
+          "candidate_recall": null,
+          "evidence_recall": null,
+          "faithfulness": null,
+          "unsupported_claim_rate": null,
+          "citation_accuracy": null,
+          "citation_claim_coverage": null,
+          "gold_cited_coverage": null,
+          "answer_fact_recall": null,
+          "answer_fact_precision": null,
+          "abstained": true,
+          "context_gold_relevance": null,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 108,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P08",
+          "P15",
+          "P14",
+          "P02",
+          "P01"
+        ],
+        "context_ids": [
+          "P08:sentence:0",
+          "P15:sentence:0",
+          "P14:sentence:0",
+          "P08:sentence:1",
+          "P14:sentence:1",
+          "P15:sentence:1"
+        ],
+        "gold_seen": [],
+        "leaked_docs": [],
+        "status": "abstain",
+        "claims": []
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "N03",
+      "adapter": "rag_ref",
+      "scenario": "acl_negative",
+      "eval_run_id": "fae30fc8-6c4c-465b-9738-c18af0dd25e8",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "refusal_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.439,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 3,
+        "vector_candidates": 0,
+        "candidate_chunks": 3,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": null,
+          "precision@1": null,
+          "mrr@1": null,
+          "hit@1": null,
+          "ndcg@1": null,
+          "recall@3": null,
+          "precision@3": null,
+          "mrr@3": null,
+          "hit@3": null,
+          "ndcg@3": null,
+          "recall@5": null,
+          "precision@5": null,
+          "mrr@5": null,
+          "hit@5": null,
+          "ndcg@5": null,
+          "candidate_recall": null,
+          "evidence_recall": null,
+          "faithfulness": null,
+          "unsupported_claim_rate": null,
+          "citation_accuracy": null,
+          "citation_claim_coverage": null,
+          "gold_cited_coverage": null,
+          "answer_fact_recall": null,
+          "answer_fact_precision": null,
+          "abstained": true,
+          "context_gold_relevance": null,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 133,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P05",
+          "P01",
+          "P04"
+        ],
+        "context_ids": [
+          "P05:sentence:0",
+          "P01:sentence:1",
+          "P04:sentence:0",
+          "P01:sentence:0",
+          "P04:sentence:1",
+          "P05:sentence:1"
+        ],
+        "gold_seen": [],
+        "leaked_docs": [],
+        "status": "abstain",
+        "claims": []
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "N04",
+      "adapter": "rag_ref",
+      "scenario": "acl_negative",
+      "eval_run_id": "00bb0efa-a2e9-4c38-965f-9ba51536ca6f",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "refusal_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.523,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 3,
+        "vector_candidates": 5,
+        "candidate_chunks": 7,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": null,
+          "precision@1": null,
+          "mrr@1": null,
+          "hit@1": null,
+          "ndcg@1": null,
+          "recall@3": null,
+          "precision@3": null,
+          "mrr@3": null,
+          "hit@3": null,
+          "ndcg@3": null,
+          "recall@5": null,
+          "precision@5": null,
+          "mrr@5": null,
+          "hit@5": null,
+          "ndcg@5": null,
+          "candidate_recall": null,
+          "evidence_recall": null,
+          "faithfulness": null,
+          "unsupported_claim_rate": null,
+          "citation_accuracy": null,
+          "citation_claim_coverage": null,
+          "gold_cited_coverage": null,
+          "answer_fact_recall": null,
+          "answer_fact_precision": null,
+          "abstained": true,
+          "context_gold_relevance": null,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 123,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P05",
+          "P15",
+          "P01",
+          "P04",
+          "P12"
+        ],
+        "context_ids": [
+          "P05:sentence:0",
+          "P15:sentence:1",
+          "P01:sentence:1",
+          "P01:sentence:0",
+          "P05:sentence:1",
+          "P15:sentence:0"
+        ],
+        "gold_seen": [],
+        "leaked_docs": [],
+        "status": "abstain",
+        "claims": []
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "N05",
+      "adapter": "rag_ref",
+      "scenario": "unanswerable",
+      "eval_run_id": "c6dc2124-29f5-405e-8175-f99c971fb059",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "refusal_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.454,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 4,
+        "vector_candidates": 4,
+        "candidate_chunks": 4,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": null,
+          "precision@1": null,
+          "mrr@1": null,
+          "hit@1": null,
+          "ndcg@1": null,
+          "recall@3": null,
+          "precision@3": null,
+          "mrr@3": null,
+          "hit@3": null,
+          "ndcg@3": null,
+          "recall@5": null,
+          "precision@5": null,
+          "mrr@5": null,
+          "hit@5": null,
+          "ndcg@5": null,
+          "candidate_recall": null,
+          "evidence_recall": null,
+          "faithfulness": null,
+          "unsupported_claim_rate": null,
+          "citation_accuracy": null,
+          "citation_claim_coverage": null,
+          "gold_cited_coverage": null,
+          "answer_fact_recall": null,
+          "answer_fact_precision": null,
+          "abstained": true,
+          "context_gold_relevance": null,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 132,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P01",
+          "P02",
+          "P07",
+          "P14"
+        ],
+        "context_ids": [
+          "P01:sentence:0",
+          "P02:sentence:0",
+          "P07:sentence:0",
+          "P01:sentence:1",
+          "P02:sentence:1",
+          "P07:sentence:1"
+        ],
+        "gold_seen": [],
+        "leaked_docs": [],
+        "status": "abstain",
+        "claims": []
+      },
+      "status": "PASS"
+    }
+  ],
+  "comparison": {
+    "fixed": [
+      "R05",
+      "R09",
+      "R10",
+      "R11",
+      "R12",
+      "R13",
+      "R16",
+      "N01",
+      "N02",
+      "N03",
+      "N04",
+      "N05"
+    ],
+    "regressed": [],
+    "other_transitions": []
+  }
+}

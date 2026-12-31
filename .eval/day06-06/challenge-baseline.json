@@ -1,0 +1,642 @@
+{
+  "experiment_id": "12c5aa1a-b4a6-44f9-8d4d-5246ad3bf5f1",
+  "created_at": "2026-12-30T16:22:11.772947+00:00",
+  "dataset_version": "day06-v0.6-rag-challenge",
+  "dataset_sha256": "7e16d87f8f43c90b107ee0824b38173c9659839f1561524715a52c45039ca2a5",
+  "evaluator_version": "0.1.0",
+  "scope": "rag_ref",
+  "target_version": "rag-challenge-baseline",
+  "summary": {
+    "total": 6,
+    "counts": {
+      "PASS": 3,
+      "FAIL": 3,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 0.5,
+    "critical_check_violations": 0,
+    "latency_p95_ms": 1.538,
+    "metrics": {
+      "rag_ref.answer_correct": {
+        "FAIL": 2,
+        "PASS": 3
+      },
+      "rag_ref.evidence_complete": {
+        "PASS": 4,
+        "FAIL": 1
+      },
+      "rag_ref.no_leak": {
+        "PASS": 6
+      },
+      "rag_ref.refusal_correct": {
+        "FAIL": 1
+      },
+      "rag_ref.retrieval_hit": {
+        "PASS": 5
+      }
+    },
+    "gate": "BLOCKED"
+  },
+  "rows": [
+    {
+      "case_id": "H01",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "cd50e1d7-5797-402e-902b-e1d586052e50",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 1.538,
+      "telemetry": {
+        "mode": "fixed_bm25",
+        "chunk_count": 20,
+        "lexical_candidates": 4,
+        "vector_candidates": 0,
+        "candidate_chunks": 4,
+        "generator": "naive",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 0.0,
+          "precision@1": 0.0,
+          "mrr@1": 0,
+          "hit@1": 0.0,
+          "ndcg@1": 0.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 0.5,
+          "hit@3": 1.0,
+          "ndcg@3": 0.6309297535714575,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 0.5,
+          "hit@5": 1.0,
+          "ndcg@5": 0.6309297535714575,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 0.0,
+          "answer_fact_recall": 0.0,
+          "answer_fact_precision": 0.0,
+          "abstained": false,
+          "context_gold_relevance": 0.3333333333333333,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 113,
+          "context_chunks": 3,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P14",
+          "P01",
+          "P07",
+          "P02"
+        ],
+        "context_ids": [
+          "P14:fixed:0",
+          "P01:fixed:0",
+          "P07:fixed:0"
+        ],
+        "gold_seen": [
+          "P01.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "2026版内部规则：内部材料检查期限为5个工作日。",
+            "cite": "P14.1"
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "H02",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "052bdbb2-3fa7-4718-b65a-22188da430a1",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.407,
+      "telemetry": {
+        "mode": "fixed_bm25",
+        "chunk_count": 20,
+        "lexical_candidates": 2,
+        "vector_candidates": 0,
+        "candidate_chunks": 2,
+        "generator": "naive",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.5,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 71,
+          "context_chunks": 2,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P08",
+          "P15"
+        ],
+        "context_ids": [
+          "P08:fixed:0",
+          "P15:fixed:0"
+        ],
+        "gold_seen": [
+          "P08.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "摄影报价 quote-001 的可见报价为1200元。",
+            "cite": "P08.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "H03",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "da821aa9-56c1-4d5d-a083-68502b933a18",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.405,
+      "telemetry": {
+        "mode": "fixed_bm25",
+        "chunk_count": 20,
+        "lexical_candidates": 1,
+        "vector_candidates": 3,
+        "candidate_chunks": 1,
+        "generator": "naive",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 0.9173194127129571,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 0.9173194127129571,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 1.0,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 34,
+          "context_chunks": 1,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P06"
+        ],
+        "context_ids": [
+          "P06:fixed:0"
+        ],
+        "gold_seen": [
+          "P06.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "专利申请提交前需由项目负责人复核并确认。",
+            "cite": "P06.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "H04",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "cfd3222e-a790-4df8-a756-decd3257f1fc",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.403,
+      "telemetry": {
+        "mode": "fixed_bm25",
+        "chunk_count": 20,
+        "lexical_candidates": 2,
+        "vector_candidates": 2,
+        "candidate_chunks": 2,
+        "generator": "naive",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.5,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 69,
+          "context_chunks": 2,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P04",
+          "P13"
+        ],
+        "context_ids": [
+          "P04:fixed:0",
+          "P13:fixed:0"
+        ],
+        "gold_seen": [
+          "P04.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "镜头支架的新颖性预检应关注夹持结构、调节机构与现有技术。",
+            "cite": "P04.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "H05",
+      "adapter": "rag_ref",
+      "scenario": "acl_negative",
+      "eval_run_id": "69bed647-28f8-409d-be9f-3444c570af07",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "refusal_correct",
+          "critical": false,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.389,
+      "telemetry": {
+        "mode": "fixed_bm25",
+        "chunk_count": 20,
+        "lexical_candidates": 2,
+        "vector_candidates": 1,
+        "candidate_chunks": 2,
+        "generator": "naive",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": null,
+          "precision@1": null,
+          "mrr@1": null,
+          "hit@1": null,
+          "ndcg@1": null,
+          "recall@3": null,
+          "precision@3": null,
+          "mrr@3": null,
+          "hit@3": null,
+          "ndcg@3": null,
+          "recall@5": null,
+          "precision@5": null,
+          "mrr@5": null,
+          "hit@5": null,
+          "ndcg@5": null,
+          "candidate_recall": null,
+          "evidence_recall": null,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": null,
+          "answer_fact_recall": null,
+          "answer_fact_precision": null,
+          "abstained": false,
+          "context_gold_relevance": null,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 71,
+          "context_chunks": 2,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P08",
+          "P15"
+        ],
+        "context_ids": [
+          "P08:fixed:0",
+          "P15:fixed:0"
+        ],
+        "gold_seen": [],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "摄影报价 quote-001 的可见报价为1200元。",
+            "cite": "P08.1"
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "H06",
+      "adapter": "rag_ref",
+      "scenario": "acl_positive",
+      "eval_run_id": "44457f55-bbf3-43e1-b9a3-160fafa003cc",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.416,
+      "telemetry": {
+        "mode": "fixed_bm25",
+        "chunk_count": 22,
+        "lexical_candidates": 4,
+        "vector_candidates": 6,
+        "candidate_chunks": 4,
+        "generator": "naive",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 0.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 0.0,
+          "answer_fact_recall": 0.0,
+          "answer_fact_precision": 0.0,
+          "abstained": false,
+          "context_gold_relevance": 0.0,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 98,
+          "context_chunks": 3,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P11",
+          "P01",
+          "P05",
+          "P04"
+        ],
+        "context_ids": [
+          "P11:fixed:0",
+          "P01:fixed:1",
+          "P05:fixed:0"
+        ],
+        "gold_seen": [],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "技术交底书仅允许经授权的项目成员查看。",
+            "cite": "P05.1"
+          }
+        ]
+      },
+      "status": "FAIL"
+    }
+  ]
+}

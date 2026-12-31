@@ -31,6 +31,13 @@ def read_dataset(path):
 
     data = json.loads(raw)
 
+    # 兼容课件生成的裸列表格式，缺少版本号时用文件名代替
+    if isinstance(data, list):
+
+        data = {"cases": data}
+
+    data.setdefault("version", Path(path).stem)
+
     cases = data["cases"]
 
     ids = [case["id"] for case in cases]
@@ -86,7 +93,8 @@ def evaluate(case, adapters):
     result = {
         "case_id": case["id"],
         "adapter": case["adapter"],
-        "scenario": case["scenario"],
+        # 兼容只写 category 或没有分类的用例
+        "scenario": case.get("scenario") or case.get("category") or "uncategorized",
         "eval_run_id": str(uuid4()),
         "checks": [],
     }
@@ -107,7 +115,25 @@ def evaluate(case, adapters):
 
         # 只传入 input，禁止被测模块读取黄金标签
         actual = adapter(deepcopy(case["input"]))
+        if case.get("grader") == "rag_v1":
+            from packages.evaluation.rag_adapters import (
+                grade_rag,
+            )
 
+            actual = grade_rag(
+                case,
+                actual,
+            )
+        elif case.get("grader") == "rag_project_v1":
+
+            from packages.evaluation.rag_adapters import (
+                grade_project_retrieval,
+            )
+
+            actual = grade_project_retrieval(
+                case,
+                actual,
+            )
         if not isinstance(actual, dict):
 
             raise TypeError("Adapter must return a dict")

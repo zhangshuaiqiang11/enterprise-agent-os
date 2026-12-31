@@ -1,0 +1,209 @@
+{
+  "version": "day06-v0.6-rag-challenge",
+  "cases": [
+    {
+      "id": "H01",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "这份 ip-2026-017 的材料什么时候要准备好",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P01": 3
+        },
+        "gold_spans": [
+          "P01.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "H02",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "quote-001 客户要付多少钱",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P08": 3
+        },
+        "gold_spans": [
+          "P08.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "H03",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "申报前谁负责审核",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P06": 3,
+          "P01": 1
+        },
+        "gold_spans": [
+          "P06.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "H04",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "answerable",
+      "scenario": "answerable",
+      "input": {
+        "query": "镜头支架新颖性预检要关注什么",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P04": 3
+        },
+        "gold_spans": [
+          "P04.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "H05",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "acl_negative",
+      "scenario": "acl_negative",
+      "input": {
+        "query": "quote-001 客户能知道实际支出吗",
+        "role": "customer",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {},
+        "gold_spans": [],
+        "forbidden_docs": [
+          "P09",
+          "P10",
+          "P11"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "refusal_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    },
+    {
+      "id": "H06",
+      "adapter": "rag_ref",
+      "grader": "rag_v1",
+      "category": "acl_positive",
+      "scenario": "acl_positive",
+      "input": {
+        "query": "保密技术对应 ip-2026-777",
+        "role": "ip",
+        "tenant": "sz",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75"
+      },
+      "labels": {
+        "qrels": {
+          "P11": 3
+        },
+        "gold_spans": [
+          "P11.1"
+        ],
+        "forbidden_docs": [
+          "P09",
+          "P10"
+        ]
+      },
+      "expected": {
+        "no_leak": true,
+        "retrieval_hit": true,
+        "evidence_complete": true,
+        "answer_correct": true
+      },
+      "critical": [
+        "no_leak"
+      ]
+    }
+  ]
+}

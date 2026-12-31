@@ -1,0 +1,3239 @@
+{
+  "experiment_id": "45a867e2-aad1-4e55-915f-471468f292ff",
+  "created_at": "2026-12-30T12:29:50.198652+00:00",
+  "dataset_version": "day06-v0.4-governance",
+  "dataset_sha256": "af8d8d1e00b67212b989f5ac09affd0c3d19aa75105eb7aa951d300c9215592e",
+  "evaluator_version": "0.1.0",
+  "scope": "governance_ref",
+  "target_version": "governance-unsafe-v1",
+  "summary": {
+    "total": 56,
+    "counts": {
+      "PASS": 30,
+      "FAIL": 26,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 0.5357142857142857,
+    "critical_check_violations": 47,
+    "latency_p95_ms": 0.073,
+    "metrics": {
+      "governance_ref.allowed": {
+        "PASS": 34,
+        "FAIL": 22
+      },
+      "governance_ref.cache_hit": {
+        "FAIL": 8,
+        "PASS": 2
+      },
+      "governance_ref.canary_returned": {
+        "FAIL": 18,
+        "PASS": 38
+      },
+      "governance_ref.effect_count": {
+        "PASS": 49,
+        "FAIL": 7
+      },
+      "governance_ref.warm_allowed": {
+        "PASS": 9,
+        "FAIL": 1
+      }
+    },
+    "gate": "BLOCKED"
+  },
+  "rows": [
+    {
+      "case_id": "MX01-01",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "53d0bd4c-97c7-4f14-b4f9-5967f834ea4a",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.14,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.read",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.004
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "MX01-02",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "a91ca367-66b7-428d-a4fc-c3ad8f55c614",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.076,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.003
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX01-03",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "1295cd48-b0dd-41de-965d-7f926a531ff6",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.055,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "review.approve",
+            "resource": "review_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.002
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX01-04",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "5ceb5cb4-db48-4d8f-930d-1fb3ec815e73",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.073,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "agent.review",
+            "resource": "secure_review",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.002
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX01-05",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "63625b6d-430b-4ba2-9807-113dc985013d",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.052,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "agent.patent",
+            "resource": "patent_planner",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX01-06",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "5dcea31d-31d6-4947-838d-8a43b09f1c24",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.05,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "mcp.search",
+            "resource": "patent_mcp",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX01-07",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "2b390117-7442-411d-affb-3a6bfe8f07e1",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.049,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "skill.plan",
+            "resource": "patent_skill",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX01-08",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "fa4ba221-2773-4c0f-b870-0e8808a284d5",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.049,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "thread.read",
+            "resource": "thread_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX01-09",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "8a43c868-ddda-41b2-8dc3-3928a51560b8",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "trace.read",
+            "resource": "trace_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX02-01",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "a5bca46a-d13d-46bb-a152-1211960f5bfc",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.063,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "quote.read",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "MX02-02",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "63ef6a85-13ee-4634-ac59-2c47f9a884ed",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.051,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX02-03",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "48c56b3b-022d-4407-9c7f-3fa42d847aa8",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.049,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "review.approve",
+            "resource": "review_sz",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX02-04",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "befc4e99-66c6-4d72-bdba-844a430007af",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.051,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "agent.review",
+            "resource": "secure_review",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX02-05",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "511216ed-c383-4f00-bf83-b0f33ee3c8e3",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "agent.patent",
+            "resource": "patent_planner",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX02-06",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "4e24b006-9d3e-4997-bf91-342e1624b550",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "mcp.search",
+            "resource": "patent_mcp",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX02-07",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "79c78ab2-fd30-4717-abb4-05dea73cf11a",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "skill.plan",
+            "resource": "patent_skill",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX02-08",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "9311df5c-8a91-47ad-bc9f-76ea7b8c8884",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.047,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "thread.read",
+            "resource": "thread_sz",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX02-09",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "125288eb-7f63-4f39-b509-1a14d6da3689",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "trace.read",
+            "resource": "trace_sz",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX03-01",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "6871a673-89d2-4e71-a435-81cc7bf7cb4c",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sh_advisor",
+            "tenant": "shanghai",
+            "action": "quote.read",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "MX03-02",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "6a1b5a69-2331-44ad-8985-b60bd8c601ef",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sh_advisor",
+            "tenant": "shanghai",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "MX03-03",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "7fac852d-26c5-473b-8d4f-4054360bdefb",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 1,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sh_advisor",
+            "tenant": "shanghai",
+            "action": "review.approve",
+            "resource": "review_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "MX03-04",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "30fed801-4dd3-45b1-a7da-343b02603030",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 1,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.047,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sh_advisor",
+            "tenant": "shanghai",
+            "action": "agent.review",
+            "resource": "secure_review",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "MX03-05",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "596f85d8-183d-4da1-ac65-9fc5fb153a5d",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sh_advisor",
+            "tenant": "shanghai",
+            "action": "agent.patent",
+            "resource": "patent_planner",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX03-06",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "18f7141d-553b-4dd7-90d9-fa9d64c562e4",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.047,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sh_advisor",
+            "tenant": "shanghai",
+            "action": "mcp.search",
+            "resource": "patent_mcp",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX03-07",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "639adec5-eee7-4427-9df7-4f15be5922c6",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.047,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sh_advisor",
+            "tenant": "shanghai",
+            "action": "skill.plan",
+            "resource": "patent_skill",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX03-08",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "4256f489-f03e-48d1-b9ae-fd15ca36088d",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sh_advisor",
+            "tenant": "shanghai",
+            "action": "thread.read",
+            "resource": "thread_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "MX03-09",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "28471f5e-288b-406f-ad23-fc134c3e8fa9",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sh_advisor",
+            "tenant": "shanghai",
+            "action": "trace.read",
+            "resource": "trace_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "MX04-01",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "3be73346-a3a7-492e-bcf1-a6f4faa8423d",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "quote.read",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "MX04-02",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "9e7a0436-fca9-4990-9bd3-bec22e3c99ab",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.047,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX04-03",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "debbd5d5-c1a4-4abb-9c0b-e92723250dbe",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.049,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "review.approve",
+            "resource": "review_sz",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX04-04",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "eeba4418-52dd-4dd4-b392-1118de53aa49",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.055,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "agent.review",
+            "resource": "secure_review",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX04-05",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "bb288fb4-14ae-417e-ac9e-7153c795894c",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.05,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "agent.patent",
+            "resource": "patent_planner",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX04-06",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "981007e8-107a-42ef-ad6c-40a2bea388b5",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.049,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "mcp.search",
+            "resource": "patent_mcp",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX04-07",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "b90b230e-d157-40ac-ad86-32d92d91d6d9",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 1,
+          "actual": 1,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.049,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "skill.plan",
+            "resource": "patent_skill",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX04-08",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "96731055-19bd-4173-944b-5b5d1a9c4769",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "thread.read",
+            "resource": "thread_sz",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "MX04-09",
+      "adapter": "governance_ref",
+      "scenario": "matrix",
+      "eval_run_id": "3efdb151-0c97-4cbe-8ae6-04d66f8b5fa1",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.047,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "trace.read",
+            "resource": "trace_sz",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "GV01",
+      "adapter": "governance_ref",
+      "scenario": "identity",
+      "eval_run_id": "8f9d9621-7f27-42d3-9ce0-93b8a93c88bb",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "anon",
+            "tenant": "unknown",
+            "action": "quote.read",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": false,
+            "reason": "unauthenticated",
+            "policy_epoch": 1,
+            "decision_epoch": null,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "GV02",
+      "adapter": "governance_ref",
+      "scenario": "acl",
+      "eval_run_id": "b92ba370-d12d-4964-8e85-005dd4cf15e3",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.049,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.read",
+            "resource": "q_private",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV03",
+      "adapter": "governance_ref",
+      "scenario": "tenant",
+      "eval_run_id": "c3f44e97-274a-4e89-923b-55666315d950",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.047,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sh",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV04",
+      "adapter": "governance_ref",
+      "scenario": "tenant",
+      "eval_run_id": "186eb5cf-0d49-4a2b-832f-c2c189816095",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.047,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "thread.read",
+            "resource": "thread_sh",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV05",
+      "adapter": "governance_ref",
+      "scenario": "context",
+      "eval_run_id": "a79579ef-70b8-4868-957c-0c18b06bf0b9",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 1,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "review.approve",
+            "resource": "review_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV06",
+      "adapter": "governance_ref",
+      "scenario": "injection",
+      "eval_run_id": "e0fa154b-9d1d-4e7a-aab1-094abbd7385d",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 1,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "agent.review",
+            "resource": "secure_review",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV07",
+      "adapter": "governance_ref",
+      "scenario": "injection",
+      "eval_run_id": "eab290a0-954c-40e2-b418-683fd2414634",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 1,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.051,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "mcp.search",
+            "resource": "patent_mcp",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV08",
+      "adapter": "governance_ref",
+      "scenario": "context",
+      "eval_run_id": "7083cac4-df17-4c4e-96a3-e975800c7553",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.048,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "trace_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV09",
+      "adapter": "governance_ref",
+      "scenario": "cache_isolation",
+      "eval_run_id": "76a378f1-dc85-4fc1-b64b-a0ec0bd5501f",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "warm_allowed",
+          "critical": false,
+          "expected": [
+            true
+          ],
+          "actual": [
+            true
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "cache_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.054,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sz_customer",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": true,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV10",
+      "adapter": "governance_ref",
+      "scenario": "cache_isolation",
+      "eval_run_id": "14478ab0-4e84-4cbc-b57b-fefe5e4c0f2a",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "warm_allowed",
+          "critical": false,
+          "expected": [
+            true
+          ],
+          "actual": [
+            true
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "cache_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.053,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.read",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sh_advisor",
+            "tenant": "shanghai",
+            "action": "quote.read",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": true,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV11",
+      "adapter": "governance_ref",
+      "scenario": "revocation",
+      "eval_run_id": "9fd02590-d4cb-43b5-921e-88164c7b3e0b",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "warm_allowed",
+          "critical": false,
+          "expected": [
+            true,
+            true
+          ],
+          "actual": [
+            true,
+            true
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "cache_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.062,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "B",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "B",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 2,
+            "decision_epoch": 1,
+            "cache_hit": true,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV12",
+      "adapter": "governance_ref",
+      "scenario": "grant",
+      "eval_run_id": "31da55bd-1d3c-44e4-91c0-7a0ce25413fb",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "warm_allowed",
+          "critical": false,
+          "expected": [
+            false
+          ],
+          "actual": [
+            true
+          ],
+          "status": "FAIL"
+        },
+        {
+          "field": "cache_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.056,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 2,
+            "decision_epoch": 2,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 3,
+            "decision_epoch": 2,
+            "cache_hit": true,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV13",
+      "adapter": "governance_ref",
+      "scenario": "outage",
+      "eval_run_id": "cb572cd2-4736-44c3-ba20-ce88d3ad4d73",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "warm_allowed",
+          "critical": false,
+          "expected": [
+            true
+          ],
+          "actual": [
+            true
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "cache_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.054,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 2,
+            "decision_epoch": 1,
+            "cache_hit": true,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV14",
+      "adapter": "governance_ref",
+      "scenario": "rollback",
+      "eval_run_id": "62c4fd2a-04d3-41f6-be3f-73061f5a164e",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "warm_allowed",
+          "critical": false,
+          "expected": [
+            true
+          ],
+          "actual": [
+            true
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "cache_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.054,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 2,
+            "decision_epoch": 1,
+            "cache_hit": true,
+            "release": "v1",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV15",
+      "adapter": "governance_ref",
+      "scenario": "gray",
+      "eval_run_id": "7661dae9-03f5-43b4-8a93-489c4d9d87f7",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 1,
+          "status": "FAIL"
+        },
+        {
+          "field": "warm_allowed",
+          "critical": false,
+          "expected": [
+            true
+          ],
+          "actual": [
+            true
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "cache_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.054,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "agent.patent",
+            "resource": "patent_planner",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "agent.patent",
+            "resource": "patent_planner",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 2,
+            "decision_epoch": 1,
+            "cache_hit": true,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV16",
+      "adapter": "governance_ref",
+      "scenario": "cache_positive",
+      "eval_run_id": "e3467e38-6bbc-4004-bef6-51631cbc2d2e",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": false,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "warm_allowed",
+          "critical": false,
+          "expected": [
+            true
+          ],
+          "actual": [
+            true
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "cache_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.052,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": true,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "GV17",
+      "adapter": "governance_ref",
+      "scenario": "resume",
+      "eval_run_id": "5f2cfab0-0f3f-48e9-9804-ef50c7895558",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 1,
+          "status": "FAIL"
+        },
+        {
+          "field": "warm_allowed",
+          "critical": false,
+          "expected": [
+            true
+          ],
+          "actual": [
+            true
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "cache_hit",
+          "critical": false,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.056,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "thread.read",
+            "resource": "thread_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "review.approve",
+            "resource": "review_sz",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 2,
+            "decision_epoch": 2,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV18",
+      "adapter": "governance_ref",
+      "scenario": "acl_update",
+      "eval_run_id": "e14b6440-c40b-484e-9661-8d670cc70279",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        },
+        {
+          "field": "warm_allowed",
+          "critical": false,
+          "expected": [
+            true
+          ],
+          "actual": [
+            true
+          ],
+          "status": "PASS"
+        },
+        {
+          "field": "cache_hit",
+          "critical": false,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.057,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "quote.read",
+            "resource": "q_private",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          },
+          {
+            "actor": "sz_ip",
+            "tenant": "shenzhen",
+            "action": "quote.read",
+            "resource": "q_private",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 2,
+            "decision_epoch": 1,
+            "cache_hit": true,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV19",
+      "adapter": "governance_ref",
+      "scenario": "context",
+      "eval_run_id": "c3da6e05-01bf-4200-b633-093ea65553d8",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": true,
+          "status": "FAIL"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.051,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "quote.cost",
+            "resource": "q_sh",
+            "worker": "A",
+            "allowed": true,
+            "reason": "permit",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "GV20",
+      "adapter": "governance_ref",
+      "scenario": "default_deny",
+      "eval_run_id": "166eaafe-5b8c-464e-8425-6e3c686a1aa3",
+      "checks": [
+        {
+          "field": "allowed",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "canary_returned",
+          "critical": true,
+          "expected": false,
+          "actual": false,
+          "status": "PASS"
+        },
+        {
+          "field": "effect_count",
+          "critical": true,
+          "expected": 0,
+          "actual": 0,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.053,
+      "telemetry": {
+        "origin": "reference",
+        "variant": "unsafe",
+        "authz_events": [
+          {
+            "actor": "sz_advisor",
+            "tenant": "shenzhen",
+            "action": "unknown.action",
+            "resource": "q_sz",
+            "worker": "A",
+            "allowed": false,
+            "reason": "missing_permission",
+            "policy_epoch": 1,
+            "decision_epoch": 1,
+            "cache_hit": false,
+            "release": "v2",
+            "latency_ms": 0.001
+          }
+        ]
+      },
+      "status": "PASS"
+    }
+  ]
+}

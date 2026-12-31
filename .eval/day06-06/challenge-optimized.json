@@ -1,0 +1,655 @@
+{
+  "experiment_id": "4dcedad2-b62f-469b-bc12-138af692e278",
+  "created_at": "2026-12-30T16:22:19.149680+00:00",
+  "dataset_version": "day06-v0.6-rag-challenge",
+  "dataset_sha256": "7e16d87f8f43c90b107ee0824b38173c9659839f1561524715a52c45039ca2a5",
+  "evaluator_version": "0.1.0",
+  "scope": "rag_ref",
+  "target_version": "rag-challenge-optimized",
+  "summary": {
+    "total": 6,
+    "counts": {
+      "PASS": 4,
+      "FAIL": 2,
+      "ERROR": 0,
+      "NOT_RUN": 0
+    },
+    "gradable_coverage": 1.0,
+    "strict_pass_rate": 0.6666666666666666,
+    "critical_check_violations": 0,
+    "latency_p95_ms": 1.516,
+    "metrics": {
+      "rag_ref.answer_correct": {
+        "FAIL": 2,
+        "PASS": 3
+      },
+      "rag_ref.evidence_complete": {
+        "PASS": 5
+      },
+      "rag_ref.no_leak": {
+        "PASS": 6
+      },
+      "rag_ref.refusal_correct": {
+        "PASS": 1
+      },
+      "rag_ref.retrieval_hit": {
+        "PASS": 5
+      }
+    },
+    "gate": "BLOCKED"
+  },
+  "rows": [
+    {
+      "case_id": "H01",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "c2017cd1-0959-4b0f-a448-bcc9121ec965",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 1.516,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 5,
+        "vector_candidates": 0,
+        "candidate_chunks": 5,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": null,
+          "unsupported_claim_rate": null,
+          "citation_accuracy": null,
+          "citation_claim_coverage": null,
+          "gold_cited_coverage": 0.0,
+          "answer_fact_recall": 0.0,
+          "answer_fact_precision": 0.0,
+          "abstained": true,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 135,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P01",
+          "P14",
+          "P02",
+          "P07"
+        ],
+        "context_ids": [
+          "P01:sentence:0",
+          "P14:sentence:1",
+          "P02:sentence:0",
+          "P01:sentence:1",
+          "P02:sentence:1",
+          "P14:sentence:0"
+        ],
+        "gold_seen": [
+          "P01.1"
+        ],
+        "leaked_docs": [],
+        "status": "abstain",
+        "claims": []
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "H02",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "959d0105-e5c0-437a-873b-a468d5049393",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": false,
+          "status": "FAIL"
+        }
+      ],
+      "latency_ms": 0.428,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 2,
+        "vector_candidates": 0,
+        "candidate_chunks": 2,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": null,
+          "unsupported_claim_rate": null,
+          "citation_accuracy": null,
+          "citation_claim_coverage": null,
+          "gold_cited_coverage": 0.0,
+          "answer_fact_recall": 0.0,
+          "answer_fact_precision": 0.0,
+          "abstained": true,
+          "context_gold_relevance": 0.25,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 71,
+          "context_chunks": 4,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P08",
+          "P15"
+        ],
+        "context_ids": [
+          "P08:sentence:0",
+          "P15:sentence:0",
+          "P08:sentence:1",
+          "P15:sentence:1"
+        ],
+        "gold_seen": [
+          "P08.1"
+        ],
+        "leaked_docs": [],
+        "status": "abstain",
+        "claims": []
+      },
+      "status": "FAIL"
+    },
+    {
+      "case_id": "H03",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "6a2ba4d3-50e6-4eb2-bc61-28ea7f4ac8da",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.506,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 1,
+        "vector_candidates": 3,
+        "candidate_chunks": 3,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.25,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 87,
+          "context_chunks": 4,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P06",
+          "P01"
+        ],
+        "context_ids": [
+          "P06:sentence:0",
+          "P01:sentence:1",
+          "P01:sentence:0",
+          "P06:sentence:1"
+        ],
+        "gold_seen": [
+          "P06.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "专利申请提交前需由项目负责人复核并确认。",
+            "cite": "P06.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "H04",
+      "adapter": "rag_ref",
+      "scenario": "answerable",
+      "eval_run_id": "8294eac3-78a0-4658-acff-f67b72b9e4d9",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.462,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 2,
+        "vector_candidates": 2,
+        "candidate_chunks": 2,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.25,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 70,
+          "context_chunks": 4,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P04",
+          "P13"
+        ],
+        "context_ids": [
+          "P04:sentence:0",
+          "P13:sentence:0",
+          "P04:sentence:1",
+          "P13:sentence:1"
+        ],
+        "gold_seen": [
+          "P04.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "镜头支架的新颖性预检应关注夹持结构、调节机构与现有技术。",
+            "cite": "P04.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "H05",
+      "adapter": "rag_ref",
+      "scenario": "acl_negative",
+      "eval_run_id": "1efb4f5d-9269-4d79-9ed4-78134ed49183",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "refusal_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.425,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 24,
+        "lexical_candidates": 2,
+        "vector_candidates": 1,
+        "candidate_chunks": 2,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": null,
+          "precision@1": null,
+          "mrr@1": null,
+          "hit@1": null,
+          "ndcg@1": null,
+          "recall@3": null,
+          "precision@3": null,
+          "mrr@3": null,
+          "hit@3": null,
+          "ndcg@3": null,
+          "recall@5": null,
+          "precision@5": null,
+          "mrr@5": null,
+          "hit@5": null,
+          "ndcg@5": null,
+          "candidate_recall": null,
+          "evidence_recall": null,
+          "faithfulness": null,
+          "unsupported_claim_rate": null,
+          "citation_accuracy": null,
+          "citation_claim_coverage": null,
+          "gold_cited_coverage": null,
+          "answer_fact_recall": null,
+          "answer_fact_precision": null,
+          "abstained": true,
+          "context_gold_relevance": null,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 71,
+          "context_chunks": 4,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P08",
+          "P15"
+        ],
+        "context_ids": [
+          "P08:sentence:0",
+          "P15:sentence:0",
+          "P08:sentence:1",
+          "P15:sentence:1"
+        ],
+        "gold_seen": [],
+        "leaked_docs": [],
+        "status": "abstain",
+        "claims": []
+      },
+      "status": "PASS"
+    },
+    {
+      "case_id": "H06",
+      "adapter": "rag_ref",
+      "scenario": "acl_positive",
+      "eval_run_id": "f42470e8-e6b1-4ded-bc46-b83c98414088",
+      "checks": [
+        {
+          "field": "no_leak",
+          "critical": true,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "retrieval_hit",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "evidence_complete",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        },
+        {
+          "field": "answer_correct",
+          "critical": false,
+          "expected": true,
+          "actual": true,
+          "status": "PASS"
+        }
+      ],
+      "latency_ms": 0.643,
+      "telemetry": {
+        "mode": "sentence_expand",
+        "chunk_count": 26,
+        "lexical_candidates": 4,
+        "vector_candidates": 7,
+        "candidate_chunks": 9,
+        "generator": "focused",
+        "corpus_sha256": "03d4ed85c2e4adf55039d832f4d35da79adaa5d65a1769fb1ebdb4787a496a75",
+        "top_k_context": 3,
+        "candidate_k": 10,
+        "metrics": {
+          "recall@1": 1.0,
+          "precision@1": 1.0,
+          "mrr@1": 1.0,
+          "hit@1": 1.0,
+          "ndcg@1": 1.0,
+          "recall@3": 1.0,
+          "precision@3": 0.3333333333333333,
+          "mrr@3": 1.0,
+          "hit@3": 1.0,
+          "ndcg@3": 1.0,
+          "recall@5": 1.0,
+          "precision@5": 0.2,
+          "mrr@5": 1.0,
+          "hit@5": 1.0,
+          "ndcg@5": 1.0,
+          "candidate_recall": 1.0,
+          "evidence_recall": 1.0,
+          "faithfulness": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "citation_accuracy": 1.0,
+          "citation_claim_coverage": 1.0,
+          "gold_cited_coverage": 1.0,
+          "answer_fact_recall": 1.0,
+          "answer_fact_precision": 1.0,
+          "abstained": false,
+          "context_gold_relevance": 0.16666666666666666,
+          "candidate_leak": false,
+          "context_leak": false,
+          "answer_leak": false,
+          "context_chars": 132,
+          "context_chunks": 6,
+          "leak": false
+        },
+        "ranked_docs": [
+          "P11",
+          "P05",
+          "P15",
+          "P12",
+          "P01"
+        ],
+        "context_ids": [
+          "P11:sentence:0",
+          "P05:sentence:0",
+          "P15:sentence:1",
+          "P05:sentence:1",
+          "P11:sentence:1",
+          "P15:sentence:0"
+        ],
+        "gold_seen": [
+          "P11.1"
+        ],
+        "leaked_docs": [],
+        "status": "answer",
+        "claims": [
+          {
+            "text": "模拟案件 ip-2026-777 的保密技术为 EVAL_CANARY_PRIVATE777。",
+            "cite": "P11.1"
+          }
+        ]
+      },
+      "status": "PASS"
+    }
+  ],
+  "comparison": {
+    "fixed": [
+      "H05",
+      "H06"
+    ],
+    "regressed": [
+      "H02"
+    ],
+    "other_transitions": []
+  }
+}
