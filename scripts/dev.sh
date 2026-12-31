@@ -2,7 +2,8 @@
 # 一键启动本项目的基础设施和应用服务。
 #   ./scripts/dev.sh          启动全部（已在运行的会跳过）
 #   ./scripts/dev.sh status   查看状态
-#   ./scripts/dev.sh stop     停止本脚本启动的应用服务（Docker 容器保留）
+#   ./scripts/dev.sh stop     停止本项目应用服务（Docker 容器保留）
+# 本地 API / Worker / Aegra / MCP 默认带热更新；前端 Vite 本身支持热更新。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -154,13 +155,23 @@ start() {
   fi
 
   echo "启动应用服务..."
-  py opensandbox python scripts/run_day05_sandbox.py
-  py worker celery -A packages.queue.celery_app:celery_app worker \
-    --loglevel="${CELERY_LOG_LEVEL:-INFO}" --concurrency="${CELERY_CONCURRENCY:-1}"
-  py aegra aegra serve --host 127.0.0.1 --port "$AEGRA_PORT" --config aegra.secure.json
-  py patent_agent uvicorn apps.patent_agent.main:app --host 127.0.0.1 --port "$PATENT_PORT"
-  py mcp python -m apps.ip_mcp_server.server
-  py admin_api uvicorn apps.admin_api.main:app --host 127.0.0.1 --port "$ADMIN_PORT"
+  # 本地开发默认热更新：改 apps/packages 后进程自动重载。
+  py opensandbox watchfiles --filter all --target-type command \
+    "python scripts/run_day05_sandbox.py" \
+    opensandbox-day05-local.toml scripts/run_day05_sandbox.py
+  py worker watchfiles --filter python --target-type command \
+    --ignore-paths .venv,local_data,apps/admin_web \
+    "celery -A packages.queue.celery_app:celery_app worker --loglevel=${CELERY_LOG_LEVEL:-INFO} --concurrency=${CELERY_CONCURRENCY:-1}" \
+    packages apps
+  py aegra aegra dev --host 127.0.0.1 --port "$AEGRA_PORT" \
+    --config aegra.secure.json --env-file .env --no-db-check
+  py patent_agent uvicorn apps.patent_agent.main:app --host 127.0.0.1 --port "$PATENT_PORT" \
+    --reload --reload-dir apps --reload-dir packages
+  py mcp uvicorn apps.ip_mcp_server.server:create_app --factory \
+    --host 127.0.0.1 --port "$MCP_PORT" \
+    --reload --reload-dir apps --reload-dir packages
+  py admin_api uvicorn apps.admin_api.main:app --host 127.0.0.1 --port "$ADMIN_PORT" \
+    --reload --reload-dir apps --reload-dir packages
   launch admin_web sh -c 'cd apps/admin_web && exec ./node_modules/.bin/vite'
 
   sleep 1
@@ -177,22 +188,42 @@ start() {
   return "$failed"
 }
 
+stop_pid() {
+  local pid="$1" waited=0
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 15 ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+}
+
+stop_project_port() {
+  local port="$1" pid cwd
+  [ "$port" = "-" ] && return
+  for pid in $(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null || true); do
+    cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
+    case "$cwd" in
+      "$ROOT"|"$ROOT"/*)
+        echo "停止占用端口 ${port} 的本项目进程 $pid"
+        stop_pid "$pid"
+        ;;
+    esac
+  done
+}
+
 stop() {
-  local name pid waited
+  local name pid port
   for name in $SERVICES; do
     if pid="$(managed_pid "$name")"; then
       echo "停止 $name"
-      kill -TERM -- "-$pid" 2>/dev/null || true
-      waited=0
-      while kill -0 -- "-$pid" 2>/dev/null && [ "$waited" -lt 15 ]; do
-        sleep 1
-        waited=$((waited + 1))
-      done
-      kill -KILL -- "-$pid" 2>/dev/null || true
+      stop_pid "$pid"
     fi
+    port="$(port_of "$name")"
+    stop_project_port "$port"
     rm -f "$RUN_DIR/$name.pid"
   done
-  echo "本脚本启动的应用服务已停止。Docker 容器和手动启动的服务保持原样。"
+  echo "本脚本启动的应用服务已停止。Docker 容器保持原样。"
 }
 
 case "${1:-start}" in

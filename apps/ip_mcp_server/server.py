@@ -281,6 +281,11 @@ async def get_case_review(
         }
 
 
+def create_app():
+    """给 uvicorn --reload 用的 ASGI 工厂，路径仍是 /mcp。"""
+    return mcp.streamable_http_app()
+
+
 if __name__ == "__main__":
 
     mcp.run(
