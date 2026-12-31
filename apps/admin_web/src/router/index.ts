@@ -54,24 +54,36 @@ import {
               import('../views/KnowledgeCenter.vue'),
           },
 
+          { path: 'iam', redirect: '/catalog/users' },
+          { path: 'agents', redirect: '/catalog/agents' },
+          { path: 'catalog', redirect: '/catalog/agents' },
           {
-            path: 'iam',
-            component: () =>
-              import('../views/IamCenter.vue'),
-            meta: {
-              requiresIam: true,
-            },
+            path: 'catalog/agents',
+            component: () => import('../views/AgentCenter.vue'),
+            meta: { requiresIam: true },
           },
-        
           {
-            path: 'agents',
-            component: () =>
-              import('../views/AgentCenter.vue'),
-            meta: {
-              requiresIam: true,
-            },
+            path: 'catalog/mcp',
+            component: () => import('../views/McpCatalog.vue'),
+            meta: { requiresIam: true },
           },
-        
+          {
+            path: 'catalog/skills',
+            component: () => import('../views/SkillCatalog.vue'),
+            meta: { requiresIam: true },
+          },
+          {
+            path: 'catalog/menus',
+            component: () => import('../views/MenuCenter.vue'),
+            meta: { requiresIam: true },
+          },
+          ...(['users', 'roles', 'permissions', 'audits'] as const).map(section => ({
+            path: 'catalog/' + section,
+            component: () => import('../views/IamCenter.vue'),
+            props: { section },
+            meta: { requiresIam: true },
+          })),
+
           {
             path: 'reviews',
             component: () =>

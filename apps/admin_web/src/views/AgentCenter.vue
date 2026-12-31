@@ -1,59 +1,28 @@
 <script setup lang="ts">
-import {
-  computed,
-  onMounted,
-  ref,
-} from 'vue'
-
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-
-import { ElMessage } from 'element-plus'
-
-import {
-  getAgentsApi,
-  invokeAgentApi,
-  getMcpCatalogApi,
-  type McpCatalogGroup,
-} from '../api/agents'
-
-import type {
-  AgentInfo,
-  AgentInvokeResult,
-} from '../types'
-
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { getAgentsApi, invokeAgentApi } from '../api/agents'
+import { listManagedAgents, listAgentTemplates, createManagedAgent, updateManagedAgent,
+  disableManagedAgent, type ManagedAgentInfo, type AgentTemplate } from '../api/catalog'
+import type { AgentInvokeResult } from '../types'
 const router = useRouter()
-
-const agents = ref<AgentInfo[]>([])
-
+const agents = ref<ManagedAgentInfo[]>([])
+const runnable = ref(new Set<string>())
+const templates = ref<AgentTemplate[]>([])
 const keyword = ref('')
-const mcpGroups = ref<McpCatalogGroup[]>([])
-const mcpLoading = ref(false)
-const mcpError = ref(false)
-async function loadMcp() {
-  mcpLoading.value = true
-  mcpError.value = false
-  try { mcpGroups.value = (await getMcpCatalogApi()).items }
-  catch { mcpGroups.value = []; mcpError.value = true }
-  finally { mcpLoading.value = false }
-}
-
+const statusFilter = ref('all')
 const loading = ref(false)
-
+const loadError = ref(false)
+const saving = ref(false)
 const running = ref(false)
-
 const drawerVisible = ref(false)
-
-const currentAgent = ref<AgentInfo | null>(null)
-
+const currentAgent = ref<ManagedAgentInfo | null>(null)
 const inputText = ref('')
-
 const result = ref<AgentInvokeResult | null>(null)
-
-const supportedAgents = new Set([
-  'secure-review',
-  'patent-planner',
-])
-
+const editorVisible = ref(false)
+const editingId = ref('')
+const form = ref({ name: '', description: '', template_id: '' })
 const departmentAgents = new Set([
   'hr-onboarding-pack',
   'hr-probation-pack',
@@ -81,225 +50,147 @@ const departmentAgents = new Set([
   'cs-sla-run',
 ])
 
+
 const filteredAgents = computed(() => {
-  const value = keyword.value
-    .trim()
-    .toLowerCase()
-
-  return agents.value.filter((agent) =>
-    [
-      agent.id,
-      agent.name,
-      agent.description,
-      agent.capability,
-    ].some((text) =>
-      text.toLowerCase().includes(value),
-    ),
-  )
+  const q = keyword.value.trim().toLowerCase()
+  return agents.value.filter(a => [a.id, a.name, a.description, a.capability].some(v => v.toLowerCase().includes(q))
+    && (statusFilter.value === 'all' || a.enabled === (statusFilter.value === 'enabled')))
 })
-
-const isPatent = computed(
-  () => currentAgent.value?.id === 'patent-planner',
-)
-
-const isDepartment = computed(
-  () => departmentAgents.has(currentAgent.value?.id || ''),
-)
-
-function canRun(agentId: string) {
-  return supportedAgents.has(agentId) || departmentAgents.has(agentId)
-}
-
+const effectiveId = computed(() => currentAgent.value?.template_id || currentAgent.value?.id || '')
+const isPatent = computed(() => effectiveId.value === 'patent-planner')
+const isDepartment = computed(() => departmentAgents.has(effectiveId.value))
 async function loadAgents() {
   loading.value = true
-
+  loadError.value = false
   try {
-    const data = await getAgentsApi()
-
-    agents.value = data.items
-  } catch {
-    agents.value = []
-  } finally {
-    loading.value = false
-  }
+    const [items, choices] = await Promise.all([listManagedAgents(), listAgentTemplates()])
+    agents.value = items
+    templates.value = choices
+    try {
+      runnable.value = new Set((await getAgentsApi()).items.map(a => a.id))
+    } catch { runnable.value = new Set() }
+  } catch { loadError.value = true }
+  finally { loading.value = false }
 }
-
-function openAgent(agent: AgentInfo) {
+function openEditor(agent?: ManagedAgentInfo) {
+  editingId.value = agent?.id || ''
+  form.value = { name: agent?.name || '', description: agent?.description || '', template_id: agent?.template_id || '' }
+  editorVisible.value = true
+}
+async function saveAgent() {
+  const name = form.value.name.trim()
+  if (!name || (!editingId.value && !form.value.template_id)) {
+    ElMessage.warning('请填写名称并选择模板')
+    return
+  }
+  saving.value = true
+  try {
+    if (editingId.value) await updateManagedAgent(editingId.value, { name, description: form.value.description.trim() })
+    else await createManagedAgent({ ...form.value, name, description: form.value.description.trim() })
+    editorVisible.value = false
+    ElMessage.success('Agent 已保存')
+    await loadAgents()
+  } finally { saving.value = false }
+}
+async function changeStatus(agent: ManagedAgentInfo) {
+  try {
+    await ElMessageBox.confirm(agent.enabled ? '停用后将无法调用，历史记录会保留，之后可以恢复。' : '恢复后将重新检查模板授权。', agent.enabled ? '删除 Agent' : '恢复 Agent', { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' })
+  } catch { return }
+  if (agent.enabled) await disableManagedAgent(agent.id)
+  else await updateManagedAgent(agent.id, { enabled: true })
+  ElMessage.success(agent.enabled ? 'Agent 已停用' : 'Agent 已恢复')
+  await loadAgents()
+}
+function openAgent(agent: ManagedAgentInfo) {
   if (running.value) return
-
   currentAgent.value = agent
-
   result.value = null
-
   inputText.value = ''
-
   drawerVisible.value = true
 }
-
 async function runAgent() {
-  if (
-    running.value ||
-    !currentAgent.value
-  ) {
-    return
-  }
-
+  if (running.value || !currentAgent.value) return
   const text = inputText.value.trim()
-
-  if (!text) {
-    ElMessage.warning('请填写业务参数')
-    return
-  }
-
+  if (!text) { ElMessage.warning('请填写业务参数'); return }
   running.value = true
-
   result.value = null
-
   try {
-    result.value = await invokeAgentApi(
-      currentAgent.value.id,
-      {
-        input: isPatent.value
-          ? { topic: text }
-          : isDepartment.value
-            ? { case_id: text }
-            : { review_id: text },
-
-        language: 'zh-CN',
-      },
-    )
-
-    if (result.value.status === 'waiting_input') {
-      ElMessage.success(
-        isDepartment.value
-          ? '材料包已做好，等待人工确认'
-          : '工作流已进入人工审批',
-      )
-    } else if (
-      isDepartment.value &&
-      result.value.output.outcome === 'stopped'
-    ) {
-      ElMessage.warning('这次没有办完，已停下来')
-    } else {
-      ElMessage.success('Agent 执行完成')
-    }
-  } catch {
-    // 请求层统一显示错误
-  } finally {
-    running.value = false
-  }
+    result.value = await invokeAgentApi(currentAgent.value.id, {
+      input: isPatent.value ? { topic: text } : isDepartment.value ? { case_id: text } : { review_id: text },
+      language: 'zh-CN',
+    })
+    if (result.value.status === 'waiting_input') ElMessage.success('工作流等待人工确认')
+    else ElMessage.success('Agent 执行完成')
+  } finally { running.value = false }
 }
-
-function openReviews() {
-  drawerVisible.value = false
-  void router.push('/reviews')
-}
-
-onMounted(() => { void loadAgents(); void loadMcp() })
+function openReviews() { drawerVisible.value = false; void router.push('/reviews') }
+onMounted(() => { void loadAgents() })
 </script>
 
 <template>
   <section class="page">
     <div class="toolbar">
       <div>
-        <h1 class="page-title">
-          Agent 中心
-        </h1>
-
-        <p class="page-description">
-          当前工作空间已授权的智能体
-        </p>
+        <h1 class="page-title">Agent 中心</h1>
+        <p class="page-description">管理当前租户的 Agent、模板与运行入口</p>
       </div>
-
-      <el-button
-        :loading="loading"
-        @click="loadAgents(); loadMcp()"
-      >
-        刷新列表
-      </el-button>
-    </div>
-
-    <div class="panel toolbar">
-      <el-input
-        v-model="keyword"
-        clearable
-        placeholder="搜索 Agent 名称、编号或能力"
-        style="max-width: 380px"
-      />
-
-      <span class="count">
-        共 {{ filteredAgents.length }} 个 Agent
-      </span>
-    </div>
-
-    <div
-      v-loading="loading"
-      class="agent-grid"
-    >
-      <article
-        v-for="agent in filteredAgents"
-        :key="agent.id"
-        class="panel agent-card"
-      >
-        <div class="card-header">
-          <div class="agent-icon">
-            {{ agent.name.slice(0, 1) }}
-          </div>
-
-          <el-tag type="info">
-            v{{ agent.version }}
-          </el-tag>
-        </div>
-
-        <h3>{{ agent.name }}</h3>
-
-        <p class="description">
-          {{ agent.description }}
-        </p>
-
-        <div class="capability">
-          {{ agent.capability }}
-        </div>
-
-        <div class="card-footer">
-          <span>{{ agent.id }}</span>
-
-          <el-button
-            type="primary"
-            :disabled="!canRun(agent.id)"
-            @click="openAgent(agent)"
-          >
-            {{
-              canRun(agent.id)
-                ? '发起任务'
-                : '待接入表单'
-            }}
-          </el-button>
-        </div>
-      </article>
-    </div>
-
-    <el-empty
-      v-if="!loading && !filteredAgents.length"
-      description="暂无可用 Agent"
-    />
-
-    <div class="panel mcp-panel" v-loading="mcpLoading">
-      <h2>MCP 工具目录</h2>
-      <p v-if="mcpError">工具目录连接失败，请刷新重试。</p>
-      <p v-else-if="!mcpLoading && !mcpGroups.length">当前账号没有 MCP 工具权限。</p>
-      <div v-for="group in mcpGroups" :key="group.agent_id" class="mcp-group">
-        <strong>{{ group.agent_id }}</strong>
-        <el-tag :type="group.status === 'available' ? 'success' : 'warning'">
-          {{ group.status === 'available' ? '已发现' : '服务不可用' }}
-        </el-tag>
-        <el-table v-if="group.tools.length" :data="group.tools" size="small" style="width: 100%">
-          <el-table-column prop="name" label="工具" min-width="190" />
-          <el-table-column prop="description" label="用途" min-width="220" />
-        </el-table>
+      <div class="actions">
+        <el-button :loading="loading" @click="loadAgents">刷新</el-button>
+        <el-button type="primary" @click="openEditor()">添加 Agent</el-button>
       </div>
     </div>
-
+    <div class="panel catalog-panel">
+      <div class="catalog-tools">
+        <el-input v-model="keyword" clearable placeholder="搜索名称、编号或能力" style="max-width: 320px" />
+        <el-select v-model="statusFilter" style="width: 125px">
+          <el-option label="全部状态" value="all" />
+          <el-option label="已启用" value="enabled" />
+          <el-option label="已停用" value="disabled" />
+        </el-select>
+        <span class="count">共 {{ filteredAgents.length }} 条</span>
+      </div>
+      <el-alert v-if="loadError" title="列表加载失败，请刷新重试" type="error" :closable="false" />
+      <el-table v-loading="loading" :data="filteredAgents" row-key="id" stripe size="small" empty-text="暂无匹配的 Agent">
+        <el-table-column label="Agent" min-width="210">
+          <template #default="{ row }">
+            <strong class="agent-name">{{ row.name }}</strong>
+            <div class="identifier">{{ row.id }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="description" label="描述" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="capability" label="能力" min-width="125" show-overflow-tooltip />
+        <el-table-column label="类型" width="100">
+          <template #default="{ row }"><el-tag size="small" effect="plain">{{ row.managed ? '自建' : '内置' }}</el-tag></template>
+        </el-table-column>
+        <el-table-column label="状态" width="90">
+          <template #default="{ row }"><el-tag size="small" :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '启用' : '停用' }}</el-tag></template>
+        </el-table-column>
+        <el-table-column label="操作" width="205" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" :disabled="!runnable.has(row.id)" @click="openAgent(row)">运行</el-button>
+            <template v-if="row.managed">
+              <el-button link type="primary" @click="openEditor(row)">编辑</el-button>
+              <el-button link :type="row.enabled ? 'danger' : 'primary'" @click="changeStatus(row)">{{ row.enabled ? '删除' : '恢复' }}</el-button>
+            </template>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+    <el-dialog v-model="editorVisible" :title="editingId ? '编辑 Agent' : '添加 Agent'" width="min(480px, 94vw)">
+      <el-form label-position="top">
+        <el-form-item label="名称" required><el-input v-model="form.name" maxlength="200" /></el-form-item>
+        <el-form-item v-if="!editingId" label="执行模板" required>
+          <el-select v-model="form.template_id" placeholder="选择已授权模板" style="width: 100%">
+            <el-option v-for="t in templates" :key="t.id" :label="t.name" :value="t.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="描述"><el-input v-model="form.description" type="textarea" :rows="3" maxlength="1000" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editorVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="saveAgent">保存</el-button>
+      </template>
+    </el-dialog>
     <el-drawer
       v-model="drawerVisible"
       :title="currentAgent?.name"
@@ -403,77 +294,12 @@ onMounted(() => { void loadAgents(); void loadMcp() })
     </el-drawer>
   </section>
 </template>
-
 <style scoped>
-.mcp-panel { margin-top: 24px; padding: 20px; }
-.mcp-group { margin-top: 16px; }
-.mcp-group > .el-tag { margin-left: 8px; }
-.agent-grid {
-  display: grid;
-  grid-template-columns:
-    repeat(auto-fit, minmax(min(310px, 100%), 1fr));
-  gap: 20px;
-}
-
-.agent-card {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  transition: border-color 0.2s;
-}
-
-.agent-card:hover {
-  border-color: #8ba8ff;
-}
-
-.agent-icon {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  color: #315de9;
-  background: #edf2ff;
-  font-size: 20px;
-  border-radius: 12px;
-}
-
-.card-header,
-.card-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-
-.card-footer {
-  border-top: 1px solid #edf0f5;
-  padding-top: 18px;
-  font-size: 12px;
-  color: #64748b;
-}
-
-.description {
-  font-size: 14px;
-  color: #64748b;
-  line-height: 1.75;
-  flex: 1;
-}
-
-.capability {
-  font-family: monospace;
-  color: #315de9;
-  font-size: 13px;
-}
-
-.count,
-.thread-id {
-  color: #64748b;
-  font-size: 13px;
-}
-
-.thread-id {
-  line-height: 1.8;
-  margin-top: 20px;
-  overflow-wrap: anywhere;
-}
+.catalog-panel { padding: 16px; }
+.catalog-tools, .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.catalog-tools { margin-bottom: 16px; }
+.count, .identifier, .thread-id { color: #64748b; font-size: 12px; }
+.agent-name { color: #25324a; font-weight: 600; }
+.identifier { margin-top: 3px; overflow-wrap: anywhere; }
+.thread-id { line-height: 1.8; margin-top: 20px; overflow-wrap: anywhere; }
 </style>

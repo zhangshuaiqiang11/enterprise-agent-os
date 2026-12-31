@@ -520,7 +520,7 @@ async def ask(
     # =============================================
 
     cap = min(
-        700 if schema is Plan else 96,
+        700,
         max(
             0,
             tokens["limit"] - estimate,
@@ -608,7 +608,10 @@ async def ask(
     # 7. 校验结构化结果
     # =============================================
 
-    return schema.model_validate_json(result.choices[0].message.content or "")
+    choice = result.choices[0]
+    if choice.finish_reason == "length":
+        raise InvalidPlan("model_output_truncated")
+    return schema.model_validate_json(choice.message.content or "")
 
 
 # =====================================================
@@ -1161,6 +1164,9 @@ async def execute(
     # 14. 汇总业务输出
     # =================================================
 
+    if not await emit("summary", "summary.start", "running"):
+        return
+    summary_started = perf_counter()
     lines = [f"{name} · {value}" for name, value in outputs.items()]
 
     lines += [f"{name} 失败 · {value}" for name, value in errors.items()]
@@ -1170,6 +1176,8 @@ async def execute(
     ]
 
     total = elapsed()
+    message = f"只读建议 · {status} · 调度 {total} ms\n" + "\n".join(lines)
+    summary_ms = round((perf_counter() - summary_started) * 1000, 1)
 
     await emit(
         "summary",
@@ -1180,5 +1188,6 @@ async def execute(
         errors=errors,
         skipped=skipped,
         wall_ms=total,
-        message=(f"只读建议 · {status} · 调度 {total} ms\n" + "\n".join(lines)),
+        summary_ms=summary_ms,
+        message=message,
     )

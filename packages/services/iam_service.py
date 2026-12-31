@@ -8,10 +8,13 @@ from packages.database.models import (
     Permission,
     Role,
     RolePermission,
+    TenantRolePermissionOverride,
     User,
     UserRole,
 )
 from packages.services.user_service import Principal
+from packages.repositories.role_permissions import effective_role_permissions
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 LOCKED_ADMIN_ROLE = "iam_admin"
 LOCKED_ADMIN_PERMISSION = "iam:manage"
@@ -80,17 +83,7 @@ class IamService:
                 )
             ).all()
         )
-        rp_rows = list(
-            (
-                await self.db.execute(
-                    select(RolePermission.role_code, RolePermission.permission_code)
-                )
-            ).all()
-        )
-
-        role_perms: dict[str, set[str]] = {}
-        for role_code, perm_code in rp_rows:
-            role_perms.setdefault(role_code, set()).add(perm_code)
+        role_perms = await effective_role_permissions(self.db, actor.tenant_id)
 
         user_roles: dict[str, list[str]] = {}
         for uid, role_code in ur_rows:
@@ -132,6 +125,10 @@ class IamService:
         role = await self.db.scalar(select(Role).where(Role.code == role_code))
         if role is None:
             raise IamServiceError("ROLE_NOT_FOUND", f"角色 {role_code} 不存在。", 404)
+
+        permissions = await effective_role_permissions(self.db, actor.tenant_id)
+        if not permissions.get(role.code, set()).issubset(set(actor.permissions)):
+            raise IamServiceError("ROLE_ESCALATION_DENIED", "不能授予超出当前账号权限的角色。", 403)
 
         existing = await self.db.scalar(
             select(UserRole).where(
@@ -178,6 +175,15 @@ class IamService:
                 409,
             )
 
+        if target.id == actor.user_id:
+            effective = await effective_role_permissions(self.db, actor.tenant_id)
+            if LOCKED_ADMIN_PERMISSION in effective.get(role_code, set()):
+                raise IamServiceError(
+                    "SELF_LOCKOUT_DENIED",
+                    "不能撤销自己持有管理权限的角色，避免管理控制台锁死。",
+                    409,
+                )
+
         existing = await self.db.scalar(
             select(UserRole).where(
                 UserRole.user_id == target.id,
@@ -204,16 +210,7 @@ class IamService:
         permissions = list(
             (await self.db.scalars(select(Permission).order_by(Permission.code.asc()))).all()
         )
-        rp_rows = list(
-            (
-                await self.db.execute(
-                    select(RolePermission.role_code, RolePermission.permission_code)
-                )
-            ).all()
-        )
-        rp_map: dict[str, list[str]] = {}
-        for rc, pc in rp_rows:
-            rp_map.setdefault(rc, []).append(pc)
+        rp_map = await effective_role_permissions(self.db, actor.tenant_id)
 
         return {
             "roles": [
@@ -227,77 +224,43 @@ class IamService:
             "permissions": [{"code": p.code, "name": p.name} for p in permissions],
         }
 
-    async def grant_role_permission(
-        self,
-        actor: Principal,
-        role_code: str,
-        permission_code: str,
-        request_id: str,
+    async def _set_role_permission(
+        self, actor: Principal, role_code: str, permission_code: str,
+        enabled: bool, request_id: str,
     ) -> dict:
         require_iam_admin(actor)
-        role = await self.db.scalar(select(Role).where(Role.code == role_code))
-        if role is None:
-            raise IamServiceError("ROLE_NOT_FOUND", f"角色 {role_code} 不存在。", 404)
-
-        perm = await self.db.scalar(
-            select(Permission).where(Permission.code == permission_code)
-        )
-        if perm is None:
-            raise IamServiceError("PERMISSION_NOT_FOUND", f"权限 {permission_code} 不存在。", 404)
-
-        existing = await self.db.scalar(
-            select(RolePermission).where(
-                RolePermission.role_code == role.code,
-                RolePermission.permission_code == perm.code,
+        if enabled and permission_code not in actor.permissions:
+            raise IamServiceError("PERMISSION_ESCALATION_DENIED", "不能授予当前账号没有的权限。", 403)
+        if not enabled and permission_code == LOCKED_ADMIN_PERMISSION and (
+            role_code == LOCKED_ADMIN_ROLE or role_code in actor.roles
+        ):
+            raise IamServiceError("LOCKED_PERMISSION", "不能移除自身角色的管理权限。", 409)
+        if await self.db.get(Role, role_code) is None:
+            raise IamServiceError("ROLE_NOT_FOUND", "角色不存在。", 404)
+        if await self.db.get(Permission, permission_code) is None:
+            raise IamServiceError("PERMISSION_NOT_FOUND", "权限不存在。", 404)
+        effective = await effective_role_permissions(self.db, actor.tenant_id)
+        if (permission_code in effective.get(role_code, set())) != enabled:
+            statement = pg_insert(TenantRolePermissionOverride).values(
+                tenant_id=actor.tenant_id, role_code=role_code,
+                permission_code=permission_code, enabled=enabled,
+            ).on_conflict_do_update(
+                index_elements=["tenant_id", "role_code", "permission_code"],
+                set_={"enabled": enabled},
             )
-        )
-        if existing is None:
-            self.db.add(RolePermission(role_code=role.code, permission_code=perm.code))
-            self._audit(
-                actor,
-                action="role.permission.grant",
-                target_type="role",
-                target_id=role.code,
-                detail={"permission_code": perm.code},
-                request_id=request_id,
-            )
+            await self.db.execute(statement)
+            self._audit(actor, "role.permission.grant" if enabled else "role.permission.revoke",
+                        "role", role_code, {"permission_code": permission_code}, request_id)
             await self.db.flush()
-        return {"role_code": role.code, "permission_code": perm.code}
+        return {"role_code": role_code, "permission_code": permission_code}
 
-    async def revoke_role_permission(
-        self,
-        actor: Principal,
-        role_code: str,
-        permission_code: str,
-        request_id: str,
-    ) -> None:
-        require_iam_admin(actor)
-        if role_code == LOCKED_ADMIN_ROLE and permission_code == LOCKED_ADMIN_PERMISSION:
-            raise IamServiceError(
-                "LOCKED_PERMISSION",
-                "不能移除 iam_admin 的 iam:manage 基础管理权限。",
-                409,
-            )
+    async def grant_role_permission(self, actor: Principal, role_code: str,
+                                    permission_code: str, request_id: str) -> dict:
+        return await self._set_role_permission(actor, role_code, permission_code, True, request_id)
 
-        existing = await self.db.scalar(
-            select(RolePermission).where(
-                RolePermission.role_code == role_code,
-                RolePermission.permission_code == permission_code,
-            )
-        )
-        if existing is None:
-            raise IamServiceError("ASSIGNMENT_NOT_FOUND", "该角色未包含此权限。", 404)
-
-        await self.db.delete(existing)
-        self._audit(
-            actor,
-            action="role.permission.revoke",
-            target_type="role",
-            target_id=role_code,
-            detail={"permission_code": permission_code},
-            request_id=request_id,
-        )
-        await self.db.flush()
+    async def revoke_role_permission(self, actor: Principal, role_code: str,
+                                     permission_code: str, request_id: str) -> None:
+        await self._set_role_permission(actor, role_code, permission_code, False, request_id)
 
     async def list_audits(self, actor: Principal, limit: int = 50) -> list[dict]:
         require_iam_admin(actor)

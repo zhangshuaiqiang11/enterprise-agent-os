@@ -536,7 +536,7 @@ const {
             :messages="visibleTurns"
             :total="turns.length"
             :thinking="thinking"
-            :steps="run?.status === 'running' ? liveSteps : []"
+            :steps="liveSteps"
             :run-id="run?.id"
             :rev="run?.rev"
             :is-plan="graphId === 'plan'"

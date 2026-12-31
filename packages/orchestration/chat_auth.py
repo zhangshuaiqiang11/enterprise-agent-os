@@ -5,6 +5,7 @@ from packages.database.session import SessionLocal
 from packages.department_agents.cases import CASES
 from packages.repositories.agent_repository import AgentRepository
 from packages.repositories.department_case_repository import DepartmentCaseRepository
+from packages.orchestration.chat_progress import progress_step
 
 
 QUOTE_ANALYSIS_PERMISSIONS = frozenset(
@@ -33,11 +34,12 @@ def auth_meta(layers: list[dict], **extra) -> dict:
 
 
 async def tenant_has_agent(user, agent_id: str) -> bool:
-    async with SessionLocal() as db:
-        agents = await AgentRepository(db).list_enabled(
-            tenant_id=user.tenant_id,
-            agent_id=agent_id,
-        )
+    with progress_step("config", "读取租户能力配置"):
+        async with SessionLocal() as db:
+            agents = await AgentRepository(db).list_enabled(
+                tenant_id=user.tenant_id,
+                agent_id=agent_id,
+            )
     return bool(agents)
 
 

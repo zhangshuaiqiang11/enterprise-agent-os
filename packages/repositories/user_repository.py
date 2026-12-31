@@ -2,6 +2,8 @@ from sqlalchemy import select
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.repositories.role_permissions import effective_role_permissions
+
 from packages.database.models import (
     User,
     Tenant,
@@ -55,16 +57,13 @@ class UserRepository:
 
     async def get_permissions(self, user_id: str) -> list[str]:
 
-        statement = (
-            select(RolePermission.permission_code)
-            .join(UserRole, RolePermission.role_code == UserRole.role_code)
-            .where(UserRole.user_id == user_id)
-            .distinct()
-        )
+        tenant_id = await self.db.scalar(select(User.tenant_id).where(User.id == user_id))
+        if tenant_id is None:
+            return []
+        roles = await self.get_roles(user_id)
+        permissions = await effective_role_permissions(self.db, tenant_id)
+        return sorted({permission for role in roles for permission in permissions.get(role, set())})
 
-        result = await self.db.scalars(statement)
-
-        return list(result)
 
     async def get_review(self, review_id: str, tenant_id: str) -> ReviewTask | None:
 

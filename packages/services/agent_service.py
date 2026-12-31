@@ -160,7 +160,7 @@ class AgentService:
                 detail="Agent invocation denied",
             )
 
-        if agent.id == "secure-review":
+        if agent.id == "secure-review" or agent.binding == "alias-secure-review":
 
             review_id = request.input.get("review_id")
 

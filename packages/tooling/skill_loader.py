@@ -11,6 +11,7 @@ from packages.registry.ai_registry import (
 from packages.services.user_service import Principal
 
 from packages.tooling.policy import allowed_skills
+from packages.orchestration.chat_progress import progress_step
 
 SKILL_CATALOG = {
     "quote-brief": {
@@ -74,76 +75,77 @@ class SkillLoader:
         if not version:
             raise ValueError("Explicit skill version required")
 
-        token = await self.registry._get_token()
+        with progress_step("config", "读取 Skill 配置"):
+            token = await self.registry._get_token()
 
-        url = f"{self.registry.base_url}" "/nacos/v3/client/ai/skills"
+            url = f"{self.registry.base_url}" "/nacos/v3/client/ai/skills"
 
-        buffer = bytearray()
+            buffer = bytearray()
 
-        async with self.registry.client.stream(
-            "GET",
-            url,
-            params={
-                "namespaceId": self.registry.namespace,
+            async with self.registry.client.stream(
+                "GET",
+                url,
+                params={
+                    "namespaceId": self.registry.namespace,
+                    "name": name,
+                    "version": version,
+                },
+                headers={
+                    "Authorization": f"Bearer {token}",
+                },
+                timeout=10,
+            ) as response:
+
+                if response.status_code != 200:
+
+                    raise RegistryError(f"Skill download HTTP " f"{response.status_code}")
+
+                async for chunk in response.aiter_bytes():
+
+                    buffer.extend(chunk)
+
+                    if len(buffer) > 1024 * 1024:
+
+                        raise ValueError("Skill package too large")
+
+            with ZipFile(BytesIO(buffer)) as archive:
+
+                entries = [entry for entry in archive.infolist() if not entry.is_dir()]
+
+                if len(entries) != 1:
+
+                    raise ValueError("Unexpected skill package contents")
+
+                entry = entries[0]
+
+                allowed_paths = {
+                    "SKILL.md",
+                    f"{name}/SKILL.md",
+                }
+
+                if entry.filename not in allowed_paths:
+
+                    raise ValueError("Unexpected skill file path")
+
+                if entry.file_size > 64 * 1024:
+
+                    raise ValueError("Skill content too large")
+
+                content = archive.read(entry)
+
+            digest = sha256(content).hexdigest()
+
+            trusted_path = SKILL_CATALOG[name]["trusted_file"]
+
+            trusted_digest = sha256(trusted_path.read_bytes()).hexdigest()
+
+            if digest != trusted_digest:
+
+                raise ValueError("Skill content digest mismatch")
+
+            return {
                 "name": name,
                 "version": version,
-            },
-            headers={
-                "Authorization": f"Bearer {token}",
-            },
-            timeout=10,
-        ) as response:
-
-            if response.status_code != 200:
-
-                raise RegistryError(f"Skill download HTTP " f"{response.status_code}")
-
-            async for chunk in response.aiter_bytes():
-
-                buffer.extend(chunk)
-
-                if len(buffer) > 1024 * 1024:
-
-                    raise ValueError("Skill package too large")
-
-        with ZipFile(BytesIO(buffer)) as archive:
-
-            entries = [entry for entry in archive.infolist() if not entry.is_dir()]
-
-            if len(entries) != 1:
-
-                raise ValueError("Unexpected skill package contents")
-
-            entry = entries[0]
-
-            allowed_paths = {
-                "SKILL.md",
-                f"{name}/SKILL.md",
+                "sha256": digest,
+                "instructions": content.decode("utf-8"),
             }
-
-            if entry.filename not in allowed_paths:
-
-                raise ValueError("Unexpected skill file path")
-
-            if entry.file_size > 64 * 1024:
-
-                raise ValueError("Skill content too large")
-
-            content = archive.read(entry)
-
-        digest = sha256(content).hexdigest()
-
-        trusted_path = SKILL_CATALOG[name]["trusted_file"]
-
-        trusted_digest = sha256(trusted_path.read_bytes()).hexdigest()
-
-        if digest != trusted_digest:
-
-            raise ValueError("Skill content digest mismatch")
-
-        return {
-            "name": name,
-            "version": version,
-            "sha256": digest,
-            "instructions": content.decode("utf-8"),
-        }

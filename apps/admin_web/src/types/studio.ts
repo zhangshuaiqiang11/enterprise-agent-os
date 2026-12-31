@@ -56,8 +56,12 @@ export type Interrupt = {
 };
 
 export type ChatStep = {
+  id?: string;
   label: string;
-  state: "done" | "active" | "failed" | "skipped" | "waiting" | "partial" | "denied" | "cancelled";
+  state: "done" | "active" | "failed" | "skipped" | "waiting" | "partial" | "denied" | "cancelled" | "unknown";
+  elapsedMs?: number;
+  startedAt?: number;
+  depth?: number;
 };
 
 export type ChatMessage = {
@@ -70,5 +74,6 @@ export type ChatMessage = {
   time: string;
   at: string;
   steps?: ChatStep[];
+  live?: boolean;
   hidden?: boolean;
 };

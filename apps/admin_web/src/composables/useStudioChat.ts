@@ -8,12 +8,14 @@ import type { ReviewTaskItem } from "../api/reviews";
 
 import type {
   ChatMessage,
+  ChatStep,
   Interrupt,
   InterruptOption,
   Point,
   Row,
   Run,
 } from "../types/studio";
+import { applyChatProgress, savedChatProgress } from "../utils/chatProgress";
 
 import {
   ago,
@@ -153,6 +155,7 @@ export function useStudioChat(deps: Deps) {
     reply: string;
     replyAt: string;
     name: string;
+    steps: ChatStep[];
     failed?: boolean;
   };
 
@@ -175,7 +178,7 @@ export function useStudioChat(deps: Deps) {
   }
 
   function beginFlight(key: string, text: string, name = "智能对话") {
-    if (flights.value[key]) {
+    if (flights.value[key] && !flights.value[key].failed) {
       return false;
     }
 
@@ -185,6 +188,7 @@ export function useStudioChat(deps: Deps) {
       reply: "",
       replyAt: "",
       name,
+      steps: [],
     };
 
     return true;
@@ -197,6 +201,11 @@ export function useStudioChat(deps: Deps) {
       flight.reply += delta;
       flight.replyAt ||= new Date().toISOString();
     }
+  }
+
+  function updateFlightProgress(key: string, event: unknown) {
+    const flight = flights.value[key];
+    if (flight) flight.steps = applyChatProgress(flight.steps, event);
   }
 
   function endFlight(key: string) {
@@ -213,6 +222,8 @@ export function useStudioChat(deps: Deps) {
     flight.reply = reply;
     flight.replyAt = new Date().toISOString();
     flight.failed = true;
+    flight.steps = flight.steps.map(step => step.state === "active"
+      ? { id: step.id, label: step.label, depth: step.depth, state: "unknown" } : step);
   }
 
   const chatFlying = computed(() => {
@@ -247,6 +258,8 @@ export function useStudioChat(deps: Deps) {
         body: flight.reply,
         time: "刚刚",
         at: flight.replyAt,
+        steps: flight.steps,
+        live: !flight.failed,
       });
     }
 
@@ -700,7 +713,8 @@ export function useStudioChat(deps: Deps) {
 
       if (event.kind === "chat.reply") {
         const answer = String(event.snapshot?.answer || r.state.answer || "");
-        const steps = stepsOf(bucket, false);
+        const steps = Array.isArray(event.snapshot?.progress)
+          ? savedChatProgress(event.snapshot.progress) : stepsOf(bucket, false);
         out.push({
           id: "event-" + event.seq,
           evidence: evidence(r, bucket, event),
@@ -867,9 +881,11 @@ export function useStudioChat(deps: Deps) {
   });
 
   const liveSteps = computed(() => {
+    const flight = flights.value[deps.active.value];
+    if (flight) return flight.steps;
     const r = run.value;
 
-    if (!r) {
+    if (!r || r.status !== "running") {
       return [];
     }
 
@@ -935,7 +951,7 @@ export function useStudioChat(deps: Deps) {
       })),
     ...list.value.map((row) =>
       flights.value[row.id]
-        ? { ...row, name: graphLabel(row.name), status: "running" }
+        ? { ...row, name: graphLabel(row.name), status: flights.value[row.id].failed ? "failed" : "running" }
         : { ...row, name: graphLabel(row.name) }
     ),
   ]);
@@ -1296,6 +1312,7 @@ export function useStudioChat(deps: Deps) {
     newFlightKey,
     beginFlight,
     appendFlight,
+    updateFlightProgress,
     endFlight,
     failFlight,
     indexRun,

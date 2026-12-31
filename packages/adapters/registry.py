@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from packages.adapters.managed_alias import TEMPLATES, ManagedAliasAdapter
 
 from packages.adapters.base import AgentAdapter
 
@@ -85,6 +86,11 @@ def resolve_binding(
     if required is None:
         return None
 
+    for template_id, (template_protocol, alias_binding) in TEMPLATES.items():
+        if protocol == template_protocol and binding == alias_binding and re.fullmatch(r"managed-[0-9a-f]{32}", agent_id):
+            original = BINDINGS["aegra-secure-review" if template_id == "secure-review" else "http-patent-planner"]
+            return AdapterBinding(agent_id, protocol, ManagedAliasAdapter(agent_id, original.adapter), original.required_permissions)
+
     if is_review_template(
         agent_id,
         protocol,
@@ -169,6 +175,10 @@ def get_required_permissions(
     protocol: str,
     binding: str,
 ) -> frozenset[str] | None:
+
+    for template_id, (template_protocol, alias_binding) in TEMPLATES.items():
+        if protocol == template_protocol and binding == alias_binding and re.fullmatch(r"managed-[0-9a-f]{32}", agent_id):
+            return BINDINGS["aegra-secure-review" if template_id == "secure-review" else "http-patent-planner"].required_permissions
 
     if is_review_template(
         agent_id,

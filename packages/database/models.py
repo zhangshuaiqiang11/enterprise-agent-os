@@ -158,6 +158,7 @@ class QuoteGrant(Base):
 class DepartmentCaseGrant(Base):
 
     __tablename__ = "department_case_grants"
+    __table_args__ = (Index("ix_iam_department_case_grants_user_id", "user_id"),)
 
     tenant_id: Mapped[str] = mapped_column(
         ForeignKey("iam.tenants.id"), primary_key=True
@@ -664,3 +665,25 @@ class FileRecord(Base):
             name="ck_file_records_status",
         ),
     )
+
+
+class ManagedAgent(Base):
+    __tablename__ = "managed_agents"
+    agent_id: Mapped[str] = mapped_column(ForeignKey("iam.agents.id"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id"), index=True)
+    template_id: Mapped[str] = mapped_column(String(100))
+
+
+class NavigationPreference(Base):
+    __tablename__ = "navigation_preferences"
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id"), primary_key=True)
+    settings: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
+class TenantRolePermissionOverride(Base):
+    """A tenant's explicit grant or denial over the shared role baseline."""
+    __tablename__ = "tenant_role_permission_overrides"
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id"), primary_key=True)
+    role_code: Mapped[str] = mapped_column(ForeignKey("iam.roles.code"), primary_key=True)
+    permission_code: Mapped[str] = mapped_column(ForeignKey("iam.permissions.code"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)

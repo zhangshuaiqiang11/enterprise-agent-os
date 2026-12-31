@@ -21,6 +21,7 @@ from packages.registry.ai_registry import (
 )
 
 from packages.services.user_service import Principal
+from packages.orchestration.chat_progress import progress_step
 
 logger = logging.getLogger(__name__)
 
@@ -53,10 +54,11 @@ class ConfiguredReviewAdapter(AgentAdapter):
 
         try:
 
-            loaded = await self.registry.load_review_spec(
-                name=self.agent_id,
-                version=self.version,
-            )
+            with progress_step("config", "读取 Agent 配置"):
+                loaded = await self.registry.load_review_spec(
+                    name=self.agent_id,
+                    version=self.version,
+                )
 
         except RegistryError:
 

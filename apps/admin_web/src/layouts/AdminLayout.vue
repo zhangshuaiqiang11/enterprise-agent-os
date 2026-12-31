@@ -1,20 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { useRoute, useRouter } from 'vue-router'
 
-import {
-  Grid,
-  Checked,
-  FolderOpened,
-  Collection,
-  Key,
-  SwitchButton,
-  Fold,
-  Expand,
-} from '@element-plus/icons-vue'
-
+import { SwitchButton, Fold, Expand } from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
+import { getNavigation, type MenuNode } from '../api/catalog'
+import { defaultNavigation, visibleNavigation } from '../utils/navigationTree'
+import NavigationItem from '../components/navigation/NavigationItem.vue'
 
 import {
   accountName,
@@ -30,6 +23,34 @@ const router = useRouter()
 const route = useRoute()
 
 const collapsed = ref(false)
+const menuSettings = ref<MenuNode[]>(defaultNavigation())
+const entries = computed(() => visibleNavigation(menuSettings.value, auth.canManageIam, auth.canReview))
+const selectedId = ref('')
+watch([() => route.path, menuSettings], () => {
+  if (!menuSettings.value.some(node => node.id === selectedId.value && node.path === route.path)) {
+    selectedId.value = menuSettings.value.find(node => node.path === route.path)?.id || ''
+  }
+}, { immediate: true })
+function selectNavigation(index: string) {
+  if (!index.startsWith('nav-')) return
+  const node = menuSettings.value.find(item => item.id === index.slice(4))
+  if (!node?.path) return
+  selectedId.value = node.id
+  void router.push(node.path)
+}
+const openGroups = computed(() => {
+  const byId = new Map(menuSettings.value.map(item => [item.id, item]))
+  let item = menuSettings.value.find(node => node.id === selectedId.value)
+  const groups: string[] = []
+  while (item?.parent_id && groups.length < 3) {
+    groups.push('group-' + item.parent_id)
+    item = byId.get(item.parent_id)
+  }
+  return groups
+})
+async function refreshNavigation() {
+  try { menuSettings.value = (await getNavigation()).items } catch { /* Use the default navigation. */ }
+}
 
 let narrowNav: MediaQueryList | undefined
 
@@ -43,10 +64,13 @@ onMounted(() => {
   narrowNav = window.matchMedia('(max-width: 800px)')
   syncNav()
   narrowNav.addEventListener('change', syncNav)
+  window.addEventListener('navigation-changed', refreshNavigation)
+  void refreshNavigation()
 })
 
 onUnmounted(() => {
   narrowNav?.removeEventListener('change', syncNav)
+  window.removeEventListener('navigation-changed', refreshNavigation)
 })
 
 function logout() {
@@ -88,46 +112,9 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
         工作空间
       </div>
 
-      <el-menu
-        router
-        :collapse="collapsed"
-        :default-active="route.path"
-        style="border-right: none"
-      >
-        <el-menu-item index="/studio">
-          <el-icon><Grid /></el-icon>
-          <template #title>工作台</template>
-        </el-menu-item>
-
-        <el-menu-item
-          v-if="auth.canReview"
-          index="/reviews"
-        >
-          <el-icon><Checked /></el-icon>
-          <template #title>审批中心</template>
-        </el-menu-item>
-        <el-menu-item index="/files">
-          <el-icon><FolderOpened /></el-icon>
-          <template #title>文件与附件</template>
-        </el-menu-item>
-        <el-menu-item index="/knowledge">
-          <el-icon><Collection /></el-icon>
-          <template #title>数据与知识库</template>
-        </el-menu-item>
-        <el-menu-item
-          v-if="auth.canManageIam"
-          index="/iam"
-        >
-          <el-icon><Key /></el-icon>
-          <template #title>权限管理</template>
-        </el-menu-item>
-        <el-menu-item
-          v-if="auth.canManageIam"
-          index="/agents"
-        >
-          <el-icon><Grid /></el-icon>
-          <template #title>能力目录</template>
-        </el-menu-item>
+      <el-menu :collapse="collapsed" :default-active="selectedId ? 'nav-' + selectedId : ''"
+        :default-openeds="openGroups" style="border-right: none" @select="selectNavigation">
+        <NavigationItem v-for="entry in entries" :key="entry.id" :node="entry" />
       </el-menu>
     </aside>
 

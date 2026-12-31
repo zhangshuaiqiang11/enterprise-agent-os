@@ -80,7 +80,7 @@ review-001
 搜索百科 distributed computing
 ```
 
-审批编号命中后实际调用授权 MCP 查询；多个待审流程先选择，明确确认才执行原审批管道。短确认必须绑定当前会话上一轮真实待审 Thread，不会把模型生成的 ID 当作批准对象。外部搜索只接受用户主动提交的公开词，要求 `web:search` 权限；外部结果不进入后续模型指令上下文。管理员可在 Agent 中心查看当前身份的真实 MCP 工具目录。Exa 官方远程 MCP、GitHub 及 Wikipedia 公共 API 的失败不会伪装成搜索成功。
+审批编号命中后实际调用授权 MCP 查询；多个待审流程先选择，明确确认才执行原审批管道。短确认必须绑定当前会话上一轮真实待审 Thread，不会把模型生成的 ID 当作批准对象。外部搜索只接受用户主动提交的公开词，要求 `web:search` 权限；外部结果不进入后续模型指令上下文。管理员可在能力目录的 MCP 页面查看当前身份的真实工具目录。Exa 官方远程 MCP、GitHub 及 Wikipedia 公共 API 的失败不会伪装成搜索成功。
 
 配额（可继续按业务调优）：实际 Redis 原子化按分钟搜索 60/30/6、Studio LLM 24/18/12（全局/租户/个人），模型日请求预算 600/360/120；范围仅 Studio 与搜索，不等同全平台 Token/费用预算。
 
@@ -129,3 +129,29 @@ CI 在 `.github/workflows/day06-regression.yml` 执行单元/组件、独立 Pos
 - [部门 Agent 与业务单](docs/day06_department_agents.md)
 
 本地实验的报告和语料保存在 Git 忽略的 `local_data/experiments/`。参考实现、真实组件、真实模型和真实平台结果分开记账。发布需要完整独立留出数据、真实安全/压力/故障测试和业务验收，不允许用离线满分或小样本代替。
+
+## 能力目录与聊天执行
+
+工作台左侧「能力目录」下只有 Agent、MCP、Skill。用户管理、角色管理、权限管理、菜单管理、审计管理均为一级菜单。菜单管理支持创建一级、二级、三级菜单，编辑父级、关联已注册页面、调整顺序和显示状态。配置按租户保存，隐藏菜单不会授予或撤销 API 权限。Agent 中心用表格管理自建 Agent；创建时选择已授权的固定执行模板，删除会停用并保留审计，可恢复。内置模板只读。MCP 行展开可查看实际发现的工具描述和输入结构。Skill 页显示当前账号可访问的技能及可信文件指纹。
+
+角色权限修改按租户保存覆盖值，平台角色默认值保持不变。授权不能超出操作者现有权限，管理员不能撤销本人持有的管理角色。迁移版本为 `d06060000003`。
+
+普通聊天默认只选择一个意图。入职规划具有受限的 Planner、依赖图和并行子任务，部分路径使用离线模拟。完整的路由、并发条件、事件可见性与延迟说明见 [聊天与子 Agent 执行说明](docs/catalog_and_chat_execution.md)。
+
+## 聊天实时处理过程
+
+工作台对话实时展示实际经过的意图识别、能力配置读取、工具发现、MCP 调用、代理执行和结果汇总。每步显示状态与耗时，完成后可展开「处理过程」回看。入职规划通过独立运行事件流展示并行子代理。未执行的步骤不会显示，跨进程内部步骤目前只可观测调用边界。
+
+```bash
+uv run --env-file .env pytest tests/unit/test_chat_progress.py -q
+cd apps/admin_web
+node --experimental-strip-types --test tests/chat-progress.test.mjs
+```
+
+```bash
+uv run --env-file .env alembic upgrade head
+uv run --env-file .env pytest tests/integration/test_catalog_management.py tests/integration/test_tenant_role_permissions.py -q
+cd apps/admin_web
+npm run build
+node --test --test-force-exit tests/capability-management.test.mjs
+```

@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import time
+from contextlib import AsyncExitStack
 
 import httpx
 
@@ -63,6 +64,7 @@ from packages.orchestration.intent import (
     stream_chat_reply,
 )
 from packages.orchestration.chat_trace import chat_turn_records
+from packages.orchestration.chat_progress import ChatProgress, progress_step, stream_with_progress
 from packages.orchestration.chat_auth import (
     auth_meta,
     check_department,
@@ -2197,6 +2199,11 @@ async def answer_quote_chat(parsed, user, request: Request):
             )
             return reply, {**auth, "need_quote": True}
 
+        with progress_step("tool.discovery", "发现业务工具"):
+            available_tools = service.list_tools(user, chain)
+        if tool_name not in available_tools:
+            return "当前账号没有这项报价工具的调用权限。", {**auth, "allowed": False}
+
         resource = await service.inspect_resource(
             user=user,
             tool_name=tool_name,
@@ -2221,13 +2228,14 @@ async def answer_quote_chat(parsed, user, request: Request):
             )
 
         try:
-            data = await service.execute_tool(
-                user=user,
-                agent_chain=chain,
-                tool_name=tool_name,
-                quote_id=quote_id,
-                request_id=request_id,
-            )
+            with progress_step("tool.call", "调用报价工具"):
+                data = await service.execute_tool(
+                    user=user,
+                    agent_chain=chain,
+                    tool_name=tool_name,
+                    quote_id=quote_id,
+                    request_id=request_id,
+                )
         except HTTPException:
             if intent == "quote_cost":
                 return (
@@ -2374,11 +2382,14 @@ async def answer_department_chat(parsed, user):
         )
 
     try:
-        output = run_job(
-            agent_id=agent_id,
-            tenant_id=user.tenant_id,
-            case_id=case_id,
-        )
+        with progress_step("subagent", "执行部门子代理") as outcome:
+            output = run_job(
+                agent_id=agent_id,
+                tenant_id=user.tenant_id,
+                case_id=case_id,
+            )
+            if output["outcome"] == "stopped":
+                outcome["status"] = "failed"
     except CaseNotFound:
         denied = await check_department(user, agent_id, case_id)
         return (
@@ -2427,11 +2438,12 @@ async def answer_patent_chat(parsed, user):
 
     try:
         async with httpx.AsyncClient(timeout=50.0, trust_env=False) as client:
-            result = await HttpPatentAdapter().invoke(
-                client=client,
-                user=user,
-                request=InvokeRequest(input={"topic": topic[:2000]}),
-            )
+            with progress_step("subagent", "调用专利规划代理"):
+                result = await HttpPatentAdapter().invoke(
+                    client=client,
+                    user=user,
+                    request=InvokeRequest(input={"topic": topic[:2000]}),
+                )
     except Exception:
         logging.exception("Patent chat invoke failed")
         return (
@@ -2447,7 +2459,9 @@ async def _studio_mcp(user, agent, tool, args):
     from packages.tooling.client import connect_mcp, discover_tools, invoke_tool
     token = create_mcp_token(user, agent, lifetime_seconds=120)
     async with asyncio.timeout(35):
-        async with connect_mcp(token, timeout=32) as client:
+        async with AsyncExitStack() as stack:
+            with progress_step("mcp.connect", "连接 MCP"):
+                client = await stack.enter_async_context(connect_mcp(token, timeout=32))
             tools = await discover_tools(client)
             if tool not in {item.name for item in tools}:
                 raise PermissionError("MCP tool not advertised")
@@ -2662,6 +2676,7 @@ async def general_chat_stream(
 ):
     """SSE 版自由对话：先做意图识别（入职规划回 route 帧交给前端），再逐段推送 delta，结束时落库并回传指标。"""
     received = time.perf_counter()
+    progress = ChatProgress()
     history = await chat_history(body, user)
 
     def frame(data):
@@ -2673,19 +2688,30 @@ async def general_chat_stream(
         first = None
         try:
             # 意图识别放在流内：前端已先上屏用户消息并显示“正在思考”
-            parsed = await detect_intent(body.text, history, user_context=chat_user(user))
-            await attach_review_confirmation(body, user, parsed)
+            with progress_step("intent", "识别意图"):
+                parsed = await detect_intent(body.text, history, user_context=chat_user(user))
+                await attach_review_confirmation(body, user, parsed)
             if parsed["intent"] == "onboarding":
                 yield frame({"type": "route", "intent": parsed})
                 return
             if parsed["intent"] in {"quote_read", "quote_cost", "quote_analysis", "department_job", "patent", "review", "web_search"}:
-                reply, meta = await reply_chat(parsed, history, user, request)
+                with progress_step("business", "处理业务请求") as outcome:
+                    reply, meta = await reply_chat(parsed, history, user, request)
+                    if meta.get("allowed") is False:
+                        outcome["status"] = "denied"
+                    elif meta.get("outcome") == "stopped":
+                        outcome["status"] = "failed"
+                    elif any(meta.get(key) for key in ("need_case", "need_scope", "need_quote", "need_review")):
+                        outcome["status"] = "waiting"
                 parts.append(reply)
                 first = time.perf_counter()
                 yield frame({"type": "delta", "text": reply})
                 metrics = meta.setdefault("metrics", {})
                 metrics["e2e_first_token_ms"] = round((first - received) * 1000, 1)
-                title = None if body.run_id else (clip_title(body.text) if parsed["intent"] != "general_qa" else await generate_title(body.text, user_context=chat_user(user)))
+                with progress_step("result", "汇总结果"):
+                    title = None if body.run_id else clip_title(body.text)
+                    reply = "".join(parts)
+                meta["progress"] = progress.snapshot()
                 key = await save_chat(body, request, user, parsed, reply, meta, title)
                 yield frame(
                     {
@@ -2697,20 +2723,24 @@ async def general_chat_stream(
                     }
                 )
                 return
-            async for kind, value in stream_chat_reply(parsed, history, chat_user(user)):
-                if kind == "delta":
-                    if first is None:
-                        first = time.perf_counter()
-                    parts.append(value)
-                    yield frame({"type": "delta", "text": value})
-                else:
-                    meta = value
+            with progress_step("answer", "生成回答"):
+                async for kind, value in stream_chat_reply(parsed, history, chat_user(user)):
+                    if kind == "delta":
+                        if first is None:
+                            first = time.perf_counter()
+                        parts.append(value)
+                        yield frame({"type": "delta", "text": value})
+                    else:
+                        meta = value
             metrics = meta.setdefault("metrics", {})
             # 含意图识别、读历史等服务端开销的端到端首字延迟
             metrics["e2e_first_token_ms"] = round((first - received) * 1000, 1) if first else None
             # 回复已全部推送给前端；标题在其后生成，避免与回复抢网关并发名额
-            title = None if body.run_id else (clip_title(body.text) if parsed["intent"] != "general_qa" else await generate_title(body.text, user_context=chat_user(user)))
-            key = await save_chat(body, request, user, parsed, "".join(parts).strip(), meta, title)
+            with progress_step("result", "汇总结果"):
+                reply = "".join(parts).strip()
+                title = None if body.run_id else (clip_title(body.text) if parsed["intent"] != "general_qa" else await generate_title(body.text, user_context=chat_user(user)))
+            meta["progress"] = progress.snapshot()
+            key = await save_chat(body, request, user, parsed, reply, meta, title)
             yield frame(
                 {
                     "type": "done",
@@ -2727,7 +2757,7 @@ async def general_chat_stream(
             yield frame({"type": "error", "message": "对话生成失败，请稍后重试"})
 
     return StreamingResponse(
-        frames(),
+        stream_with_progress(frames(), progress, frame),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-store",
@@ -2830,6 +2860,7 @@ def write_chat_turn(r, parsed, reply, meta):
     r.doc["state"]["review_thread_id"] = None
     r.doc["state"]["review_choices"] = []
     r.doc["state"]["review_decision"] = None
+    r.doc["state"]["progress"] = None
     for item in chat_turn_records(parsed, reply, meta):
         event(
             r,
@@ -3711,6 +3742,7 @@ async def run10(
 
             raise RuntimeError("stopped")
 
+        started = time.perf_counter()
         try:
 
             out = decide10(t)
@@ -3722,6 +3754,7 @@ async def run10(
                 "agent.error",
                 "failed",
                 **meta,
+                ms=round((time.perf_counter() - started) * 1000, 1),
                 message=type(exc).__name__,
             )
 
@@ -3739,6 +3772,8 @@ async def run10(
             "completed",
         ):
 
+            await log(n, "agent.error", "failed", **meta,
+                      ms=round((time.perf_counter() - started) * 1000, 1), message="wrong_result")
             raise ValueError("wrong_result")
 
         await log(
@@ -3746,6 +3781,7 @@ async def run10(
             "agent.end",
             "completed",
             **meta,
+            ms=round((time.perf_counter() - started) * 1000, 1),
             output=out.output,
             message=json.dumps(
                 out.output,

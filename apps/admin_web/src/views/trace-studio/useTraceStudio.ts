@@ -393,6 +393,7 @@ export function useTraceStudio() {
     newFlightKey,
     beginFlight,
     appendFlight,
+    updateFlightProgress,
     endFlight,
     failFlight,
     indexRun,
@@ -815,7 +816,7 @@ export function useTraceStudio() {
         ? origin
         : "";
     // 已有会话用 run id；新对话服务端首轮还没有记录，先用临时 key 占位
-    const key = sameChatThread || newFlightKey();
+    const key = sameChatThread || (origin && isPending(origin) && hasFlight(origin) ? origin : newFlightKey());
     if (!beginFlight(key, text)) {
       ElMessage.warning("这个对话正在回复中，请稍候，或切换到其他对话继续提问。");
       return;
@@ -857,6 +858,7 @@ export function useTraceStudio() {
           const msg = JSON.parse(frame.slice(6));
           if (msg.type === "error") throw Error(msg.message);
           if (msg.type === "route") routed = true;
+          else if (msg.type === "progress") updateFlightProgress(key, msg.event);
           else if (msg.type === "delta") appendFlight(key, msg.text);
           else if (msg.type === "done") {
             id = msg.id;
@@ -902,15 +904,15 @@ export function useTraceStudio() {
       endFlight(key);
       await history();
     } catch (error) {
-      endFlight(key);
+      const message = error instanceof Error ? error.message : "请求失败，请稍后重试";
+      failFlight(key, message);
       if (active.value === key) {
-        // 回到空白新对话，把原文放回输入框
-        if (!sameChatThread) active.value = "";
+        // 保留已收到的步骤和失败说明，原文可直接重试。
         if (!chatDraft.value.trim()) chatDraft.value = text;
       } else if (sameChatThread && !cache.read("draft:" + key)) {
         cache.write("draft:" + key, text);
       }
-      ElMessage.error(error instanceof Error ? error.message : "请求失败，请稍后重试");
+      ElMessage.error(message);
     }
   }
 

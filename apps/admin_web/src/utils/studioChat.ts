@@ -373,16 +373,18 @@ export function ago(value?: string) {
 export function stepsOf(events: Point[], running: boolean): ChatStep[] {
   const steps: ChatStep[] = [];
 
-  let last: ChatStep | undefined;
-
   for (const event of events) {
     if (!event.node) {
       continue;
     }
 
-    const label = stepLabel(event.node);
+    const isAgent = event.kind.startsWith("agent.");
+    const offline = isAgent && event.snapshot?.live === false;
+    const label = (isAgent ? "子代理 · " : "") + stepLabel(event.node) + (offline ? " · 离线演练" : "");
+    const id = event.node;
 
-    const phase = (event.snapshot?.frame as {phase?: string} | undefined)?.phase;
+    const frame = event.snapshot?.frame as { phase?: string; ms?: number; summary_ms?: number } | undefined;
+    const phase = frame?.phase;
     const status = phase || event.status;
     const state: ChatStep["state"] =
       event.kind === "agent.skip" || status === "skipped" ? "skipped" :
@@ -391,20 +393,18 @@ export function stepsOf(events: Point[], running: boolean): ChatStep[] {
       status === "partial" ? "partial" :
       status === "cancelled" ? "cancelled" :
       event.kind === "interrupt" || status.startsWith("waiting") || status === "pending" ? "waiting" :
-      phase === "running" && running ? "active" : "done";
-
-    last = steps.find((step) => step.label === label);
-
-    if (last) {
-      last.state = state;
-    } else {
-      last = { label, state };
-      steps.push(last);
-    }
-  }
-
-  if (running && last?.state === "done") {
-    last.state = "active";
+      (phase === "running" || event.kind === "agent.start") && running ? "active" : "done";
+    const duration = event.kind === "plan.end" ? frame?.summary_ms :
+      ["agent.end", "agent.error", "plan.ready", "plan.error"].includes(event.kind) ? frame?.ms : undefined;
+    const at = Date.parse(event.at);
+    const step: ChatStep = {
+      id, label, state,
+      ...(typeof duration === "number" && duration >= 0 ? { elapsedMs: duration } : {}),
+      ...(state === "active" && Number.isFinite(at) ? { startedAt: at } : {}),
+    };
+    const index = steps.findIndex(item => item.id === id);
+    if (index < 0) steps.push(step);
+    else steps[index] = step;
   }
 
   return steps;

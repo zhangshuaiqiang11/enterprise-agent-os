@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
 import type { ChatMessage, ChatStep, Evidence } from "../../types/studio";
 import { renderMarkdownSafe } from "../../utils/markdown";
+import { stepDuration } from "../../utils/chatProgress";
 
 const props = defineProps<{
   messages: ChatMessage[];
@@ -31,9 +32,23 @@ const stepText: Record<ChatStep["state"], string> = {
   partial: "部分完成",
   denied: "已拒绝",
   cancelled: "已取消",
+  unknown: "状态未知",
 };
 
 const stream = ref<HTMLElement>();
+const now = ref(Date.now());
+const hasActiveStep = computed(() => props.steps.some(step => step.state === "active") ||
+  props.messages.some(message => message.live && message.steps?.some(step => step.state === "active")));
+let clock: ReturnType<typeof setInterval> | undefined;
+watch(hasActiveStep, active => {
+  if (clock) clearInterval(clock);
+  clock = undefined;
+  if (active) {
+    now.value = Date.now();
+    clock = setInterval(() => { now.value = Date.now(); }, 250);
+  }
+}, { immediate: true });
+onUnmounted(() => { if (clock) clearInterval(clock); });
 
 let stick = true;
 
@@ -66,7 +81,7 @@ watch(
     props.messages.length,
     props.messages.at(-1)?.body,
     props.thinking,
-    props.steps.length,
+    props.steps.map(step => step.id + ":" + step.state).join("|"),
   ],
   () => {
     if (stick) {
@@ -150,13 +165,15 @@ defineExpose({ follow });
             {{ item.title === '本次记录' ? '查看引用依据' : '本轮执行路径' }}
             #{{ item.evidence.start }}<template v-if="item.evidence.start !== item.evidence.end">–{{ item.evidence.end }}</template> ↗
           </button>
-          <details v-if="item.steps?.length" class="chat-steps">
+          <details v-if="item.steps?.length" class="chat-steps" :open="item.live || undefined">
             <summary>处理过程 · {{ item.steps.length }} 步</summary>
 
             <ol>
-              <li v-for="step in item.steps" :key="step.label" :data-state="step.state">
+              <li v-for="step in item.steps" :key="step.id || step.label" :data-state="step.state"
+                :style="{ marginLeft: (step.depth || 0) * 12 + 'px' }">
                 {{ step.label }}
                 <small>{{ stepText[step.state] }}</small>
+                <time v-if="stepDuration(step, now)" aria-live="off">{{ stepDuration(step, now) }}</time>
               </li>
             </ol>
           </details>
@@ -173,9 +190,11 @@ defineExpose({ follow });
           </p>
 
           <ol v-if="steps.length" class="chat-steps-live">
-            <li v-for="step in steps" :key="step.label" :data-state="step.state">
+            <li v-for="step in steps" :key="step.id || step.label" :data-state="step.state"
+              :style="{ marginLeft: (step.depth || 0) * 12 + 'px' }">
               {{ step.label }}
               <small>{{ stepText[step.state] }}</small>
+              <time v-if="stepDuration(step, now)" aria-live="off">{{ stepDuration(step, now) }}</time>
             </li>
           </ol>
         </div>
@@ -438,6 +457,14 @@ defineExpose({ follow });
 .chat-steps li small,
 .chat-steps-live li small {
   margin-left: 6px;
+}
+
+.chat-steps time,
+.chat-steps-live time {
+  margin-left: 8px;
+  color: #64748b;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 li[data-state="active"] small {

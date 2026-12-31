@@ -14,6 +14,8 @@ from mcp.client.streamable_http import (
     streamable_http_client,
 )
 
+from packages.orchestration.chat_progress import progress_step
+
 load_dotenv()
 
 
@@ -50,9 +52,9 @@ async def discover_tools(
     client: ClientSession,
 ):
 
-    async with asyncio.timeout(10):
-
-        response = await client.list_tools()
+    with progress_step("tool.discovery", "发现 MCP 工具"):
+        async with asyncio.timeout(10):
+            response = await client.list_tools()
 
         return response.tools
 
@@ -64,18 +66,13 @@ async def invoke_tool(
     *, timeout: float = 15,
 ):
 
-    async with asyncio.timeout(timeout):
+    with progress_step("mcp.call", "调用 MCP 工具"):
+        async with asyncio.timeout(timeout):
+            result = await client.call_tool(name, arguments)
 
-        result = await client.call_tool(
-            name,
-            arguments,
-        )
-
-    if result.isError:
-
-        messages = [block.text for block in result.content if hasattr(block, "text")]
-
-        raise RuntimeError(" | ".join(messages) or "Tool execution failed")
+        if result.isError:
+            messages = [block.text for block in result.content if hasattr(block, "text")]
+            raise RuntimeError(" | ".join(messages) or "Tool execution failed")
 
     if result.structuredContent is not None:
         return result.structuredContent

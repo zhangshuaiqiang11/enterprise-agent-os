@@ -64,6 +64,8 @@ from apps.admin_api.routers.files import (
     router as files_router,
 )
 
+from apps.admin_api.routers.catalog_management import router as catalog_management_router
+
 from apps.admin_api.routers.iam import (
     router as iam_router,
 )
@@ -97,6 +99,7 @@ app.include_router(files_router)
 app.include_router(data_sources_router)
 app.include_router(knowledge_router)
 app.include_router(iam_router)
+app.include_router(catalog_management_router)
 register_request_middleware(app)
 
 
