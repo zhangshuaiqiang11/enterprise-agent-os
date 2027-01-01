@@ -675,6 +675,10 @@ async def visual_evidence(db, store, hits, versions):
 
 @router.post("/{base_id}/search")
 async def search(base_id: str, body: Query, db: DB, user: Actor, store: Store):
+    return await search_library(base_id, body, db, user, store)
+
+
+async def search_library(base_id, body, db, user, store, *, subject=None, person_field=None, field_overview=False):
     start = time.perf_counter()
     base = await get_base(db, user, base_id)
     policy_revision = base.revision
@@ -710,6 +714,12 @@ async def search(base_id: str, body: Query, db: DB, user: Actor, store: Store):
         raise HTTPException(413, "可见切片超过 4096 个，请拆分知识库或调整切分规则")
     if {r["document_id"]: r["version"] for r in rows} != versions:
         raise HTTPException(409, "可检索版本变化，请重试")
+    if subject:
+        from packages.knowledge.pipeline import subject_passages
+        rows = subject_passages(rows, subject)
+        if person_field:
+            from packages.knowledge.person_evidence import field_passages
+            rows = field_passages(rows, person_field)
     model = base.model
     vector_source = None
     if base.vector_store == "milvus" and body.mode != "keyword":
@@ -723,8 +733,17 @@ async def search(base_id: str, body: Query, db: DB, user: Actor, store: Store):
     await db.commit()  # Never retain a DB connection during embedding.
     prepared = time.perf_counter()
     try:
-        result = await asyncio.to_thread(pipeline.search, body.query, rows, model, body.top_k,
-                                         body.recall_k, body.mode, body.rerank, vector_source)
+        if subject and person_field and field_overview:
+            # The user asked for this field as a whole. Subject and section
+            # are the evidence filters; source wording need not repeat the question.
+            keys = ("document_id", "filename", "version", "index", "page", "text")
+            evidence = [{key: row[key] for key in keys} for row in rows[:body.top_k]]
+            result = {"hits": evidence, "candidates": evidence, "answer": "",
+                      "steps": [dict(name="按人物字段提取证据", ms=round((time.perf_counter()-prepared)*1000, 3),
+                                     detail=f"保留 {len(evidence)} 段与本轮问题对应的资料")]}
+        else:
+            result = await asyncio.to_thread(pipeline.search, body.query, rows, model, body.top_k,
+                                             body.recall_k, body.mode, body.rerank, vector_source)
     except milvus_store.MilvusUnavailable as exc:
         raise HTTPException(503, str(exc)) from None
     except ValueError as exc:

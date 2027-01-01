@@ -52,7 +52,7 @@ def pg():
             mp.setenv("PLATFORM_DB_USER", url.username)
             engine = create_engine(admin, hide_parameters=True)
             with engine.begin() as c:
-                tables = """tenants users roles permissions user_roles role_permissions quotes quote_grants
+                tables = """tenants users roles permissions user_roles role_permissions tenant_role_permission_overrides quotes quote_grants
                             asset_files data_sources data_source_grants data_source_events""".split()
                 Base.metadata.create_all(c, tables=[Base.metadata.tables["iam." + name] for name in tables])
                 c.execute(text("GRANT USAGE ON SCHEMA iam TO lab_app"))
@@ -176,6 +176,37 @@ async def test_api(lab):
     with admin.connect() as c:
         codes = set(c.execute(text("SELECT outcome FROM iam.query_events")).scalars())
         assert {"ok", "source_denied", "business_denied", "unsupported", "row_budget"} <= codes
+
+
+async def test_normal_chat_uses_the_authorized_database_service(lab, pg, monkeypatch):
+    from types import SimpleNamespace
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from apps.admin_api.routers import studio
+    from packages.database import session
+    from packages.governance import asset_runtime
+
+    _, db_url = pg
+    engine = create_async_engine(db_url, hide_parameters=True)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(session, "SessionLocal", sessions)
+    monkeypatch.setattr(asset_runtime, "SessionLocal", sessions)
+    try:
+        async with sessions() as db:
+            service = UserService(db)
+            alice = await service.get_principal("alice")
+            eve = await service.get_principal("eve")
+        request = SimpleNamespace(state=SimpleNamespace(request_id="studio-db-test"))
+        prompt = "只查数据库，统计我可见的报价总金额"
+        for actor, expected in ((alice, True), (eve, False)):
+            parsed = await studio.detect_chat_intent(prompt, [], actor)
+            assert parsed["source_plan"]["sources"] == ["database"]
+            answer, meta = await studio.reply_chat(parsed, [], actor, request)
+            if expected:
+                assert "2500.50" in answer and meta["live_result_only"] and meta["outcome"] == "completed"
+            else:
+                assert "2500.50" not in answer and meta["error_code"] == "DATABASE_SOURCE_UNAVAILABLE"
+    finally:
+        await engine.dispose()
 
 
 async def test_reader_and_budget(lab, monkeypatch):

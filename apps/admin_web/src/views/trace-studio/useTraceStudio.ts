@@ -851,6 +851,7 @@ export function useTraceStudio() {
       let buf = "";
       let id = "";
       let routed = false;
+      let streamedReply = "";
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -863,7 +864,10 @@ export function useTraceStudio() {
           if (msg.type === "error") throw Error(msg.message);
           if (msg.type === "route") routed = true;
           else if (msg.type === "progress") updateFlightProgress(key, msg.event);
-          else if (msg.type === "delta") appendFlight(key, msg.text);
+          else if (msg.type === "delta") {
+            appendFlight(key, msg.text);
+            streamedReply += msg.text;
+          }
           else if (msg.type === "done") {
             id = msg.id;
             if (import.meta.env.DEV) console.info("[Chat metrics]", msg.metrics);
@@ -899,6 +903,13 @@ export function useTraceStudio() {
             cache.write("last", id);
             link.value = "已结束";
             show(data);
+            // SQL results are delivered in the stream only. Keep the just-completed
+            // result visible in this window without putting it in the thread index.
+            const reply = run.value?.events.at(-1);
+            if (reply?.kind === "chat.reply" && reply.snapshot.live_result_only === true &&
+                reply.snapshot.raw_text === text.trim() && streamedReply) {
+              reply.snapshot.answer = streamedReply;
+            }
             if (carry) chatDraft.value = carry;
           }
         } catch {
@@ -1161,6 +1172,9 @@ export function useTraceStudio() {
         "raw_text",
         "intent_label",
         "intent_source",
+        "source_plan",
+        "source_results",
+        "database_trace_id",
         "slots",
         "layer",
         "allowed",

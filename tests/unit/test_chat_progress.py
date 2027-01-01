@@ -102,7 +102,7 @@ async def test_chat_stream_publishes_real_mcp_lifecycle_before_result(monkeypatc
         return "run-test"
 
     monkeypatch.setattr(studio, "chat_history", history)
-    monkeypatch.setattr(studio, "detect_intent", intent)
+    monkeypatch.setattr(studio, "detect_chat_intent", intent)
     monkeypatch.setattr(studio, "attach_review_confirmation", attach)
     monkeypatch.setattr(studio, "reply_chat", reply)
     monkeypatch.setattr(studio, "save_chat", save)

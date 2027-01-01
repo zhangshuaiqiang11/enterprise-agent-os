@@ -847,7 +847,7 @@ function selectThread(id: string) {
             </header>
 
             <dl v-for="field in step.fields" :key="field.key">
-              <dt>{{ field.key }}</dt>
+              <dt>{{ ({ source_plan: '资料来源计划', source_results: '各来源结果', database_trace_id: '数据库审计编号' } as Record<string, string>)[field.key] || field.key }}</dt>
               <dd>{{ field.value }}</dd>
             </dl>
           </section>

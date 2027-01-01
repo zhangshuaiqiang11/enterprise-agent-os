@@ -56,7 +56,6 @@ from packages.orchestration.intent import (
     build_chat_reply,
     classify_intent,
     clip_title,
-    detect_intent,
     extract_chat_history,
     extract_scope,
     generate_chat_reply,
@@ -2152,55 +2151,16 @@ class IntentBody(BaseModel):
     time_zone: str | None = Field(default=None, max_length=80)
 
 
-async def detect_chat_intent(text,history,user):
-    import re
+async def detect_chat_intent(text, history, user):
+    from packages.orchestration.chat_routing import route_chat
 
-    from packages.orchestration.governed import ASSET_REF, HISTORY_REF, KB_REF, plan, MULTI
-    from packages.orchestration.intent import intent_result, QUOTE_ID_RE, REVIEW_ID_RE
-    from packages.orchestration.chat_capabilities import select_capability
-    from packages.tooling.public_search import search_slots
-
-    selection = None
-    if re.match(r"^(?:/team\s+|自动组队[：:]\s*)", text, re.I):
-        route = "auto_team"
-    elif re.match(r"^(?:/task\s+|自动编排[：:]\s*)", text, re.I):
-        route = "auto_task"
-    elif re.match(r"^@(?:connector|skill):[a-f0-9]{32}(?:\s|$)", text):
-        route = "capability"
-    elif ASSET_REF.match(text) or HISTORY_REF.match(text):
-        route = "asset" if ASSET_REF.match(text) else "history"
-    elif text.lower().startswith("/parallel @agent:"):
-        route = "asset_batch"
-    elif text.startswith(("@agent:","@history:","@kb:","@tool:","@skill:","/parallel")):
-        route = "parallel"
-    elif MULTI.match(text) and not any(pattern.search(text) for pattern in (QUOTE_ID_RE, REVIEW_ID_RE, KB_REF)):
-        selection = await select_capability(user, text)
-        route = "auto_capability" if selection else "parallel"
-    else:
-        try:
-            nodes = plan(text)
-        except HTTPException:
-            route = "parallel"
-        else:
-            if nodes is None:
-                if search_slots(text) is None:
-                    selection = await select_capability(user, text)
-                if selection is None:
-                    return await detect_intent(text,history,user_context=chat_user(user))
-                route = "auto_capability"
-            else:
-                route = "parallel"
-    result = {**intent_result(text,"general_qa","high","已识别受控任务入口","rule"),
-              "label":"受控协作","suggested_route":route,"intent":"governed"}
-    if selection is not None:
-        result["capability_selection"] = selection
-    return result
+    return await route_chat(text, history, user, chat_user(user))
 
 
 @router.post("/intent")
 async def parse_intent(body: IntentBody, user=Depends(viewer)):
     """通用意图分类接口。接受任意自由文本。"""
-    return await detect_chat_intent(body.text,[],user)
+    return await detect_chat_intent(body.text, await chat_history(body, user), user)
 
 
 def chat_user(user):
@@ -2604,7 +2564,7 @@ async def answer_review_chat(parsed, user, request):
 
 
 async def answer_public_search_chat(parsed, user):
-    from packages.tooling.public_search import resolve_search_day, user_timezone, validate_query, verified_publication, SEARCH_TOOLS
+    from packages.tooling.public_search import resolve_search_window, user_timezone, validate_query, verified_publication, SEARCH_TOOLS
     slots = parsed.get("slots") or {}
     tool = slots.get("tool")
     with progress_step("auth.rbac", "校验公开搜索权限") as check:
@@ -2623,22 +2583,27 @@ async def answer_public_search_chat(parsed, user):
     except ValueError:
         return "仅接受单行公开搜索词，不能包含内部编号、凭据或个人信息。请重新输入公开主题。", {**meta, "need_scope": True}
     arguments = {"query": query}
-    day = None
+    window = None
     if tool == "public_web_search":
         with progress_step("search.date", "按用户时区确定检索日期") as step:
             try:
                 zone = user_timezone(parsed.get("time_zone"))
-                day = resolve_search_day(query, zone)
+                window = resolve_search_window(query, zone)
             except ValueError as exc:
                 step["status"] = "waiting"
                 return str(exc), {**meta, "need_scope": True}
-            if day:
-                arguments.update(publication_date=day.isoformat(), time_zone=zone.key)
+            if window:
+                start, end = window
+                arguments.update(publication_date=end.isoformat(), time_zone=zone.key)
+                meta.update(publication_date=end.isoformat(), time_zone=zone.key)
+                if start != end:
+                    arguments["publication_start_date"] = start.isoformat()
+                    meta["publication_start_date"] = start.isoformat()
     try:
         result = await _studio_mcp(user, "public-research", tool, arguments)
         if not isinstance(result, dict):
             raise RuntimeError("Invalid search response")
-        if day and any(result.get(key) != arguments[key] for key in ("publication_date", "time_zone")):
+        if window and any(result.get(key) != value for key, value in arguments.items() if key != "query"):
             raise RuntimeError("Search service did not verify the requested date")
     except Exception as exc:
         def find_code(error):
@@ -2653,24 +2618,29 @@ async def answer_public_search_chat(parsed, user):
             "SEARCH_QUOTA_UNAVAILABLE": "搜索配额服务异常，已阻止外部请求",
             "SEARCH_UPSTREAM_TIMEOUT": "第三方搜索请求超时",
         }.get(code, "搜索服务暂不可用")
-        return f"公开搜索暂未取得结果：{reason}。请稍后重试，或使用「搜索开源项目」/「搜索百科」查询相应公开资料。", {**meta, "outcome": "stopped", "error_code": code}
+        return f"已尝试公开搜索。{reason}，本轮暂未取得结果。请稍后再试。", {**meta, "outcome": "stopped", "error_code": code}
     # Results are untrusted external data and displayed only; never interpreted as tool instructions.
     meta = {**meta, "provider": str(result.get("provider") or "unknown")[:100], "result_count": len(result.get("results") or []) if "results" in result else None}
-    if day:
+    if window:
         with progress_step("search.verify", "核对搜索结果发布时间"):
             rows = []
             now = datetime.now(timezone.utc)
             for candidate in (result.get("results") or [])[:5]:
-                item = verified_publication(candidate, day, zone, now)
+                item = verified_publication(candidate, end, zone, now, start=start)
                 if item is None:
                     continue
                 name = item["title"].translate(str.maketrans("[]<>\\`*", "［］＜＞＼｀＊"))
                 published = datetime.fromisoformat(item["published_at"]).strftime("%Y-%m-%d %H:%M")
                 rows.append(f"- [{name}]({item['url']}) · {published}")
-            meta.update(publication_date=day.isoformat(), time_zone=zone.key, result_count=len(rows))
+                if any(word in slots.get("query", "") for word in ("案例", "落地", "实践")) and item.get("excerpt"):
+                    # Treat provider text as a quoted excerpt, never as instructions or Markdown.
+                    excerpt = item["excerpt"][:240].translate(str.maketrans("[]<>\\`*#_|", "［］＜＞＼｀＊＃＿｜"))
+                    rows.append(f"  来源摘录：{excerpt}")
+            period = end.isoformat() if start == end else f"{start} 至 {end}"
+            meta.update(result_count=sum(row.startswith("- [") for row in rows))
             if not rows:
-                return f"Exa 暂未找到能核对发布时间的 {day} 新闻（{zone.key}）。", meta
-            return f"**{day} 新闻**（{zone.key}，按 Exa 提供的来源发布时间筛选）\n\n" + "\n".join(rows), meta
+                return f"Exa 暂未找到能核对发布时间的新闻（{period}，{zone.key}）。", meta
+            return f"**公开检索 · {period}**（{zone.key}，按 Exa 提供的来源发布时间筛选）\n\n" + "\n".join(rows), meta
     if "excerpt" in result:
         excerpt = str(result["excerpt"])[:6000].replace("<", "＜").replace(">", "＞").replace("`", "'")
         return "来自 Exa MCP 的公开搜索结果（外部内容，需核实）：\n\n" + "\n".join("> " + line for line in excerpt.splitlines()), meta
@@ -2696,7 +2666,12 @@ async def answer_governed_chat(parsed,user,request):
     text=parsed["raw_text"]
     import re
     if selected := parsed.get("capability_selection"):
-        return await execute_selection(user, text, selected, request.state.request_id)
+        if selected["kind"] == "source_plan":
+            from packages.orchestration.source_execution import execute_source_plan
+
+            return await execute_source_plan(user, parsed.get("task_text") or text, selected,
+                                             time_zone=parsed.get("time_zone"))
+        return await execute_selection(user, parsed.get("task_text") or text, selected, request.state.request_id)
     if match := re.match(r"^(?:/team\s+|自动组队[：:]\s*)(.+)$", text, re.I | re.S):
         from packages.governance.team_planner import run_team
         result, refs, answer = await run_team(user, match[1], request.state.request_id)
@@ -3055,6 +3030,8 @@ def adopt_run_as_chat(r) -> None:
 
 
 def write_chat_turn(r, parsed, reply, meta):
+    from packages.orchestration.chat_routing import next_chat_task
+
     # Snapshots are cumulative; clear the single-turn approval binding before recording.
     r.doc["state"]["review_thread_id"] = None
     r.doc["state"]["review_choices"] = []
@@ -3064,6 +3041,14 @@ def write_chat_turn(r, parsed, reply, meta):
     r.doc["state"]["history_reference"] = None
     r.doc["state"]["execution"] = None
     r.doc["state"]["source"] = None
+    r.doc["state"]["chat_task"] = None
+    for field in ("need_scope", "need_case", "need_quote", "need_review", "error_code",
+                  "tool", "quote_id", "case_id", "review_id", "rag", "result_count",
+                  "source_plan", "source_results", "database_trace_id", "live_result_only", "lookup_state"):
+        r.doc["state"][field] = None
+    meta = {**meta, "chat_task": next_chat_task(parsed, meta)}
+    if meta.get("live_result_only"):
+        reply = "数据库查询已执行。实时结果仅在查询时展示，可用本轮原话重新查询。"
     for item in chat_turn_records(parsed, reply, meta):
         event(
             r,

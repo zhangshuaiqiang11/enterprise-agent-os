@@ -70,6 +70,33 @@ async def test_local_chat_gateway_bypasses_socks_and_explains_401(monkeypatch):
     assert meta["error_code"] == "MODEL_AUTH_REJECTED"
 
 
+@pytest.mark.asyncio
+async def test_model_can_route_unlisted_research_scope(monkeypatch):
+    fake_llm(monkeypatch, '{"intent":"web_search","confidence":"medium"}')
+    history = [{"role": "user", "content": "最近有哪些AI事件？"},
+               {"role": "assistant", "content": "请选择行业"}]
+    result = await detect_intent("测试自动化和质量工程", history)
+    assert result["intent"] == "web_search"
+    assert "AI" in result["slots"]["query"]
+    assert "测试自动化和质量工程" in result["slots"]["query"]
+    result = await detect_intent("真服了。问了半天都没有用。", history)
+    assert result["intent"] != "web_search"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("index", "confidence", "accepted"), [(0, "high", True), (9, "high", False),
+                                                               (True, "high", False), (0, "medium", False)])
+async def test_model_catalog_choice_must_point_to_an_authorized_candidate(monkeypatch, index, confidence, accepted):
+    fake_llm(monkeypatch, json.dumps({"intent": "catalog_capability", "confidence": confidence,
+                                    "capability_index": index, "arguments": {"quote_id": "quote-999"}}))
+    parsed = await detect_intent("把这段成果整理成简历条目", capability_catalog=[
+        {"kind": "skill", "name": "简历项目梳理", "description": "把项目素材变成简历条目"},
+    ])
+    assert ("capability_index" in parsed) is accepted
+    assert parsed["slots"] == {}
+    assert "quote-999" not in str(parsed)
+
+
 def test_workbench_keychain_never_replaces_remote_credentials(monkeypatch):
     from packages.security import workbench_gateway as gateway
 
@@ -117,6 +144,29 @@ async def test_detect_intent_uses_llm_semantics_not_keywords(monkeypatch):
     assert res["intent"] == "general_qa"
     assert res["source"] == "llm"
     assert res["raw_text"] == "再详细讲讲液冷方案的设计要点"
+
+
+@pytest.mark.asyncio
+async def test_semantic_web_search_uses_original_public_request(monkeypatch):
+    text = "放眼国际，挑几个值得留意的动向。"
+    fake_llm(monkeypatch, json.dumps({"intent": "web_search", "confidence": "medium",
+                                   "reason": "公开动态", "query": "这是模型新增的检索词"}))
+    parsed = await detect_intent(text)
+    assert parsed["intent"] == "web_search" and parsed["source"] == "llm"
+    assert parsed["confidence"] == "medium"
+    assert parsed["slots"] == {"tool": "public_web_search", "query": text}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,confidence", [
+    ("看看国际上我们的内部项目最近有什么进展", "high"),
+    ("你最近怎么样？", "high"),
+    ("放眼国际，挑几个值得留意的动向。", "low"),
+])
+async def test_model_cannot_authorize_unclear_or_private_egress(monkeypatch, text, confidence):
+    fake_llm(monkeypatch, json.dumps({"intent": "web_search", "confidence": confidence, "reason": "查最新消息"}))
+    parsed = await detect_intent(text)
+    assert parsed["intent"] != "web_search"
 
 
 @pytest.mark.unit

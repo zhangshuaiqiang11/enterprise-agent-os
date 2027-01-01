@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from packages.tooling.public_search_intent import TIME_REFERENCE, search_slots, validate_query
 
 EXA_URL = "https://mcp.exa.ai/mcp?tools=web_search_exa"
 SEARCH_TOOLS = {
@@ -17,41 +18,10 @@ SEARCH_TOOLS = {
     "public_repository_search": "github",
     "public_encyclopedia_search": "wiki",
 }
-_PREFIX = re.compile(r"^(?:请|帮我|请帮我)?\s*(公开搜索|网上搜索|联网搜索|上网搜索|在网上搜一下|在网上查一下|网上搜一下|网上查一下|搜索开源项目|搜索百科)\s*[：:]?\s*(.*?)\s*$", re.S)
-_NEWS_PREFIX = re.compile(r"^(?:请帮我|帮我|请|麻烦帮我)?\s*(?:搜索|查询|检索|搜|查|看看)(?:一下)?\s*(.+)$")
-_NEWS_TOPIC = re.compile(r"新闻|头条|时事|要闻|热点|大事件|大事|重大事件|发生了.{0,8}(?:什么|哪些).{0,8}(?:事|事件)")
-_RELATIVE_DAY = re.compile(r"今天|今日|今晨|今早|昨天|昨日")
-_PRIVATE = re.compile(
-    r"(?i)(?:review-|quote-|PAY-\d|sk-[a-z0-9]|bearer\s|api[_ -]?key|password|密码|密钥|令牌|身份证|内部成本|客户名单|私有记忆|内部文件|本(?:公司|部门|团队)|我们(?:的)?(?:公司|部门|团队)|公司内部|内部新闻|内网|知识库|我的简历|上传的|审批单|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\d[ -]?){11,})"
-)
-_MULTI_REQUEST = re.compile(r"(?:顺便|另外|再帮我|同时也)\s*(?:帮我)?(?:查|搜|看|办|核对|总结|汇总)")
 
 
 class PublicSearchRateLimited(RuntimeError):
     """The external search tool could not service this request within its quota."""
-
-
-def search_slots(text: str) -> dict | None:
-    text = text.strip()
-    match = _PREFIX.fullmatch(text)
-    if not match:
-        news = _NEWS_PREFIX.fullmatch(text)
-        query = news[1] if news else text
-        if (len(query) <= 300 and _NEWS_TOPIC.search(query) and _RELATIVE_DAY.search(query)
-                and (news or re.match(r"^(?:今天|今日|今晨|今早|昨天|昨日)", query))
-                and not re.search(r"怎么|如何|为什么|不要|不用|别搜|别查|或不|[;；]", query)):
-            return {"tool": "public_web_search", "query": query}
-        return None
-    provider = {"搜索开源项目": "github", "搜索百科": "wiki"}.get(match[1], "web")
-    tool = next(name for name, value in SEARCH_TOOLS.items() if value == provider)
-    return {"query": match[2], "tool": tool}
-
-
-def validate_query(query: str) -> str:
-    query = query.strip()
-    if not 1 <= len(query) <= 300 or "\n" in query or _PRIVATE.search(query) or _MULTI_REQUEST.search(query):
-        raise ValueError("仅允许不含内部编号、凭据、个人信息的单行公开搜索词")
-    return query
 
 
 def user_timezone(value: str | None = None) -> ZoneInfo:
@@ -61,15 +31,44 @@ def user_timezone(value: str | None = None) -> ZoneInfo:
         raise ValueError("时区须使用有效的 IANA 名称，例如 Asia/Shanghai") from exc
 
 
-def resolve_search_day(query: str, zone: ZoneInfo, now: datetime | None = None) -> date | None:
+def _day_count(text: str) -> int:
+    if text.isascii():
+        return int(text)
+    digits = "零一二三四五六七八九"
+    head, tens, tail = text.replace("两", "二").partition("十")
+    if not tens:
+        return digits.index(head)
+    return 10 * digits.index(head or "一") + digits.index(tail or "零")
+
+
+def resolve_search_window(query: str, zone: ZoneInfo, now: datetime | None = None) -> tuple[date, date] | None:
     local_day = (now or datetime.now(UTC)).astimezone(zone).date()
-    offset = {int(match in {"昨天", "昨日"}) for match in _RELATIVE_DAY.findall(query)}
-    if len(offset) > 1:
-        raise ValueError("请一次指定一个要核对的日期")
-    return local_day - timedelta(days=offset.pop()) if offset else None
+    yesterday = local_day - timedelta(days=1)
+    monday = local_day - timedelta(days=local_day.weekday())
+    fixed = {"today": (local_day, local_day), "yesterday": (yesterday, yesterday),
+             "this_week": (monday, local_day), "last_week": (monday - timedelta(days=7), monday - timedelta(days=1)),
+             "two_days": (yesterday, local_day), "recent": (local_day - timedelta(days=6), local_day),
+             "month": (local_day - timedelta(days=29), local_day)}
+    windows = set()
+    for match in TIME_REFERENCE.finditer(query):
+        if match.lastgroup == "days":
+            count = _day_count(match["count"])
+            if not 1 <= count <= 30:
+                raise ValueError("请将公开新闻检索范围限定在 1 至 30 天")
+            windows.add((local_day - timedelta(days=count - 1), local_day))
+        else:
+            windows.add(fixed[match.lastgroup])
+    if len(windows) > 1:
+        raise ValueError("请一次指定一个新闻发布时间范围")
+    return windows.pop() if windows else None
 
 
-def verified_publication(item: dict, day: date, zone: ZoneInfo, now: datetime) -> dict | None:
+def resolve_search_day(query: str, zone: ZoneInfo, now: datetime | None = None) -> date | None:
+    window = resolve_search_window(query, zone, now)
+    return window[1] if window and window[0] == window[1] else None
+
+
+def verified_publication(item: dict, day: date, zone: ZoneInfo, now: datetime, *, start: date | None = None) -> dict | None:
     try:
         title, url = item["title"], item["url"]
         if not isinstance(title, str) or not isinstance(url, str):
@@ -78,15 +77,18 @@ def verified_publication(item: dict, day: date, zone: ZoneInfo, now: datetime) -
         published = datetime.fromisoformat(item["published_at"])
         if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
                 or re.search(r"[\s<>\[\]()\\`\"\x00-\x1f]", url) or published.utcoffset() is None
-                or published.astimezone(zone).date() != day or published > now):
+                or not (start or day) <= published.astimezone(zone).date() <= day or published > now):
             return None
     except (KeyError, TypeError, ValueError, OverflowError):
         return None
-    return {"title": _plain(title, 180), "url": url,
-            "published_at": published.astimezone(zone).isoformat(timespec="seconds")}
+    result = {"title": _plain(title, 180), "url": url,
+              "published_at": published.astimezone(zone).isoformat(timespec="seconds")}
+    if isinstance(item.get("excerpt"), str) and (excerpt := _plain(item["excerpt"], 350)):
+        result["excerpt"] = excerpt
+    return result
 
 
-def dated_results(blocks: list[str], day: date, zone: ZoneInfo, now: datetime) -> list[dict]:
+def dated_results(blocks: list[str], day: date, zone: ZoneInfo, now: datetime, *, start: date | None = None) -> list[dict]:
     results = {}
     for block in blocks:
         # Exa MCP returns text records. Read the leading metadata fields only.
@@ -96,8 +98,13 @@ def dated_results(blocks: list[str], day: date, zone: ZoneInfo, now: datetime) -
             if not header:
                 continue
             title, url, timestamp = header.groups()
-            item = verified_publication({"title": title, "url": url, "published_at": timestamp}, day, zone, now)
+            item = verified_publication({"title": title, "url": url, "published_at": timestamp}, day, zone, now, start=start)
             if item:
+                # Exa may include source text after the metadata. Keep a bounded
+                # excerpt as data for case research, when the provider supplies it.
+                if excerpt := re.search(r"(?ms)^(?:Text|Highlights):[ \t]*(.+?)(?=\n[A-Za-z][A-Za-z ]{0,24}:|\Z)", record):
+                    if clean := _plain(excerpt[1], 350):
+                        item["excerpt"] = clean
                 results.setdefault(url, item)
     return sorted(results.values(), key=lambda item: datetime.fromisoformat(item["published_at"]), reverse=True)[:5]
 
@@ -118,17 +125,26 @@ async def _public_get(http, url, params):
             await asyncio.sleep(0.3)
 
 
-async def search_public(tool: str, query: str, *, publication_date: date | None = None, time_zone: str | None = None) -> dict:
+async def search_public(tool: str, query: str, *, publication_date: date | None = None,
+                        publication_start_date: date | None = None, time_zone: str | None = None) -> dict:
     query = validate_query(query)
     if tool not in SEARCH_TOOLS:
         raise ValueError("Unknown search tool")
     provider = SEARCH_TOOLS[tool]
     zone = user_timezone(time_zone) if publication_date else None
     objective = "Find relevant authoritative public sources with titles and URLs. Extract only factual excerpts."
+    start = publication_start_date or publication_date
     if publication_date:
-        query = _RELATIVE_DAY.sub(publication_date.isoformat(), query)
-        objective = (f"Find original news reports published on {publication_date} in {zone.key}. "
+        if not 0 <= (publication_date - start).days < 30:
+            raise ValueError("Invalid publication window")
+        period = publication_date.isoformat() if start == publication_date else f"{start} 至 {publication_date}"
+        query = TIME_REFERENCE.sub(period, query)
+        objective = (f"Find original news reports published from {start} through {publication_date}, inclusive, in {zone.key}. "
                      "Exclude other dates. Preserve each result's Title, URL and Published timestamp with its UTC offset or Z.")
+        if any(word in query for word in ("案例", "落地", "实践")):
+            objective = (f"Find documented public case studies and reports published from {start} through {publication_date}, "
+                         f"inclusive, in {zone.key}. Prefer primary sources describing the organization, implementation "
+                         "and measured outcomes. Preserve Title, URL, Published with UTC offset or Z, and source Text.")
     # No Authorization header, session identity, conversation context, or custom URLs.
     async with asyncio.timeout(25):
         async with httpx.AsyncClient(timeout=12, follow_redirects=False, headers={
@@ -175,5 +191,6 @@ async def search_public(tool: str, query: str, *, publication_date: date | None 
                         raise RuntimeError("Exa returned no text")
                     if publication_date:
                         return {"provider": "Exa MCP", "publication_date": publication_date.isoformat(),
-                                "time_zone": zone.key, "results": dated_results(blocks, publication_date, zone, datetime.now(UTC))}
+                                "time_zone": zone.key, "results": dated_results(blocks, publication_date, zone, datetime.now(UTC), start=start),
+                                **({"publication_start_date": start.isoformat()} if publication_start_date else {})}
                     return {"provider": "Exa MCP", "excerpt": "\n".join(blocks)[:6000]}

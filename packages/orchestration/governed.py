@@ -10,7 +10,7 @@ from packages.orchestration.intent import QUOTE_ID_RE, REVIEW_ID_RE
 
 MULTI = re.compile(r"(?i)^(?:/parallel\b|调用多个\s*(?:sub\s*agents?|子代理|agent)|(?:请)?(?:使用|调用)\s*(?:多(?:个)?(?:agent|子代理)|subagents?))")
 READ = re.compile(r"查|看|核对|对比|比较|汇总|了解|检索|query|check|compare", re.I)
-UNSAFE = re.compile(r"批准|驳回|拒绝|提交|删除|修改|更新|付款|发送|不要|不用|别查|禁止|内部成本|实际成本|利润|成本|折扣|approve|reject|delete|update|cost", re.I)
+UNSAFE = re.compile(r"批准|驳回|拒绝|提交|删除|修改|更新|付款|发送|不要|不用|(?<!分)别查|禁止|内部成本|实际成本|利润|成本|折扣|approve|reject|delete|update|cost", re.I)
 KB_REF = re.compile(r"(?<!\S)@kb:([a-f0-9]{32})(?=\s|$)")
 ASSET_REF = re.compile(r"^@agent:(asset-[a-f0-9]{32})(?:\s+|$)")
 SKILL_REF = re.compile(r"^@skill:quote-brief(?:\s+|$)")

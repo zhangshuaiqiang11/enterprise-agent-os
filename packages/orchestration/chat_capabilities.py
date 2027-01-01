@@ -17,9 +17,9 @@ from packages.orchestration.governed import identifiers
 from packages.orchestration.intent import QUOTE_ID_RE, REVIEW_ID_RE
 
 
-_ACTION = re.compile(r"查|搜|看|找|问|检索|回答|核对|汇总|总结|梳理|起草|生成|执行|调用|用|请|分析|讲了|有哪些|是什么|多少|怎么")
+_ACTION = re.compile(r"查|搜|看|找|问|检索|回答|核对|汇总|总结|梳理|起草|生成|执行|调用|用|请|分析|讲了|有哪些|是什么|多少|怎么|润色|改写|整理|提取|翻译|分工")
 _EXPLAIN = re.compile(r"^(?:请问|请)?(?:解释|介绍|举例|演示|什么是|何谓)|(?:怎么|如何|能否|是否)(?:使用|调用|接入|注册|配置|新建)|^(?:MCP|A2A|RAG|Skill|子代理)\s*(?:是?什么|有啥用)[？?]?$", re.I)
-_NO_AUTOMATION = re.compile(r"不要|别用|别查|不许|不用|禁止|无需|不调用|不查询|提交|审批通过|批准|驳回|付款|删除|修改|发送|请假|授权给|更新数据库")
+_NO_AUTOMATION = re.compile(r"不要|别用|(?<!分)别查|不许|不用|禁止|无需|不调用|不查询|提交|审批通过|批准|驳回|付款|删除|修改|发送|请假|授权给|更新数据库")
 _LIBRARY = re.compile(r"知识库|资料库|内部文档|我(?:的|上传的)简历|RAG\b", re.I)
 _SKILL = re.compile(r"(?:Skill\b|技能)", re.I)
 _AGENT = re.compile(r"子代理|子智能体|(?:sub\s*)?agents?\b|智能体", re.I)
@@ -87,14 +87,33 @@ def _connector_arguments(row, text):
     return arguments
 
 
-async def select_capability(user, text):
+def capability_target(item):
+    """The identity and revision to recheck, without previous call arguments."""
+    return {key: item[key] for key in ("kind", "id", "name", "version", "digest") if key in item}
+
+
+async def knowledge_targets(db, user):
+    if not library_access.can_search(user.permissions):
+        return []
+    identities = await library_access.subjects(db, user)
+    bases = await db.scalars(select(Library).where(Library.tenant_id == user.tenant_id, ~Library.removed))
+    targets = []
+    for base in bases:
+        access = library_access.scope(base, user, identities)
+        if access.whole or access.granted:
+            targets.append({"kind": "knowledge", "id": base.id, "name": base.name})
+    return targets
+
+
+async def select_capability(user, text, *, candidates=None, target=None):
     """Match local tasks and named capabilities before general model classification."""
-    if not _ACTION.search(text) or _NO_AUTOMATION.search(text) or _EXPLAIN.search(text):
+    if not target and (not _ACTION.search(text) or _NO_AUTOMATION.search(text) or _EXPLAIN.search(text)):
         return None
-    if _QUOTE_BRIEF.search(text):
+    if not target and _QUOTE_BRIEF.search(text):
         ids = identifiers(QUOTE_ID_RE, text)
         if len(ids) != 1 or REVIEW_ID_RE.search(text):
-            return {"kind": "clarify", "message": "请给一个报价单号，例如「根据 quote-001 起草客户报价摘要」。"}
+            return {"kind": "clarify", "missing": "quote_id",
+                    "message": "请给一个报价单号，例如「根据 quote-001 起草客户报价摘要」。"}
         return {"kind": "quote_brief", "id": ids[0]}
 
     is_library = bool(_LIBRARY.search(text))
@@ -103,20 +122,23 @@ async def select_capability(user, text):
     choosing_tool = bool(_TOOL_CHOICE.search(text))
     is_connector = choosing_tool or bool(_CONNECTOR.search(text))
     narrow = is_library or is_skill or is_agent or is_connector
+    if target:
+        narrow = True
+        is_library = target["kind"] == "knowledge"
+        is_agent = target["kind"] == "asset"
+        is_skill = target["kind"] == "skill"
+        is_connector = target["kind"] == "connector"
     matched = []
     libraries = []
+    available = []
     async with SessionLocal() as db:
         if is_library or not narrow:
-            if library_access.can_search(user.permissions):
-                identities = await library_access.subjects(db, user)
-                bases = await db.scalars(select(Library).where(Library.tenant_id == user.tenant_id, ~Library.removed))
-                for base in bases:
-                    access = library_access.scope(base, user, identities)
-                    if access.whole or access.granted:
-                        libraries.append({"kind": "knowledge", "id": base.id, "name": base.name})
-                library_text = re.sub(r"我(?:的|上传的)简历", "个人简历", text)
-                exact = [item for item in libraries if item["name"] in library_text]
-                matched.extend(exact or [item for item in libraries if _mentions(library_text, item["name"])])
+            libraries = await knowledge_targets(db, user)
+            library_text = re.sub(r"我(?:的|上传的)简历", "个人简历", text)
+            exact = [item for item in libraries if item["name"] in library_text]
+            matched.extend(exact or [item for item in libraries if _mentions(library_text, item["name"])])
+            if is_library or target:
+                available.extend(libraries)
 
         if is_agent or not narrow:
             ids = (await db.scalars(select(AgentAsset.agent_id).where(AgentAsset.tenant_id == user.tenant_id))).all()
@@ -126,24 +148,31 @@ async def select_capability(user, text):
                 except HTTPException:
                     continue
                 definition = assets.config(release)
-                if _mentions(text, definition.name):
-                    # Model-bound or external Agent names must be requested explicitly before sending text.
-                    local = not (definition.model or definition.connector_ids or any(t.startswith("public_") for t in definition.tools))
-                    if local or is_agent:
-                        matched.append({"kind": "asset", "id": agent_id, "version": release.version, "name": definition.name, "local": local})
+                local = not (definition.model or definition.connector_ids or any(t.startswith("public_") for t in definition.tools))
+                item = {"kind": "asset", "id": agent_id, "version": release.version, "name": definition.name,
+                        "local": local, "description": definition.description}
+                if local:
+                    available.append(item)
+                if (local or is_agent) and _mentions(text, definition.name):
+                    matched.append(item)
 
         if is_skill or not narrow:
             skills = (await db.scalars(select(CustomSkill).where(CustomSkill.tenant_id == user.tenant_id,
                                                                   CustomSkill.enabled.is_(True)))).all()
             for skill in skills:
-                if custom_skills.allowed(skill, user) and _skill_mentions(text, skill.name):
-                    matched.append({"kind": "skill", "id": skill.id, "digest": custom_skills.digest(skill), "name": skill.name})
+                if custom_skills.allowed(skill, user):
+                    item = {"kind": "skill", "id": skill.id, "digest": custom_skills.digest(skill),
+                            "name": skill.name, "description": skill.description}
+                    available.append(item)
+                    if _skill_mentions(text, skill.name):
+                        matched.append(item)
 
         if is_connector or not narrow:
             rows = (await db.scalars(select(CapabilityRegistration).where(CapabilityRegistration.tenant_id == user.tenant_id,
                                                                             CapabilityRegistration.enabled.is_(True)))).all()
             for row in rows:
-                if not connectors.allowed(row, user) or not _mentions(text, row.capability):
+                named = _mentions(text, row.capability)
+                if not connectors.allowed(row, user) or not (named or candidates is not None or target):
                     continue
                 try:
                     current, provider = await connectors.get_allowed(db, row.id, user, row.digest)
@@ -151,11 +180,19 @@ async def select_capability(user, text):
                     continue
                 if not provider.internal_agent and not is_connector:
                     continue
-                matched.append({"kind": "connector", "id": current.id, "digest": current.digest,
-                                "name": current.capability, "arguments": _connector_arguments(current, text)})
+                item = {"kind": "connector", "id": current.id, "digest": current.digest,
+                        "name": current.capability, "arguments": _connector_arguments(current, text),
+                        "internal": bool(provider.internal_agent), "description": current.definition.get("description", "")}
+                if item["internal"] and item["arguments"] is not None:
+                    available.append(item)
+                if named:
+                    matched.append(item)
 
+    if target:
+        return next((item for item in available if capability_target(item) == target), None)
     if not matched and is_library:
-        matched = libraries
+        return {"kind": "internal_knowledge"} if libraries else {
+            "kind": "clarify", "message": "当前账号没有可访问的知识库。请核对知识库授权。"}
     if len(matched) == 1:
         return matched[0]
     if len(matched) > 1:
@@ -164,13 +201,24 @@ async def select_capability(user, text):
         if len(matched) <= 3 and all(item["kind"] == "knowledge" for item in matched) and re.search(r"全部|所有|分别|同时|都查", text):
             return {"kind": "knowledge_batch", "items": matched}
         names = "、".join(dict.fromkeys(item["name"] for item in matched[:6]))
-        return {"kind": "clarify", "message": f"有多个可用能力：{names}。请在这句话里写出要用的名称。"}
+        options = [capability_target(item) for item in matched[:6] if item in available]
+        suffix = "直接回复要用的名称即可。" if len(options) == len(matched) else "请在本轮写明目标能力和任务。"
+        return {"kind": "clarify", "options": options, "message": f"有多个可用能力：{names}。{suffix}"}
     if is_library:
         return {"kind": "clarify", "message": "当前账号没有可访问的知识库。请核对知识库授权。"}
     if is_agent and re.search(r"组队|分工|多个|分别|并行|一起|协作", text):
         return {"kind": "team"}
     if is_connector and (choosing_tool or re.search(r"编排|自动选|找合适|发现|组合", text)):
         return {"kind": "connector_plan"}
+    if candidates is not None and available:
+        terms = set(re.findall(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]{2}", text.lower()))
+
+        def relevance(item):
+            description = (item["name"] + " " + item.get("description", "")).lower()
+            return (-sum(term in description for term in terms), item["name"], item["id"])
+
+        candidates.extend(sorted(available, key=relevance)[:12])
+        return None
     if is_agent or is_connector or is_skill:
         return {"kind": "clarify", "message": "没有匹配到可用的已授权能力。请写明要用的 Agent、Skill 或工具名称。"}
     return None
@@ -217,6 +265,9 @@ async def execute_selection(user, text, selected, request_id):
     from packages.orchestration.governed import Node
 
     kind = selected["kind"]
+    if kind == "internal_knowledge":
+        from packages.orchestration.internal_knowledge import lookup
+        return await lookup(user, text, selected.get("subject"))
     if kind == "clarify":
         return selected["message"], {"source": "governed", "need_scope": True}
     if kind == "connector" and selected["arguments"] is not None:

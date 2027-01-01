@@ -188,6 +188,31 @@ def _answer(query: str, hits: list[dict]) -> str:
     return "\n".join(lines) if lines else extract(query, [])
 
 
+def subject_passages(rows: list[dict], subject: str) -> list[dict]:
+    """Match the subject within a document title or within the evidence itself."""
+    subject = re.escape(subject)
+    title_name = re.compile(r"(?<![A-Za-z\u4e00-\u9fff])" + subject + r"(?![A-Za-z\u4e00-\u9fff])", re.IGNORECASE)
+    person = re.compile(r"(?<![A-Za-z\u4e00-\u9fff])" + subject
+                        + r"(?:(?![A-Za-z\u4e00-\u9fff])|(?=负责|参与|主导|担任|的))", re.IGNORECASE)
+    # A filename only scopes the whole document when it is an individual
+    # profile (or resume), and the source text independently names that person.
+    named_profile = {
+        row["document_id"] for row in rows
+        if title_name.search(row["filename"]) and person.search(row["text"])
+        and (re.search(r"简历|履历|个人介绍|个人档案|resume|curriculum vitae", row["filename"], re.I)
+             or re.match(r"\s*" + subject + r"[_· -]", row["filename"], re.I))
+    }
+    matches = []
+    for row in rows:
+        if row["document_id"] in named_profile:
+            matches.append(row)
+            continue
+        spans = [span for span in re.split(r"(?<=[。！？!?])|\n", row["text"]) if person.search(span)]
+        if spans:
+            matches.append({**row, "text": "\n".join(spans), "context": None})
+    return matches
+
+
 def search(
     query: str, rows: list[dict], model: str, top_k: int, recall_k: int, mode: str, rerank: bool,
     vector_source=None,
