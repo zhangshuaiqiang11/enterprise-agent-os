@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   assignUserRoleApi,
   grantRolePermissionApi,
@@ -9,6 +9,7 @@ import {
   listIamUsersApi,
   revokeRolePermissionApi,
   revokeUserRoleApi,
+  setKnowledgeClearanceApi,
   type IamAuditItem,
   type IamPermissionItem,
   type IamRoleItem,
@@ -34,6 +35,20 @@ const permissions = ref<IamPermissionItem[]>([])
 const audits = ref<IamAuditItem[]>([])
 
 const roleDraft = ref<Record<string, string>>({})
+const clearanceNames = ['公开', '内部', '机密', '绝密']
+
+async function changeClearance(user: IamUserItem, value: number) {
+  if (value === user.knowledge_clearance) return
+  try {
+    await ElMessageBox.confirm(`将 ${user.username} 的知识密级调整为「${clearanceNames[value]}」？`,
+      '调整知识密级', { type: 'warning' })
+    busyKey.value = 'clearance:' + user.user_id
+    await setKnowledgeClearanceApi(user.user_id, value)
+    ElMessage.success('知识密级已更新')
+    await refreshAll()
+  } catch { /* 取消或请求错误由拦截器显示 */ }
+  finally { busyKey.value = '' }
+}
 
 async function refreshAll() {
   loading.value = true
@@ -116,6 +131,15 @@ onMounted(() => {
         <el-table v-loading="loading" :data="users" border stripe>
           <el-table-column prop="user_id" label="用户 ID" width="120" />
           <el-table-column prop="username" label="用户名" width="130" />
+          <el-table-column label="知识密级" width="130">
+            <template #default="{ row }">
+              <el-select :model-value="row.knowledge_clearance ?? 1" size="small"
+                :disabled="!!busyKey || row.user_id === auth.user?.user_id"
+                @change="changeClearance(row, $event)">
+                <el-option v-for="(label, index) in clearanceNames" :key="index" :label="label" :value="index" />
+              </el-select>
+            </template>
+          </el-table-column>
           <el-table-column label="已绑定角色" min-width="230">
             <template #default="{ row }">
               <el-tag
@@ -226,7 +250,7 @@ onMounted(() => {
 
 <style scoped>
 .section-tabs :deep(.el-tabs__header) { display: none; }
-.section-note { color: #64748b; font-size: 13px; margin: 0 0 12px; }
+.section-note { color: var(--kyen-muted); font-size: 13px; margin: 0 0 12px; }
 
 .iam-page {
   padding: 24px 28px;
@@ -249,7 +273,7 @@ onMounted(() => {
 
 .page-head p {
   margin: 0;
-  color: #64748b;
+  color: var(--kyen-muted);
   font-size: 13px;
 }
 

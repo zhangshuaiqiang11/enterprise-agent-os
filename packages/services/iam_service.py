@@ -59,6 +59,20 @@ class IamService:
             )
         )
 
+    async def set_knowledge_clearance(self, actor, target_user_id, clearance, request_id):
+        require_iam_admin(actor)
+        if actor.user_id == target_user_id:
+            raise IamServiceError("SELF_CHANGE", "不能修改本人的知识密级权限。", 403)
+        target = await self.db.scalar(select(User).where(
+            User.id == target_user_id, User.tenant_id == actor.tenant_id).with_for_update())
+        if not target:
+            raise IamServiceError("NOT_FOUND", "用户不存在。", 404)
+        before = target.knowledge_clearance
+        target.knowledge_clearance = clearance
+        self._audit(actor, "user.knowledge_clearance", "user", target.id,
+                    {"before": before, "after": clearance}, request_id)
+        await self.db.flush()
+
     async def list_tenant_users(self, actor: Principal) -> list[dict]:
         require_iam_admin(actor)
         users = list(
@@ -99,6 +113,7 @@ class IamService:
                     "username": u.username,
                     "tenant_id": u.tenant_id,
                     "is_active": u.is_active,
+                    "knowledge_clearance": u.knowledge_clearance,
                     "roles": roles,
                     "permissions": perms,
                 }

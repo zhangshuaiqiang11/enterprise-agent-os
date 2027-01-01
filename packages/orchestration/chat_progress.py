@@ -14,11 +14,13 @@ _parent: ContextVar[tuple[str, int] | None] = ContextVar("chat_progress_parent",
 class ChatProgress:
     def __init__(self):
         self._steps: dict[str, dict] = {}
+        self._origin = perf_counter()
         self._publish: Callable[[dict], None] = lambda event: None
 
     @contextmanager
     def capture(self, publish: Callable[[dict], None]):
         self._publish = publish
+        self._origin = perf_counter()
         token = _progress.set(self)
         parent_token = _parent.set(None)
         try:
@@ -27,7 +29,7 @@ class ChatProgress:
             _parent.reset(parent_token)
             _progress.reset(token)
 
-    def start(self, stage: str, label: str) -> str:
+    def start(self, stage: str, label: str, *, node_id=None, dependencies=()) -> str:
         key = f"step-{len(self._steps) + 1}"
         parent = _parent.get()
         self._steps[key] = {
@@ -35,7 +37,10 @@ class ChatProgress:
             "parent_id": parent[0] if parent else None,
             "depth": parent[1] + 1 if parent else 0,
             "status": "running", "elapsed_ms": 0,
+            "start_ms": round((perf_counter() - self._origin) * 1000, 1),
         }
+        if node_id is not None:
+            self._steps[key].update(node_id=node_id, dependencies=list(dependencies))
         self._publish(dict(self._steps[key]))
         return key
 
@@ -48,14 +53,14 @@ class ChatProgress:
 
 
 @contextmanager
-def progress_step(stage: str, label: str):
+def progress_step(stage: str, label: str, *, node_id=None, dependencies=()):
     """Measure actual work. Labels must be fixed, public UI text."""
     outcome = {"status": "completed"}
     progress = _progress.get()
     if progress is None:
         yield outcome
         return
-    key = progress.start(stage, label)
+    key = progress.start(stage, label, node_id=node_id, dependencies=dependencies)
     parent = _parent.get()
     token = _parent.set((key, parent[1] + 1 if parent else 0))
     started = perf_counter()

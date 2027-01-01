@@ -87,7 +87,9 @@ http.interceptors.response.use(
     const isFileApi = Boolean(error.config?.url?.startsWith('/files'))
     const isDataApi = /^\/(knowledge|data-sources)(\/|$)/.test(error.config?.url ?? '')
     const isIamApi = Boolean(error.config?.url?.startsWith('/iam'))
-    if (isDataApi && error.config?.url?.endsWith('/ask-sql') && status === 503 && typeof detail === 'string') {
+    if (status === 503 && error.response?.data?.code === 'DB_UNAVAILABLE') {
+      message = '数据库暂不可用，请稍后重试或联系管理员。'
+    } else if (isDataApi && error.config?.url?.endsWith('/ask-sql') && status === 503 && typeof detail === 'string') {
       message = detail
     } else if (followUp && (status === 409 || status === 422) && typeof detail === 'string') {
       message = detail

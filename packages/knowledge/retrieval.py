@@ -13,11 +13,13 @@ from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
 from io import BytesIO, StringIO
+from time import perf_counter
 
 from packages.storage.file_security import MAX_BYTES_BY_KIND
 
 HASH_MODEL = "local-ngram-512-v1"
 BGE_MODEL = "BAAI/bge-small-zh-v1.5"
+QWEN_MODEL = "text-embedding-v4"
 EMBEDDING_MODEL = os.getenv("KNOWLEDGE_EMBEDDING_MODEL", HASH_MODEL)
 _TEXT_TYPES = {"text/plain", "text/markdown", "text/csv", "application/json"}
 _MAX_CHUNKS = 2048
@@ -78,7 +80,8 @@ def _pages(data: bytes, mime: str):
 
 
 def parse_document(
-    data: bytes, mime_type: str, *, chunk_size: int = 480, overlap: int = 64
+    data: bytes, mime_type: str, *, chunk_size: int = 480, overlap: int = 64,
+    fixed: bool = False,
 ) -> list[Chunk]:
     """Offsets are Unicode [start, end) in each extracted page, before normalization."""
     if not 0 <= overlap < chunk_size:
@@ -93,7 +96,7 @@ def parse_document(
         start = 0
         while start < len(text):
             end = min(start + chunk_size, len(text))
-            if end < len(text):
+            if not fixed and end < len(text):
                 # Keep whole sentences when possible, with at least one new character.
                 lower = start + max(chunk_size // 2, overlap)
                 end = max((m.end() for m in _BOUNDARY.finditer(text, lower, end)), default=end)
@@ -111,10 +114,12 @@ def parse_document(
 
 
 def _ocr_page(data: bytes, page_no: int, *, resolution: int = 160) -> tuple[str, list[dict]]:
-    """OCR a scanned page with local Poppler and Tesseract command-line tools."""
+    """OCR a scanned page with Poppler and the configured recognition backend."""
+    from . import multimodal
+
     pdftoppm = shutil.which("pdftoppm")
     tesseract = shutil.which("tesseract")
-    if not pdftoppm or not tesseract:
+    if not pdftoppm or (not tesseract and not multimodal.recognition_enabled()):
         raise ValueError("检测到扫描页。OCR 需要安装 Poppler 的 pdftoppm 和 Tesseract")
 
     with tempfile.TemporaryDirectory(prefix="eao-rag-ocr-") as temp_dir:
@@ -134,6 +139,11 @@ def _ocr_page(data: bytes, page_no: int, *, resolution: int = 160) -> tuple[str,
         image_path = f"{image_prefix}.png"
         if rendered.returncode != 0 or not os.path.exists(image_path):
             raise ValueError("扫描页无法转换为图片，请检查 PDF 与 Poppler 安装")
+
+        if multimodal.recognition_enabled():
+            with open(image_path, "rb") as image:
+                text, _ = multimodal.recognize(image.read(), "image/png", describe=True)
+            return text, [{"text": text, "bbox": None, "confidence": None}]
 
         command = [tesseract, image_path, "stdout"]
         tessdata = os.getenv("RAG_TESSDATA_DIR")
@@ -272,19 +282,22 @@ def _table_runs(text: str) -> list[tuple[str, int, int]]:
 
 
 def parse_rich_document(
-    data: bytes, mime_type: str, *, chunk_size: int = 480, overlap: int = 64
+    data: bytes, mime_type: str, *, chunk_size: int = 480, overlap: int = 64,
+    pages_only: bool = False,
 ) -> list[Chunk]:
-    """Build page parents, text children, table evidence and OCR geometry."""
+    """Extract pages with OCR. Optionally defer splitting to an indexing pipeline."""
     mime = mime_type.partition(";")[0].strip().lower()
     if mime != "application/pdf":
         source_text = next(_pages(data, mime))
-        children = parse_document(data, mime, chunk_size=chunk_size, overlap=overlap)
-        if len(children) + 1 > _MAX_CHUNKS:
-            raise ValueError("父子切片超过 2048 个，请拆分文档")
         parent = Chunk(
             source_text, 1, 0, len(source_text), 0,
             element_type="parent", metadata={"scope": "document"},
         )
+        if pages_only:
+            return [parent]
+        children = parse_document(data, mime, chunk_size=chunk_size, overlap=overlap)
+        if len(children) + 1 > _MAX_CHUNKS:
+            raise ValueError("父子切片超过 2048 个，请拆分文档")
         chunks = [parent] + [
             Chunk(
                 span.text, span.page, span.start, span.end, span.index + 1,
@@ -348,6 +361,8 @@ def parse_rich_document(
                 element_type="parent",
                 metadata={"scope": "page", "ocr": bool(ocr_lines), "image_count": image_count},
             ))
+            if pages_only:
+                continue
             offset = 0
             for line in ocr_lines:
                 line["start"] = offset
@@ -526,6 +541,35 @@ def rank(
     words = sorted(terms_for_answer(query))
     if not candidates or not words or top_k < 1:
         return []
+    results = rank_content(
+        query, candidates,
+        query_vector=embed(query) if query_vector is None else query_vector,
+        semantic=query_vector is not None or EMBEDDING_MODEL == BGE_MODEL,
+        recall_k=max(20, 4 * top_k),
+    )
+    return results[:top_k]
+
+
+def rank_content(
+    query: str, candidates: list[dict], *, query_vector: list[float] | None,
+    semantic: bool, recall_k: int, mode: str = "hybrid", rerank: bool = True,
+    steps: list[dict] | None = None,
+    external_scores: dict[str, float] | None = None,
+) -> list[dict]:
+    """Rank authorized content. Only semantic models may rescue a lexical miss."""
+    started = perf_counter()
+
+    def record(name, detail):
+        nonlocal started
+        now = perf_counter()
+        if steps is not None:
+            steps.append({"name": name, "ms": round((now - started) * 1000, 3), "detail": detail})
+        started = now
+
+    words = sorted(terms_for_answer(query))
+    if not words or not candidates:
+        record("候选筛选", "没有有效检索词或可检索片段")
+        return []
     normalized = _normalize(query)
     # Never substitute a similar policy or ticket number for an explicit identifier.
     identifiers = {w for w in words if re.fullmatch(r"[a-z0-9]+(?:[_-][a-z0-9]+)+", w)}
@@ -535,56 +579,98 @@ def rank(
     rate = re.search(r"\d+(?:\.\d+)?\s*帧/秒", query)
     rate_pattern = (re.compile(r"(?<![\d.])" + re.escape("".join(rate[0].split())))
                     if rate and "快门" in query else None)
-    qvec = embed(query) if query_vector is None else query_vector
-    bags = [_terms(row["text"]) for row in candidates]
-    lengths = [bag.total() for bag in bags]
-    average = sum(lengths) / len(bags) or 1
-    frequencies = Counter(word for bag in bags for word in words if word in bag)
-    idf = {word: math.log((len(bags) + 1) / (frequencies[word] + 0.5)) for word in words}
-
-    lexical, similarities, features = {}, {}, {}
-    for i, (row, bag) in enumerate(zip(candidates, bags)):
+    # Retain only query counts, not the full vocabulary of every document.
+    lengths, bags, features = [], {}, {}
+    supported = set()
+    frequencies = Counter()
+    for i, row in enumerate(candidates):
+        bag = _terms(row["text"])
+        lengths.append(bag.total())
+        counts = {w: bag[w] for w in words if w in bag}
+        frequencies.update(counts.keys())
         if model and model not in bag and model not in re.split(r"[^a-z0-9]+", row.get("filename", "").casefold()):
             continue
         if rate_pattern and not rate_pattern.search("".join(row["text"].split())):
             continue
         if not identifiers.issubset(bag):
             continue
-        k = 1.2 * (0.25 + 0.75 * lengths[i] / average)
-        bm25 = sum(idf[w] * bag[w] * 2.2 / (bag[w] + k) for w in words if bag[w])
-        similarity = _cosine(qvec, row["embedding"])
+        bags[i] = counts
         phrase = normalized in _normalize(row["text"]) and (
-            bm25 > 0 or re.fullmatch(r"[\u3400-\u9fff]", normalized) is not None
+            bool(counts) or re.fullmatch(r"[\u3400-\u9fff]", normalized) is not None
         )
-        matches = sum(1 for w in words if bag[w])
-        coverage = matches / len(words)
-        # Abstain before RRF: even a weak first-place hit would get full rank credit.
-        # Feature-hash collisions alone cannot establish evidence. The BGE cutoff
-        # is a starting value for this corpus, not an answer confidence score.
-        semantic = query_vector is not None or EMBEDDING_MODEL == BGE_MODEL
-        if phrase or coverage >= 0.25 or matches >= 2:
-            lexical[i] = bm25
-        if similarity > 0 and (i in lexical or (semantic and similarity >= 0.60)):
-            similarities[i] = similarity
-        features[i] = (bm25, similarity, phrase, coverage)
+        coverage = len(counts) / len(words)
+        # Filter weak evidence before RRF, which would otherwise give a lone
+        # collision full rank credit even when its absolute score is tiny.
+        if phrase or coverage >= 0.25 or len(counts) >= 2:
+            supported.add(i)
+        features[i] = (phrase, coverage)
+    record("分词与条件筛选", f"{len(words)} 个检索词，{len(features)} / {len(candidates)} 段符合编号等条件")
 
-    # Reciprocal rank fusion, normalized so a pair of first places scores 1.
+    def ranks(scores):
+        ordered = sorted(scores, key=scores.get, reverse=True)[:recall_k]
+        return {i: pos for pos, i in enumerate(ordered, 1)}
+
+    lexical, similarities = {}, {}
+    lexical_ranks, vector_ranks = {}, {}
+    if mode != "vector":
+        average = sum(lengths) / len(lengths) or 1
+        idf = {w: math.log((len(lengths) + 1) / (frequencies[w] + 0.5)) for w in words}
+        for i, counts in bags.items():
+            k = 1.2 * (0.25 + 0.75 * lengths[i] / average)
+            lexical[i] = sum(idf[w] * count * 2.2 / (count + k) for w, count in counts.items())
+        lexical_ranks = ranks({i: score for i, score in lexical.items() if i in supported})
+        record("BM25 召回", f"{len(supported)} 段达到词项门槛，保留 {len(lexical_ranks)} 段")
+    if mode != "keyword":
+        if query_vector is None:
+            raise ValueError("向量召回需要查询向量")
+        eligible = {}
+        for i in features:
+            if external_scores is None:
+                similarity = _cosine(query_vector, candidates[i]["embedding"])
+            else:
+                similarity = external_scores.get(candidates[i]["_id"], 0.0)
+            similarities[i] = similarity
+            if similarity > 0 and (i in supported or (semantic and similarity >= 0.60)):
+                eligible[i] = similarity
+        vector_ranks = ranks(eligible)
+        record("向量召回", f"{len(eligible)} 段达到余弦相似度门槛，保留 {len(vector_ranks)} 段")
+
     fused = Counter()
-    for scores in (lexical, similarities):
-        for pos, i in enumerate(
-            sorted(scores, key=scores.get, reverse=True)[: max(20, 4 * top_k)], 1
-        ):
-            fused[i] += 30.5 / (60 + pos)
+    weight = 30.5 if mode == "hybrid" else 61.0
+    for channel in (lexical_ranks, vector_ranks):
+        for i, pos in channel.items():
+            fused[i] += weight / (60 + pos)
+    before = sorted(fused, key=fused.get, reverse=True)
+    if mode == "hybrid":
+        record("RRF 融合", f"两路共 {len(lexical_ranks) + len(vector_ranks)} 段，合并后 {len(fused)} 段")
+
     results = []
-    for i, fusion in fused.items():
-        bm25, similarity, phrase, coverage = features[i]
-        score = 0.40 * fusion + 0.30 * max(0, similarity) + 0.15 * coverage + 0.15 * phrase
-        result = {k: v for k, v in candidates[i].items() if k != "embedding"}
+    for position, i in enumerate(before, 1):
+        phrase, coverage = features[i]
+        similarity = similarities.get(i, 0.0)
+        fusion = fused[i]
+        score = fusion
+        if rerank:
+            score = 0.40 * fusion + 0.30 * max(0, similarity) + 0.15 * coverage + 0.15 * phrase
+        result = {k: v for k, v in candidates[i].items() if k not in ("embedding", "_id")}
         result.update(
             score=round(score, 6),
-            lexical_score=round(bm25, 6),
+            lexical_score=round(lexical.get(i, 0.0), 6),
             vector_score=round(similarity, 6),
             fusion_score=round(fusion, 6),
         )
+        if steps is not None:
+            result.update(rank_before=position, lexical_rank=lexical_ranks.get(i),
+                          vector_rank=vector_ranks.get(i))
         results.append(result)
-    return sorted(results, key=lambda row: row["score"], reverse=True)[:top_k]
+    if rerank:
+        results.sort(key=lambda row: row["score"], reverse=True)
+    if steps is not None:
+        for position, result in enumerate(results, 1):
+            result["rank_after"] = position
+        if rerank:
+            changed = sum(row["rank_after"] != row["rank_before"] for row in results)
+            record("规则重排", f"结合召回名次、相似度、覆盖率与短语匹配，{changed} 段名次变化")
+        else:
+            record("保留召回顺序", f"未启用重排，共 {len(results)} 段")
+    return results

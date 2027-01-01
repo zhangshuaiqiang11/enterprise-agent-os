@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import type { TableInstance, TableColumnCtx } from 'element-plus'
 import { getMcpCatalogApi, type McpCatalogGroup } from '../api/agents'
+import { useAuthStore } from '../stores/auth'
+import PlatformGovernance from '../components/PlatformGovernance.vue'
 
 interface ToolRow { key: string; agent_id: string; name: string; description: string; input_schema: Record<string, unknown> }
 const groups = ref<McpCatalogGroup[]>([])
@@ -9,6 +11,8 @@ const loading = ref(false)
 const failed = ref(false)
 const search = ref('')
 const table = ref<TableInstance>()
+const auth = useAuthStore()
+const manageVisible = ref(false)
 const rows = computed<ToolRow[]>(() => groups.value.flatMap(g => g.tools.map(t => ({
   ...t, agent_id: g.agent_id, key: g.agent_id + ':' + t.name,
 }))).filter(t => [t.name, t.description, t.agent_id].some(v => v.toLowerCase().includes(search.value.trim().toLowerCase()))))
@@ -31,8 +35,12 @@ onMounted(() => { void refresh() })
   <section class="page">
     <div class="toolbar">
       <div><h1 class="page-title">MCP 目录</h1><p class="page-description">按当前账号权限发现的工具，展开行查看参数结构</p></div>
-      <el-button :loading="loading" @click="refresh">刷新发现</el-button>
+      <div class="catalog-actions">
+        <el-button v-if="auth.hasPermission('iam:manage')" @click="manageVisible = true">管理 MCP 接入</el-button>
+        <el-button :loading="loading" @click="refresh">刷新发现</el-button>
+      </div>
     </div>
+    <PlatformGovernance :open="manageVisible" @close="manageVisible = false" />
     <div class="panel catalog-panel">
       <div class="catalog-tools">
         <el-input v-model="search" clearable placeholder="搜索工具、描述或 Agent" style="max-width: 320px" />
@@ -61,9 +69,10 @@ onMounted(() => { void refresh() })
 
 <style scoped>
 .catalog-panel { padding: 16px; }
-.catalog-tools { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; color: #64748b; font-size: 13px; }
+.catalog-actions { display: flex; gap: 8px; }
+.catalog-tools { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; color: var(--kyen-muted); font-size: 13px; }
 .expanded { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr); gap: 20px; padding: 12px 24px; background: #f6f8fc; }
-h4 { margin: 8px 0; color: #334155; font-size: 13px; }
-p { margin: 0 0 14px; color: #64748b; overflow-wrap: anywhere; }
+h4 { margin: 8px 0; color: var(--kyen-text); font-size: 13px; }
+p { margin: 0 0 14px; color: var(--kyen-muted); overflow-wrap: anywhere; }
 pre { max-height: 280px; overflow: auto; padding: 12px; border-radius: 8px; background: #eaf0f8; font-size: 12px; }
 </style>

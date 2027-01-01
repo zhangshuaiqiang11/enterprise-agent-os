@@ -34,6 +34,7 @@ async def connect_mcp(
         },
         timeout=httpx.Timeout(timeout),
         follow_redirects=False,
+        trust_env=False,  # Internal MCP uses the configured service route, not the system proxy.
     ) as http_client:
 
         async with streamable_http_client(

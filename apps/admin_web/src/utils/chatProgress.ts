@@ -6,6 +6,11 @@ export type ChatProgressEvent = {
   status: string;
   elapsed_ms: number;
   depth?: number;
+  parent_id?: string | null;
+  stage?: string;
+  start_ms?: number;
+  node_id?: string;
+  dependencies?: string[];
 };
 
 const states: Record<string, ChatStep["state"]> = {
@@ -22,6 +27,11 @@ export function applyChatProgress(steps: ChatStep[], value: unknown, now = Date.
       typeof event.elapsed_ms !== "number" || !Number.isFinite(event.elapsed_ms) || event.elapsed_ms < 0) return steps;
   const step: ChatStep = {
     id: event.id, label: event.label, state, elapsedMs: event.elapsed_ms,
+    parentId: typeof event.parent_id === "string" ? event.parent_id : null,
+    stage: typeof event.stage === "string" ? event.stage : undefined,
+    offsetMs: typeof event.start_ms === "number" && Number.isFinite(event.start_ms) && event.start_ms >= 0 ? event.start_ms : undefined,
+    nodeId: typeof event.node_id === "string" ? event.node_id : undefined,
+    dependencies: Array.isArray(event.dependencies) ? event.dependencies.filter(d => typeof d === "string") : undefined,
     depth: Math.max(0, Math.min(4, Number(event.depth) || 0)),
     ...(state === "active" ? { startedAt: now - event.elapsed_ms } : {}),
   };

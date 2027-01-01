@@ -54,6 +54,7 @@ async function mount(path = '/studio', isAdmin = true) {
   const calls = []
   const errors = []
   const agents = [{ ...agent }]
+  let composed
   let navigation = menuDefaults.map(([id, parent_id, label, path]) => ({ id, parent_id, label, path, enabled: true }))
   const server = createServer(async (req, res) => {
     let body = ''
@@ -64,7 +65,37 @@ async function mount(path = '/studio', isAdmin = true) {
       res.writeHead(status, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(value))
     }
+    if (url === '/api/v1/platform/providers') return reply({ items: [{id:'builtin', kind:'mcp', allowed:['lookup']}] })
+    if (url === '/api/v1/platform/registrations') return reply({ items: [{id:'a'.repeat(32), provider:'builtin',
+      name:'lookup', kind:'mcp', enabled:true, description:'查询', schema:{type:'object'}}] })
+    if (url === '/api/v1/platform/skills') return reply({items:[]})
+    if (url === '/api/v1/platform/plan/discover') return reply({tasks:[{
+      id:'n1', capability_id:'a'.repeat(32), arguments:{}, dependencies:[], bindings:{}
+    }]})
+    if (url === '/api/v1/platform/templates') return reply(req.method === 'POST'
+      ? {id:'template-1', name:'测试模板'} : {items:[]})
+    if (url === '/api/v1/platform/models' || url === '/api/v1/platform/runs' || url === '/api/v1/platform/evidence') return reply({items:[]})
     if (url === '/api/v1/auth/me') return reply({ user: isAdmin ? user : { ...user, roles: [], permissions: [] } })
+    if (url === '/api/v1/management/compositions/options') return reply({
+      tools: [{ id: 'get_case_review', name: '审批单查询' }], skills: [], libraries: [], users: [], roles: [], models: [] })
+    if (url === '/api/v1/management/compositions' && req.method === 'POST') {
+      const { definition } = JSON.parse(body)
+      const id = 'asset-' + 'a'.repeat(32)
+      composed = { id, owner_id: 'u1', revision: 1, latest: 1, active: null, enabled: false, candidate: null,
+        canary_percent: 0, versions: [{ version: 1, definition, tested: false, published: false }], receipts: [] }
+      agents.push({ ...agent, id, name: definition.name, kind: 'composition', managed: false, enabled: false, version: '0' })
+      return reply(composed, 201)
+    }
+    if (composed && url === '/api/v1/management/compositions/' + composed.id) return reply(composed)
+    if (composed && url === '/api/v1/management/compositions/' + composed.id + '/test') {
+      composed.revision++; composed.versions[0].tested = true
+      return reply({ detail: composed, answer: 'review-001 已查到', passed: true })
+    }
+    if (composed && url === '/api/v1/management/compositions/' + composed.id + '/release') {
+      composed.revision++; composed.active = 1; composed.enabled = true; composed.versions[0].published = true
+      Object.assign(agents.find(a => a.id === composed.id), { enabled: true, version: '1' })
+      return reply(composed)
+    }
     if (url === '/api/v1/management/agents' && req.method === 'POST') {
       const fields = JSON.parse(body)
       const created = { ...agent, ...fields, id: 'managed-test', managed: true }
@@ -115,6 +146,7 @@ async function mount(path = '/studio', isAdmin = true) {
     window, document: window.document, calls, errors,
     async close() {
       window.close()
+      server.closeAllConnections()
       await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
     },
   }
@@ -237,6 +269,75 @@ test('non-admin cannot open catalog routes or see its menu', { timeout: 15000 },
     await waitFor(() => app.window.location.pathname === '/studio', 'Catalog route guard did not redirect')
     assert.equal(menuItem(app.document, 'Agent 中心'), undefined)
     assert.ok(!app.calls.some(call => call.path.startsWith('/api/v1/management/') && call.path !== '/api/v1/management/navigation'))
+    assert.deepEqual(app.errors, [])
+  } finally { await app.close() }
+})
+
+test('composition editor creates, tests and publishes a real-version contract', { timeout: 45000 }, async () => {
+  const app = await mount('/catalog/agents')
+  try {
+    await waitFor(() => button(app.document, '创建编排 Agent'), 'Composition entry absent')
+    button(app.document, '创建编排 Agent').click()
+    await waitFor(() => app.document.querySelector('.composition .el-form input'), 'Editor did not load')
+    const drawer = app.document.querySelector('.composition')
+    setValue(app.window, drawer.querySelector('.el-form input'), '审批组合测试')
+    const item = [...drawer.querySelectorAll('.el-form-item')].find(el => el.textContent.includes('MCP 工具'))
+    item.querySelector('.el-select').click()
+    await waitFor(() => [...app.document.querySelectorAll('.el-select-dropdown__item')].find(el => el.textContent.includes('get_case_review')), 'Tool missing')
+    ;[...app.document.querySelectorAll('.el-select-dropdown__item')].find(el => el.textContent.includes('get_case_review')).click()
+    await waitFor(() => !button(app.document,'保存新版本',drawer)?.disabled, 'Save disabled')
+    button(app.document,'保存新版本',drawer).click()
+    await waitFor(() => drawer.textContent.includes('待测试'), 'Draft not shown')
+    const request = app.calls.find(c=>c.method==='POST' && c.path==='/api/v1/management/compositions')
+    assert.equal(request.body.definition.name,'审批组合测试')
+    assert.deepEqual(request.body.definition.tools,['get_case_review'])
+    assert.equal(button(app.document,'发布',drawer).disabled,true)
+    setValue(app.window,drawer.querySelector('textarea[placeholder^="例如："]'),'查询 review-001')
+    setValue(app.window,drawer.querySelector('textarea[placeholder^="可选断言"]'),'review-001')
+    await waitFor(()=>!button(app.document,'真实测试 v1',drawer)?.disabled,'Test button stayed disabled')
+    button(app.document,'真实测试 v1',drawer).click()
+    await waitFor(()=>drawer.textContent.includes('review-001 已查到'),'Test output missing')
+    const tested = app.calls.find(c=>c.path.endsWith('/test'))
+    assert.deepEqual(tested.body,{expected:1,version:1,text:'查询 review-001',expected_text:['review-001']})
+    await waitFor(()=>!button(app.document,'发布',drawer)?.disabled,'Publish button stayed disabled')
+    button(app.document,'发布',drawer).click()
+    await waitFor(()=>button(app.document,'确定'),'Publish confirmation missing')
+    button(app.document,'确定').click()
+    await waitFor(()=>drawer.textContent.includes('正式 v1'),'Published version missing')
+    assert.equal(app.calls.find(c=>c.path.endsWith('/release')).body.expected,2)
+  } finally { await app.close() }
+})
+
+test('platform workbench opens and prepares a manual durable plan', {timeout: 20000}, async () => {
+  const app = await mount('/catalog/agents')
+  try {
+    await waitFor(() => button(app.document, '平台治理工作台'), 'Platform entry missing')
+    button(app.document, '平台治理工作台').click()
+    await waitFor(() => app.calls.some(c => c.path === '/api/v1/platform/registrations'), 'Registrations not loaded')
+    await waitFor(() => [...app.document.querySelectorAll('.el-tabs__item')].some(el => el.textContent.trim() === '动态编排'), 'Planner tab missing')
+    const tab = [...app.document.querySelectorAll('.el-tabs__item')].find(el => el.textContent.trim() === '动态编排')
+    tab.click()
+    await waitFor(() => button(app.document, '手动创建计划'), 'Manual plan action missing')
+    assert.deepEqual(app.errors, [])
+  } finally { await app.close() }
+})
+
+test('automatic plan displays a dependency preview', {timeout: 20000}, async () => {
+  const app = await mount('/catalog/agents')
+  try {
+    await waitFor(() => button(app.document, '平台治理工作台'), 'Platform entry missing')
+    button(app.document, '平台治理工作台').click()
+    await waitFor(() => [...app.document.querySelectorAll('.el-tabs__item')]
+      .some(el => el.textContent.trim() === '动态编排'), 'Planner tab missing')
+    ;[...app.document.querySelectorAll('.el-tabs__item')].find(el => el.textContent.trim() === '动态编排').click()
+    await waitFor(() => button(app.document, '自动发现并规划'), 'Discovery action missing')
+    const input = app.document.querySelector('#pane-planner textarea')
+    setValue(app.window, input, '查询项目')
+    await waitFor(() => !button(app.document, '自动发现并规划').disabled, 'Discovery action remained disabled')
+    button(app.document, '自动发现并规划').click()
+    await waitFor(() => app.document.querySelector('.graph-group .node'), 'Plan graph missing: ' +
+      JSON.stringify(app.calls.map(c=>c.path)))
+    assert.ok(app.calls.some(c => c.path === '/api/v1/platform/plan/discover'))
     assert.deepEqual(app.errors, [])
   } finally { await app.close() }
 })

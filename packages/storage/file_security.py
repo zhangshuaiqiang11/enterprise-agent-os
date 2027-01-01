@@ -5,6 +5,7 @@ from pathlib import PurePosixPath
 import re
 import struct
 from urllib.parse import quote
+from packages.storage import ooxml
 
 # 按媒体类型分级限制单文件大小，防止上传炸弹占满 API 内存与存储
 MAX_BYTES_BY_KIND: dict[str, int] = {
@@ -22,6 +23,8 @@ ALLOWED_EXTENSIONS: dict[str, tuple[str, str]] = {
     ".csv": ("text", "text/csv"),
     ".json": ("text", "application/json"),
     ".pdf": ("document", "application/pdf"),
+    ".docx": ("document", ooxml.DOCX),
+    ".xlsx": ("document", ooxml.XLSX),
     ".png": ("image", "image/png"),
     ".jpg": ("image", "image/jpeg"),
     ".jpeg": ("image", "image/jpeg"),
@@ -101,6 +104,12 @@ def _is_valid_utf8_text(data: bytes) -> bool:
 
 
 def _detect_magic(data: bytes, ext: str) -> tuple[str, str] | None:
+    if ext in ooxml.TYPES and data.startswith(b"PK"):
+        try:
+            with ooxml.archive(data, ext):
+                return ("document", ooxml.TYPES[ext][0])
+        except ValueError:
+            return None
     if data.startswith(b"%PDF-"):
         return ("document", "application/pdf")
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -258,7 +267,7 @@ def sniff_and_validate(raw_filename: str, data: bytes, declared_mime: str | None
     if ext not in ALLOWED_EXTENSIONS:
         raise FileValidationError(
             "UNSUPPORTED_EXTENSION",
-            f"不支持的文件扩展名：{ext or '无'}。允许：txt、md、csv、json、pdf、png、jpg、webp、wav、mp3。",
+            f"不支持的文件扩展名：{ext or '无'}。允许：txt、md、csv、json、pdf、docx、xlsx、png、jpg、webp、wav、mp3。",
             status_code=415,
         )
 
@@ -271,8 +280,8 @@ def sniff_and_validate(raw_filename: str, data: bytes, declared_mime: str | None
         )
 
     media_kind, mime_type = detected
-    expected_kind, _ = ALLOWED_EXTENSIONS[ext]
-    if media_kind != expected_kind:
+    expected_kind, expected_mime = ALLOWED_EXTENSIONS[ext]
+    if media_kind != expected_kind or (media_kind != "text" and mime_type != expected_mime):
         raise FileValidationError(
             "CONTENT_TYPE_MISMATCH",
             "文件内容实际类型与扩展名不一致，已拦截上传。",

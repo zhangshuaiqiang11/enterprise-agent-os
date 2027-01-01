@@ -831,7 +831,11 @@ export function useTraceStudio() {
           Authorization: "Bearer " + getAccessToken(),
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ text, ...(sameChatThread ? { run_id: sameChatThread } : {}) }),
+        body: JSON.stringify({
+          text,
+          time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(sameChatThread ? { run_id: sameChatThread } : {}),
+        }),
       });
       if (res.status === 401) {
         setAccessToken("");
@@ -2061,6 +2065,7 @@ export function useTraceStudio() {
     final,
     labels,
     nodes,
+    chatTurnEvents,
     point,
     currentNode,
     sourceNode,

@@ -4,9 +4,12 @@ import os
 import re
 import time
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
-from openai import AsyncOpenAI
+import httpx
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
 
 from packages.orchestration.department_route import classify_department
 from packages.orchestration.onboarding import identify
@@ -14,6 +17,44 @@ from packages.tooling.public_search import search_slots
 from packages.orchestration.review_chat import review_slots, is_review_followup
 
 logger = logging.getLogger(__name__)
+
+MODEL_FAILURE_TEXT = {
+    "MODEL_NOT_CONFIGURED": "通用对话的模型地址或应用凭据尚未配置。",
+    "MODEL_AUTH_REJECTED": "模型网关已收到请求，但拒绝了应用凭据（401）。请管理员核对 LiteLLM 应用密钥。",
+    "MODEL_FORBIDDEN": "模型网关拒绝了该模型的访问权限（403）。",
+    "MODEL_RATE_LIMITED": "模型网关请求过多（429），请稍后再试。",
+    "MODEL_ROUTE_NOT_FOUND": "模型网关没有找到配置的模型路由（404）。",
+    "MODEL_PROXY_ERROR": "模型请求的代理初始化或连接失败，请管理员检查代理配置及依赖。",
+    "MODEL_CONNECT_ERROR": "暂时无法连接模型网关，请管理员检查网络或服务状态。",
+    "MODEL_TIMEOUT": "模型请求超时，请稍后再试。",
+    "MODEL_UPSTREAM_ERROR": "模型网关已收到请求，但返回服务错误，请稍后再试。",
+    "MODEL_RESPONSE_EMPTY": "模型没有返回可显示的回答，请稍后再试。",
+    "MODEL_REQUEST_FAILED": "通用对话调用失败，请稍后再试。",
+}
+
+
+@asynccontextmanager
+async def chat_model_client(api_key, base_url, *, timeout, max_retries):
+    # Local LiteLLM must bypass shell proxies, including unrelated SOCKS transports.
+    trust_env = urlsplit(base_url).hostname not in {"localhost", "127.0.0.1", "::1"}
+    async with httpx.AsyncClient(trust_env=trust_env, timeout=timeout) as transport:
+        async with AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=timeout,
+                               max_retries=max_retries, http_client=transport) as client:
+            yield client
+
+
+def model_failure_code(exc):
+    if isinstance(exc, APIStatusError):
+        return {401: "MODEL_AUTH_REJECTED", 403: "MODEL_FORBIDDEN", 404: "MODEL_ROUTE_NOT_FOUND",
+                429: "MODEL_RATE_LIMITED"}.get(exc.status_code, "MODEL_UPSTREAM_ERROR")
+    if isinstance(exc, APITimeoutError):
+        return "MODEL_TIMEOUT"
+    if (isinstance(exc, httpx.ProxyError) or isinstance(exc.__cause__, httpx.ProxyError)
+            or isinstance(exc, ImportError) and "socksio" in str(exc)):
+        return "MODEL_PROXY_ERROR"
+    if isinstance(exc, APIConnectionError):
+        return "MODEL_CONNECT_ERROR"
+    return "MODEL_REQUEST_FAILED"
 
 IntentKind = Literal[
     "greeting",
@@ -348,10 +389,11 @@ async def detect_intent(text: str, history: list[dict[str, str]] | None = None, 
     api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
     base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
     model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
+    model_error = None
     if api_key and base_url and await _model_admitted(user_context):
         context = "\n".join(f"{m['role']}: {m['content'][:200]}" for m in (history or [])[-4:])
         try:
-            async with AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=10.0, max_retries=0) as client:
+            async with chat_model_client(api_key, base_url, timeout=10.0, max_retries=0) as client:
                 resp = await client.chat.completions.create(
                     model=model,
                     messages=[
@@ -365,7 +407,7 @@ async def detect_intent(text: str, history: list[dict[str, str]] | None = None, 
             m = re.search(r"\{.*\}", resp.choices[0].message.content or "", re.S)
             data = json.loads(m.group()) if m else {}
             intent = data.get("intent")
-            if intent in INTENT_LABELS and intent != "onboarding_ambiguous":
+            if intent in INTENT_LABELS and intent not in {"onboarding_ambiguous", "web_search"}:
                 confidence = data.get("confidence") if data.get("confidence") in ("high", "medium", "low") else "medium"
                 if intent == "department_job":
                     routed = classify_department(raw)
@@ -375,12 +417,15 @@ async def detect_intent(text: str, history: list[dict[str, str]] | None = None, 
                         routed["reason"] = str(data.get("reason") or routed["reason"])[:60]
                         return done(routed)
                 return done(intent_result(raw, intent, confidence, str(data.get("reason") or "")[:60], "llm", model=model))
-            logger.warning("intent_llm_unparsed content=%r", (resp.choices[0].message.content or "")[:200])
+            logger.warning("intent_llm_unparsed")
         except Exception as exc:
-            logger.warning("intent_llm_fallback error=%s", type(exc).__name__)
+            model_error = model_failure_code(exc)
+            logger.warning("intent_llm_fallback code=%s error=%s", model_error, type(exc).__name__)
 
     result = classify_intent(raw)
     result["source"] = "rules_fallback"
+    if model_error:
+        result["model_error_code"] = model_error
     result["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
     return result
 
@@ -404,7 +449,7 @@ async def extract_scope(text: str) -> dict[str, list[str]] | None:
     if not (api_key and base_url):
         return None
     try:
-        async with AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=10.0, max_retries=0) as client:
+        async with chat_model_client(api_key, base_url, timeout=10.0, max_retries=0) as client:
             resp = await client.chat.completions.create(
                 model=model,
                 messages=[
@@ -443,7 +488,9 @@ def extract_chat_history(events: list[dict[str, Any]], max_turns: int = 12) -> l
                 messages.append({"role": "user", "content": content})
         elif kind == "chat.reply":
             answer = str(snap.get("answer") or "").strip()
-            if snap.get("source") == "public_mcp":
+            if snap.get("source") in {"governed", "mcp", "tool"}:
+                answer = "[受控业务结果仅在授权页面查看，不进入模型上下文]"
+            elif snap.get("source") == "public_mcp":
                 answer = "[上一轮已展示外部搜索结果；外部内容不进入模型指令上下文]"
             if answer:
                 messages.append({"role": "assistant", "content": answer})
@@ -466,6 +513,7 @@ def build_chat_reply(
     parsed: dict[str, Any],
     history: list[dict[str, str]] | None = None,
     user_context: dict[str, Any] | None = None,
+    *, unavailable: str | None = None,
 ) -> str:
     """大模型未配置或不可达时，返回干净、自然的兜底回复。"""
     intent = parsed["intent"]
@@ -529,10 +577,7 @@ def build_chat_reply(
         if name and name not in ("谁", "哪位"):
             return f"记住了，你好 {name}！有什么我可以帮你的吗？"
 
-    return (
-        "收到。目前这个对话窗口还没有连上在线大模型服务（或网关暂不可达），我暂时只能处理入职规划、文件核对、审批指引和基础上下文对话。"
-        "如果你已经启动了 LiteLLM，检查一下 AGENT_LLM_BASE_URL 和 AGENT_LLM_API_KEY 后就能直接进行完整自然语言对话。"
-    )
+    return unavailable or "当前没有生成通用对话回答。"
 
 
 def stream_metrics(
@@ -577,9 +622,17 @@ async def stream_chat_reply(
     base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
     model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
 
-    if intent in ("file_audit", "review", "patent", "onboarding_ambiguous", "quote_read", "quote_cost", "quote_analysis", "department_job") or not (api_key and base_url):
+    if intent in ("file_audit", "review", "patent", "onboarding_ambiguous", "quote_read", "quote_cost", "quote_analysis", "department_job"):
         yield "delta", build_chat_reply(parsed, history=history, user_context=user_context)
         yield "done", {"source": "fallback", "model": None}
+        return
+
+    error_code = parsed.get("model_error_code")
+    if not (api_key and base_url):
+        error_code = "MODEL_NOT_CONFIGURED"
+    if error_code in {"MODEL_NOT_CONFIGURED", "MODEL_AUTH_REJECTED", "MODEL_FORBIDDEN", "MODEL_PROXY_ERROR"}:
+        yield "delta", build_chat_reply(parsed, history, user_context, unavailable=MODEL_FAILURE_TEXT[error_code])
+        yield "done", {"source": "fallback", "model": None, "error_code": error_code, "metrics": {"error_code": error_code}}
         return
 
     if not await _model_admitted(user_context):
@@ -613,12 +666,7 @@ async def stream_chat_reply(
     finish_reason = None
     error = None
     try:
-        async with AsyncOpenAI(
-            api_key=api_key,
-            base_url=base_url,
-            timeout=20.0,
-            max_retries=1,
-        ) as client:
+        async with chat_model_client(api_key, base_url, timeout=20.0, max_retries=1) as client:
             stream = await client.chat.completions.create(
                 model=model,
                 messages=llm_messages,
@@ -646,15 +694,20 @@ async def stream_chat_reply(
                     finish_reason = choice.finish_reason
     except Exception as exc:
         error = type(exc).__name__
+        error_code = model_failure_code(exc)
+    else:
+        error_code = None
 
     metrics = stream_metrics(started, first_token, first_content, time.perf_counter(), usage)
     metrics.update(finish_reason=finish_reason, error=error)
     logger.info("chat_llm_metrics model=%s %s", model, json.dumps(metrics, ensure_ascii=False))
 
     if first_content is None:
-        logger.warning("chat_llm_fallback error=%s finish_reason=%s", error, finish_reason)
-        yield "delta", build_chat_reply(parsed, history=history, user_context=user_context)
-        yield "done", {"source": "fallback", "model": model, "metrics": metrics}
+        error_code = error_code or "MODEL_RESPONSE_EMPTY"
+        metrics["error_code"] = error_code
+        logger.warning("chat_llm_fallback code=%s error=%s finish_reason=%s", error_code, error, finish_reason)
+        yield "delta", build_chat_reply(parsed, history, user_context, unavailable=MODEL_FAILURE_TEXT[error_code])
+        yield "done", {"source": "fallback", "model": model, "metrics": metrics, "error_code": error_code}
         return
 
     yield "done", {"source": "llm", "model": model, "usage": usage, "metrics": metrics}
@@ -679,7 +732,7 @@ async def generate_title(text: str, *, user_context: dict | None = None) -> str:
     if not (api_key and base_url) or not await _model_admitted(user_context):
         return fallback
     try:
-        async with AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=10.0, max_retries=0) as client:
+        async with chat_model_client(api_key, base_url, timeout=10.0, max_retries=0) as client:
             resp = await client.chat.completions.create(
                 model=model,
                 messages=[

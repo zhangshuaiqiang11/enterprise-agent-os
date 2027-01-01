@@ -13,6 +13,7 @@ from packages.database.models import (
 )
 from packages.database.session import build_database_url
 from scripts.seed_file_permissions import FILE_PERMISSIONS, ROLE_GRANTS
+from packages.knowledge.permissions import KNOWLEDGE_PERMISSIONS
 
 
 async def main():
@@ -51,6 +52,7 @@ async def main():
                 RolePermission,
                 [
                     *ROLE_GRANTS,
+                    *[{"role_code": "iam_admin", "permission_code": p["code"]} for p in KNOWLEDGE_PERMISSIONS],
                     {"role_code": "iam_admin", "permission_code": "data:manage"},
                     {"role_code": "iam_admin", "permission_code": "iam:manage"},
                     {"role_code": "iam_admin", "permission_code": "agent:invoke"},

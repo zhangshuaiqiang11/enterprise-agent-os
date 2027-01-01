@@ -93,7 +93,7 @@ async function submit() {
 article { padding: 20px; background: white; border: 1px solid var(--border); border-radius: 14px; margin-bottom: 16px; }
 .heading, form, .examples { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 h2 { margin: 0; font-size: 16px; }
-span, p, small, summary { color: #536579; font-size: 14px; line-height: 1.65; }
+span, p, small, summary { color: var(--kyen-muted); font-size: 14px; line-height: 1.65; }
 form .el-input { flex: 1 1 210px; }
 .examples { margin-top: 14px; gap: 8px; }
 .examples button { background: #f3f8f7; border: 1px solid #d5e9e5; color: #086c60; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }

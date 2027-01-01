@@ -34,6 +34,8 @@ class InvokeResult(BaseModel):
     status: Literal[
         "completed",
         "waiting_input",
+        "partial",
+        "failed",
     ]
 
     thread_id: str | None = None

@@ -3,10 +3,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { useRoute, useRouter } from 'vue-router'
 
-import { SwitchButton, Fold, Expand } from '@element-plus/icons-vue'
+import { SwitchButton, Fold, Expand, OfficeBuilding } from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
 import { getNavigation, type MenuNode } from '../api/catalog'
 import { defaultNavigation, visibleNavigation } from '../utils/navigationTree'
+import BrandMark from '../components/navigation/BrandMark.vue'
+import AccountAvatar from '../components/navigation/AccountAvatar.vue'
 import NavigationItem from '../components/navigation/NavigationItem.vue'
 
 import {
@@ -86,7 +88,6 @@ const rolesLabel = computed(() => roleNames(auth.user))
 
 const permissionsLabel = computed(() => permissionNames(auth.user))
 
-const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
 </script>
 
 <template>
@@ -96,13 +97,7 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
       :class="{ collapsed }"
     >
       <div class="logo">
-        <span class="logo-icon">A</span>
-        <span
-          v-if="!collapsed"
-          class="logo-text"
-        >
-          Kyen OS
-        </span>
+        <BrandMark :compact="collapsed" />
       </div>
 
       <div
@@ -133,27 +128,26 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
             </el-icon>
           </button>
 
-          <el-tag type="info">
-            {{ tenantLabel }}
-          </el-tag>
+          <span class="workspace-label">当前工作区</span>
+          <span class="tenant-label"><el-icon><OfficeBuilding /></el-icon>{{ tenantLabel }}</span>
         </div>
 
         <div class="user-area">
           <el-popover
             placement="bottom-end"
-            trigger="hover"
+            trigger="click"
             :width="280"
-            :show-after="80"
-            :hide-after="120"
           >
             <template #reference>
               <button
                 class="avatar-btn"
                 type="button"
                 :title="displayName"
+                aria-label="查看账号信息"
               >
-                <span class="avatar">{{ avatarText }}</span>
+                <AccountAvatar :name="displayName" :identity="auth.user?.user_id" />
                 <span class="account-name">{{ displayName }}</span>
+                <span class="account-chevron" aria-hidden="true">⌄</span>
               </button>
             </template>
 
@@ -209,7 +203,7 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
 .sidebar {
   width: 238px;
   height: 100%;
-  background: white;
+  background: #fff;
   border-right: 1px solid var(--border);
   flex-shrink: 0;
   overflow-y: auto;
@@ -234,14 +228,14 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
   gap: 10px;
   align-items: center;
   font-weight: 700;
-  font-size: 15px;
+  font-size: 19px;
+  color:var(--kyen-ink);
+  border-bottom:1px solid var(--kyen-divider);
 }
 
-.logo-text {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
+.workspace-label{font-size:13px;color:#66758c}
+.tenant-label{display:flex;align-items:center;gap:8px;border-left:1px solid #dce3ee;padding-left:14px;font-weight:600;font-size:14px;color:#253653}
+
 
 .topbar-left, .user-area {
   min-width: 0;
@@ -267,7 +261,7 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
 .fold-btn {
   border: 0;
   background: transparent;
-  color: #64748b;
+  color: var(--kyen-muted);
   width: 28px;
   height: 28px;
   border-radius: 8px;
@@ -278,8 +272,8 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
 }
 
 .fold-btn:hover {
-  background: #f1f5f9;
-  color: #111827;
+  background: var(--kyen-tint);
+  color: var(--kyen-ink);
 }
 
 .sidebar.collapsed .logo {
@@ -287,19 +281,12 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
   justify-content: center;
 }
 
-.logo-icon {
-  display: grid;
-  place-items: center;
-  background: #315de9;
-  color: white;
-  border-radius: 9px;
-  width: 34px;
-  height: 34px;
-}
 
+.sidebar :deep(.el-menu--inline .el-menu-item) { padding-left: 48px !important; }
+.sidebar :deep(.el-menu-item.is-active)::before { content:""; width:5px; height:5px; border-radius:50%; background:var(--kyen-brand); margin-right:8px; flex:none; }
 .menu-caption {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--kyen-subtle);
   padding: 16px 22px;
 }
 
@@ -313,11 +300,11 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
 }
 
 .topbar {
-  min-height: 68px;
+  min-height: 58px;
   flex-shrink: 0;
   padding: 0 28px;
-  background: white;
-  border-bottom: 1px solid var(--border);
+  background: var(--kyen-surface);
+  border-bottom: 1px solid var(--kyen-border);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -337,27 +324,17 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
   padding: 4px 8px 4px 4px;
   border: 0;
   border-radius: 999px;
-  background: transparent;
-  color: #111827;
+  background: var(--kyen-surface);
+  color: var(--kyen-ink);
   cursor: pointer;
 }
 
+.account-chevron{color:var(--kyen-muted);font-size:16px}
+.avatar-btn:focus-visible{outline:2px solid var(--kyen-brand);outline-offset:3px}
 .avatar-btn:hover {
-  background: #f1f5f9;
+  background: var(--kyen-tint);
 }
 
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: #315de9;
-  color: white;
-  font-size: 13px;
-  font-weight: 700;
-  flex: none;
-}
 
 .account-name {
   font-size: 14px;
@@ -367,7 +344,7 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
   margin: 0 0 10px;
   font-size: 13px;
   font-weight: 700;
-  color: #111827;
+  color: var(--kyen-ink);
 }
 
 .account-card dl {
@@ -384,13 +361,13 @@ const avatarText = computed(() => displayName.value.slice(0, 1) || '账')
 }
 
 .account-card dt {
-  color: #64748b;
+  color: var(--kyen-muted);
   font-size: 12px;
 }
 
 .account-card dd {
   margin: 0;
-  color: #111827;
+  color: var(--kyen-ink);
   font-size: 13px;
   line-height: 1.5;
 }

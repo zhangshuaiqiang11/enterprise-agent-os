@@ -9,8 +9,10 @@ from packages.database.models import (
     RolePermission,
 )
 from packages.database.session import build_database_url
+from packages.knowledge.permissions import KNOWLEDGE_PERMISSIONS
 
 FILE_PERMISSIONS = [
+    *KNOWLEDGE_PERMISSIONS,
     {"code": "file:read", "name": "读取文件与下载版本"},
     {"code": "file:write", "name": "上传新文件与新版本"},
     {"code": "file:bind", "name": "将文件绑定到任务"},
@@ -19,6 +21,9 @@ FILE_PERMISSIONS = [
 ]
 
 ROLE_GRANTS = [
+    *[{"role_code": role, "permission_code": item["code"]}
+      for role in ("advisor", "file_admin") for item in KNOWLEDGE_PERMISSIONS],
+    {"role_code": "lab_reviewer", "permission_code": "knowledge:read"},
     # 客服人员遵循最小权限原则，仅保留只读（方便后续做越权对比测试）
     {"role_code": "customer_service", "permission_code": "file:read"},
     # 顾问拥有文件上传、读取、绑定与沙箱核对完整链路权限

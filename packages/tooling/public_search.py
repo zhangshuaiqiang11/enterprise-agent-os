@@ -1,8 +1,11 @@
 """Public-only search: fixed destinations, bounded inputs/results, no tenant/history/token egress."""
 import asyncio
 import html
+import os
 import re
-from urllib.parse import quote
+from datetime import UTC, date, datetime, timedelta
+from urllib.parse import quote, urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from mcp import ClientSession
@@ -15,14 +18,24 @@ SEARCH_TOOLS = {
     "public_encyclopedia_search": "wiki",
 }
 _PREFIX = re.compile(r"^(?:请|帮我|请帮我)?\s*(公开搜索|网上搜索|联网搜索|上网搜索|在网上搜一下|在网上查一下|网上搜一下|网上查一下|搜索开源项目|搜索百科)\s*[：:]?\s*(.*?)\s*$", re.S)
+_NEWS_PREFIX = re.compile(r"^(?:请帮我|帮我|请|麻烦帮我)?\s*(?:搜索|搜|查|看看)(?:一下)?\s*(.+)$")
+_NEWS_TOPIC = re.compile(r"新闻|头条|时事")
+_RELATIVE_DAY = re.compile(r"今天|今日|今晨|今早|昨天|昨日")
 _PRIVATE = re.compile(
-    r"(?i)(?:review-|quote-|PAY-\d|sk-[a-z0-9]|bearer\s|api[_ -]?key|password|密码|密钥|令牌|身份证|内部成本|客户名单|私有记忆|内部文件|本公司|公司内部|审批单|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\d[ -]?){11,})"
+    r"(?i)(?:review-|quote-|PAY-\d|sk-[a-z0-9]|bearer\s|api[_ -]?key|password|密码|密钥|令牌|身份证|内部成本|客户名单|私有记忆|内部文件|本公司|我们公司|公司内部|内部新闻|内网|知识库|上传的|审批单|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\d[ -]?){11,})"
 )
 
 
 def search_slots(text: str) -> dict | None:
-    match = _PREFIX.fullmatch(text.strip())
+    text = text.strip()
+    match = _PREFIX.fullmatch(text)
     if not match:
+        news = _NEWS_PREFIX.fullmatch(text)
+        query = news[1] if news else text
+        if (len(query) <= 300 and _NEWS_TOPIC.search(query) and _RELATIVE_DAY.search(query)
+                and (news or re.fullmatch(r"(?:今天|今日|昨天|昨日).{0,80}(?:新闻|头条|时事).{0,15}[？?]?", query))
+                and not re.search(r"怎么|如何|为什么|不要|不用|别搜|别查|或不|[;；]", query)):
+            return {"tool": "public_web_search", "query": query}
         return None
     provider = {"搜索开源项目": "github", "搜索百科": "wiki"}.get(match[1], "web")
     tool = next(name for name, value in SEARCH_TOOLS.items() if value == provider)
@@ -34,6 +47,45 @@ def validate_query(query: str) -> str:
     if not 1 <= len(query) <= 300 or "\n" in query or _PRIVATE.search(query):
         raise ValueError("仅允许不含内部编号、凭据、个人信息的单行公开搜索词")
     return query
+
+
+def user_timezone(value: str | None = None) -> ZoneInfo:
+    try:
+        return ZoneInfo(value or os.getenv("AGENT_CHAT_DEFAULT_TIME_ZONE", "Asia/Shanghai"))
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("时区须使用有效的 IANA 名称，例如 Asia/Shanghai") from exc
+
+
+def resolve_search_day(query: str, zone: ZoneInfo, now: datetime | None = None) -> date | None:
+    local_day = (now or datetime.now(UTC)).astimezone(zone).date()
+    offset = {int(match in {"昨天", "昨日"}) for match in _RELATIVE_DAY.findall(query)}
+    if len(offset) > 1:
+        raise ValueError("请一次指定一个要核对的日期")
+    return local_day - timedelta(days=offset.pop()) if offset else None
+
+
+def dated_results(blocks: list[str], day: date, zone: ZoneInfo, now: datetime) -> list[dict]:
+    results = {}
+    for block in blocks:
+        # Exa MCP returns text records. Read the leading metadata fields only.
+        records = re.split(r"(?m)^Title:[ \t]*", block)
+        for record in records[1:]:
+            header = re.match(r"([^\r\n]+)\r?\nURL:[ \t]*(\S+)[ \t]*\r?\nPublished:[ \t]*(\S+)", record)
+            if not header:
+                continue
+            title, url, timestamp = header.groups()
+            try:
+                parts = urlsplit(url)
+                published = datetime.fromisoformat(timestamp)
+                if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
+                        or any(c in url for c in '<>[]()\\`"') or published.utcoffset() is None
+                        or published.astimezone(zone).date() != day or published > now):
+                    continue
+            except (ValueError, OverflowError):
+                continue
+            results.setdefault(url, {"title": _plain(title, 180), "url": url,
+                                     "published_at": published.astimezone(zone).isoformat(timespec="minutes")})
+    return sorted(results.values(), key=lambda item: item["published_at"], reverse=True)[:5]
 
 
 def _plain(value, limit=350):
@@ -52,11 +104,17 @@ async def _public_get(http, url, params):
             await asyncio.sleep(0.3)
 
 
-async def search_public(tool: str, query: str) -> dict:
+async def search_public(tool: str, query: str, *, publication_date: date | None = None, time_zone: str | None = None) -> dict:
     query = validate_query(query)
     if tool not in SEARCH_TOOLS:
         raise ValueError("Unknown search tool")
     provider = SEARCH_TOOLS[tool]
+    zone = user_timezone(time_zone) if publication_date else None
+    objective = "Find relevant authoritative public sources with titles and URLs. Extract only factual excerpts."
+    if publication_date:
+        query = _RELATIVE_DAY.sub(publication_date.isoformat(), query)
+        objective = (f"Find original news reports published on {publication_date} in {zone.key}. "
+                     "Exclude other dates. Preserve each result's Title, URL and Published timestamp with its UTC offset or Z.")
     # No Authorization header, session identity, conversation context, or custom URLs.
     async with asyncio.timeout(25):
         async with httpx.AsyncClient(timeout=12, follow_redirects=False, headers={
@@ -91,12 +149,15 @@ async def search_public(tool: str, query: str) -> dict:
                     if not any(t.name == "web_search_exa" for t in tools.tools):
                         raise RuntimeError("Exa tool not advertised")
                     result = await session.call_tool("web_search_exa", {
-                        "query": query, "numResults": 5,
-                        "objective": "Find relevant authoritative public sources with titles and URLs. Extract only factual excerpts."
+                        "query": query, "numResults": 10 if publication_date else 5,
+                        "objective": objective,
                     })
                     if result.isError:
                         raise RuntimeError("Exa search failed")
                     blocks = [b.text for b in result.content if getattr(b, "type", None) == "text"]
                     if not blocks:
                         raise RuntimeError("Exa returned no text")
+                    if publication_date:
+                        return {"provider": "Exa MCP", "publication_date": publication_date.isoformat(),
+                                "time_zone": zone.key, "results": dated_results(blocks, publication_date, zone, datetime.now(UTC))}
                     return {"provider": "Exa MCP", "excerpt": "\n".join(blocks)[:6000]}

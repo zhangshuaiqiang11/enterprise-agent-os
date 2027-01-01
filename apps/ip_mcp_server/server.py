@@ -290,7 +290,7 @@ async def get_case_review(
         }
 
 
-async def _public_search(tool: str, query: str) -> dict:
+async def _public_search(tool: str, query: str, *, publication_date=None, time_zone=None) -> dict:
     user, _, tools = await get_operator()
     if tool not in tools:
         raise ToolError("TOOL_PERMISSION_DENIED")
@@ -305,7 +305,7 @@ async def _public_search(tool: str, query: str) -> dict:
     if not admitted:
         raise ToolError("SEARCH_RATE_LIMITED")
     try:
-        return await search_public(tool, clean)
+        return await search_public(tool, clean, publication_date=publication_date, time_zone=time_zone)
     except Exception as exc:
         # Log only exception class, never raw query or upstream response.
         def leaves(error):
@@ -321,9 +321,18 @@ async def _public_search(tool: str, query: str) -> dict:
 
 
 @mcp.tool()
-async def public_web_search(query: str) -> dict[str, Any]:
+async def public_web_search(query: str, publication_date: str | None = None, time_zone: str | None = None) -> dict[str, Any]:
     """Search public web sources through Exa's remote MCP. No internal data."""
-    return await _public_search("public_web_search", query)
+    from datetime import date
+    from packages.tooling.public_search import user_timezone
+
+    try:
+        day = date.fromisoformat(publication_date) if publication_date else None
+        if day is not None:
+            user_timezone(time_zone)
+    except ValueError:
+        raise ToolError("PUBLIC_QUERY_REQUIRED") from None
+    return await _public_search("public_web_search", query, publication_date=day, time_zone=time_zone)
 
 
 @mcp.tool()
