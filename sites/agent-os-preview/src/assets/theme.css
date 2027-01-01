@@ -1,0 +1,68 @@
+/* Kyen OS · shared light workspace theme */
+:root {
+  color-scheme: light;
+  --kyen-brand: #285cf5;
+  --kyen-brand-hover: #204bd2;
+  --kyen-brand-deep: #173da9;
+  --kyen-ink: #14223a;
+  --kyen-text: #34445e;
+  --kyen-muted: #60718b;
+  --kyen-subtle: #75849a;
+  --kyen-canvas: #f2f5fa;
+  --kyen-surface: #ffffff;
+  --kyen-tint: #f0f5ff;
+  --kyen-selected: #e5edff;
+  --kyen-border: #dfe6f0;
+  --kyen-divider: #e8edf5;
+  --kyen-navy: #101e3b;
+  --kyen-navy-light: #12294f;
+  --kyen-success: #138268;
+  --kyen-warning: #a66512;
+  --kyen-danger: #c23c48;
+  --primary: var(--kyen-brand);
+  --border: var(--kyen-border);
+  --muted: var(--kyen-muted);
+  --el-color-primary: var(--kyen-brand);
+  --el-color-primary-light-3: #668bfa;
+  --el-color-primary-light-5: #91abfc;
+  --el-color-primary-light-7: #c0d0fe;
+  --el-color-primary-light-8: #d6e2ff;
+  --el-color-primary-light-9: #edf3ff;
+  --el-color-primary-dark-2: var(--kyen-brand-hover);
+  --el-color-success: var(--kyen-success);
+  --el-color-warning: var(--kyen-warning);
+  --el-color-danger: var(--kyen-danger);
+  --el-color-info: var(--kyen-muted);
+  --el-text-color-primary: var(--kyen-ink);
+  --el-text-color-regular: var(--kyen-text);
+  --el-text-color-secondary: var(--kyen-muted);
+  --el-border-color: var(--kyen-border);
+  --el-border-color-light: var(--kyen-divider);
+  --el-border-color-lighter: var(--kyen-divider);
+  --el-fill-color-light: var(--kyen-tint);
+  --el-fill-color-lighter: #f7f9fd;
+  --el-bg-color: var(--kyen-surface);
+  --el-bg-color-page: var(--kyen-canvas);
+  --el-bg-color-overlay: var(--kyen-surface);
+  --el-border-radius-base: 8px;
+  --el-font-size-base: 14px;
+}
+body { background: var(--kyen-canvas); color: var(--kyen-text); }
+.el-menu {
+  --el-menu-active-color: var(--kyen-brand);
+  --el-menu-text-color: var(--kyen-text);
+  --el-menu-hover-bg-color: var(--kyen-tint);
+}
+.el-menu-item.is-active { background: var(--kyen-selected); color: var(--kyen-brand); }
+.el-table {
+  --el-table-header-bg-color: #f2f5fa;
+  --el-table-text-color: var(--kyen-text);
+  --el-table-header-text-color: var(--kyen-muted);
+  --el-table-border-color: var(--kyen-divider);
+  --el-table-row-hover-bg-color: var(--kyen-tint);
+}
+.el-dialog, .el-drawer, .el-message-box, .el-popper {
+  --el-border-color-light: var(--kyen-border);
+  --el-text-color-primary: var(--kyen-ink);
+}
+:focus-visible { outline-color: var(--kyen-brand); }

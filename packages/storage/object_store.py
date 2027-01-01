@@ -2,6 +2,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 import hashlib
 import io
+import os
+from pathlib import Path
+import tempfile
 from threading import Lock
 from typing import Protocol
 
@@ -143,7 +146,49 @@ class MemoryObjectStore:
             return sorted(self._objects.keys())
 
 
-_default_store: MinioObjectStore | None = None
+class FilesystemObjectStore:
+    """Explicit local-development storage. Keys never become filesystem paths."""
+
+    def __init__(self, root: Path, bucket: str):
+        self.root = root
+        self.bucket = bucket
+
+    def ensure_bucket(self) -> None:
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+    def _path(self, key: str) -> Path:
+        digest = hashlib.sha256((self.bucket + "\0" + key).encode()).hexdigest()
+        return self.root / digest
+
+    def put_bytes(self, key: str, data: bytes, content_type: str) -> StoredObject:
+        self.ensure_bucket()
+        with tempfile.NamedTemporaryFile(dir=self.root, delete=False) as f:
+            temp = Path(f.name)
+            try:
+                f.write(data)
+                f.flush()
+            except BaseException:
+                temp.unlink(missing_ok=True)
+                raise
+        try:
+            os.replace(temp, self._path(key))
+        finally:
+            temp.unlink(missing_ok=True)
+        return StoredObject(self.bucket, key, hashlib.sha256(data).hexdigest(), len(data))
+
+    def iter_bytes(self, key: str, chunk_size: int = STREAM_CHUNK_BYTES) -> Iterator[bytes]:
+        with self._path(key).open("rb") as f:
+            while chunk := f.read(chunk_size):
+                yield chunk
+
+    def read_bytes(self, key: str) -> bytes:
+        return b"".join(self.iter_bytes(key))
+
+    def delete(self, key: str) -> None:
+        self._path(key).unlink(missing_ok=True)
+
+
+_default_store: ObjectStore | None = None
 _store_lock = Lock()
 
 
@@ -152,5 +197,14 @@ def get_object_store() -> ObjectStore:
     if _default_store is None:
         with _store_lock:
             if _default_store is None:
-                _default_store = MinioObjectStore()
+                backend = os.getenv("OBJECT_STORE_BACKEND", "minio")
+                if backend == "filesystem":
+                    _default_store = FilesystemObjectStore(
+                        Path(os.getenv("LOCAL_OBJECT_STORE_DIR", "local_data/offline_objects")),
+                        get_default_bucket(),
+                    )
+                elif backend == "minio":
+                    _default_store = MinioObjectStore()
+                else:
+                    raise ValueError("Unknown OBJECT_STORE_BACKEND")
     return _default_store

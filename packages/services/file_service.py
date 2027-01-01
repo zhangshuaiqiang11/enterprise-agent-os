@@ -71,6 +71,20 @@ class FileService:
         self.db = db
         self.store = store
 
+    async def _knowledge_owner(self, file_row):
+        if not (getattr(file_row, "project_id", "") or "").startswith("kb-"):
+            return None
+        from packages.knowledge.library_models import Document, Library, Revision
+        return await self.db.scalar(select(Library.owner_id).join(Document, Document.library_id == Library.id)
+            .join(Revision, Revision.document_id == Document.id)
+            .where(Revision.asset_file_id == file_row.id, Library.tenant_id == file_row.tenant_id).limit(1))
+
+    async def _check_knowledge_owner(self, user, file_row):
+        owner = await self._knowledge_owner(file_row)
+        if owner and owner != user.user_id:
+            raise FileServiceError("NOT_VISIBLE", "文件不存在或不可访问。", 404)
+        return owner
+
     async def _get_file_in_tenant(self, tenant_id: str, file_id: str, for_update: bool = False) -> AssetFile | None:
         stmt = select(AssetFile).where(
             AssetFile.id == file_id,
@@ -100,6 +114,7 @@ class FileService:
     ) -> None:
         if file_row.tenant_id != user.tenant_id:
             raise FileServiceError("NOT_VISIBLE", "文件不存在或不可访问。", 404)
+        await self._check_knowledge_owner(user, file_row)
 
         is_owner = file_row.owner_id == user.user_id
         is_manager = _has_admin_override(user)
@@ -140,6 +155,7 @@ class FileService:
         declared_mime: str | None = None,
         file_id: str | None = None,
         publish: bool = False,
+        knowledge: bool = False,
     ) -> tuple[AssetFile, AssetFileVersion]:
         if "file:write" not in user.permissions and not _has_admin_override(user):
             raise FileServiceError("RBAC_DENIED", "缺少 file:write 上传权限。", 403)
@@ -156,6 +172,8 @@ class FileService:
             if existing is None:
                 raise FileServiceError("NOT_FOUND", "要更新的目标文件不存在。", 404)
             _check_can_manage(user, existing)
+            if await self._check_knowledge_owner(user, existing) and not knowledge:
+                raise FileServiceError("KNOWLEDGE_MANAGED", "请在知识库中替换原件并重建索引。", 409)
             if existing.media_kind != sniffed.media_kind:
                 raise FileServiceError(
                     "MEDIA_KIND_MISMATCH",
@@ -267,7 +285,11 @@ class FileService:
             stmt = stmt.where(AssetFile.status == status.strip())
         stmt = stmt.order_by(AssetFile.updated_at.desc())
 
-        files = list((await self.db.scalars(stmt)).all())
+        files = []
+        for file_row in await self.db.scalars(stmt):
+            owner = await self._knowledge_owner(file_row)
+            if not owner or owner == user.user_id:
+                files.append(file_row)
         if not files:
             return []
 
@@ -332,6 +354,7 @@ class FileService:
         if file_row is None:
             raise FileServiceError("NOT_FOUND", "文件不存在或不可访问。", 404)
         _check_can_manage(user, file_row)
+        await self._check_knowledge_owner(user, file_row)
         file_row.status = status
         await self.db.flush()
         return file_row
@@ -349,6 +372,8 @@ class FileService:
         if file_row is None:
             raise FileServiceError("NOT_FOUND", "文件不存在或不可访问。", 404)
         _check_can_manage(user, file_row)
+        if await self._check_knowledge_owner(user, file_row):
+            raise FileServiceError("KNOWLEDGE_MANAGED", "请在知识库中管理文档访问权限。", 409)
 
         # 严禁跨租户授权
         target = await self.db.scalar(

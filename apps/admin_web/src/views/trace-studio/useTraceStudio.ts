@@ -2061,6 +2061,7 @@ export function useTraceStudio() {
     final,
     labels,
     nodes,
+    chatTurnEvents,
     point,
     currentNode,
     sourceNode,

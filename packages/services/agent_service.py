@@ -63,6 +63,16 @@ class AgentService:
         result = []
 
         for agent in agents:
+            if agent.binding == "governed-composition-v1":
+                from packages.governance.assets import authorized_release
+                async with SessionLocal() as db:
+                    try:
+                        await authorized_release(db,user,agent.id)
+                    except HTTPException:
+                        continue
+                result.append({"id":agent.id,"name":agent.name,"description":agent.description,
+                               "capability":agent.capability,"version":agent.version})
+                continue
 
             required_permissions = get_required_permissions(
                 agent.id,
@@ -116,6 +126,14 @@ class AgentService:
             )
 
         agent = agents[0]
+
+        if agent.binding == "governed-composition-v1":
+            from packages.governance.asset_runtime import invoke
+            text = request.input.get("text")
+            if set(request.input) != {"text"} or not isinstance(text,str) or not text.strip() or len(text)>2000:
+                raise HTTPException(422,"请输入有效任务文本")
+            output = await invoke(user,agent_id,text.strip(),request_id)
+            return InvokeResult(agent_id=agent_id,status=output["outcome"],output=output)
 
         decision = choose_version(
             tenant_id=user.tenant_id,

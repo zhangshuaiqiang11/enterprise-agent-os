@@ -443,7 +443,9 @@ def extract_chat_history(events: list[dict[str, Any]], max_turns: int = 12) -> l
                 messages.append({"role": "user", "content": content})
         elif kind == "chat.reply":
             answer = str(snap.get("answer") or "").strip()
-            if snap.get("source") == "public_mcp":
+            if snap.get("source") in {"governed", "mcp", "tool"}:
+                answer = "[受控业务结果仅在授权页面查看，不进入模型上下文]"
+            elif snap.get("source") == "public_mcp":
                 answer = "[上一轮已展示外部搜索结果；外部内容不进入模型指令上下文]"
             if answer:
                 messages.append({"role": "assistant", "content": answer})

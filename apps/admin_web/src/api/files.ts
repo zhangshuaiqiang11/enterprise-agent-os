@@ -167,6 +167,12 @@ export async function downloadFileBlobApi(fileId: string, version?: number) {
   }
 }
 
+export async function previewOfficeApi(fileId: string, version?: number) {
+  const { data } = await http.get<{pages: string[]; kind: 'sheet' | 'document'}>(
+    `/files/${encodeURIComponent(fileId)}/preview`, { params: version ? {version} : undefined })
+  return data
+}
+
 export async function bindFileToTaskApi(payload: {
   run_id: string
   file_id: string

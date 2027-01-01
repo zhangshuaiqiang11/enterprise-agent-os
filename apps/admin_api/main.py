@@ -1,8 +1,13 @@
 from apps.admin_api.routers.quotes import router as quote_router
 import asyncio
+import logging
 from contextlib import asynccontextmanager, suppress
 
 from packages.queue.recovery import run_relay
+from packages.governance.workflows import run_worker
+from packages.governance.automation import run_automation
+from packages.registry.catalog_sync import run_sync
+from apps.admin_api.routers.platform_governance import router as platform_router
 
 from fastapi import (
     FastAPI,
@@ -10,10 +15,12 @@ from fastapi import (
     HTTPException,
     Request,
 )
+from fastapi.responses import JSONResponse
 
 from pydantic import BaseModel, Field, SecretStr
 
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError, TimeoutError as DatabasePoolTimeout
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.database.session import (
@@ -60,6 +67,8 @@ from apps.admin_api.routers.data_sources import router as data_sources_router
 from apps.admin_api.routers.quote_analysis import router as quote_analysis_router
 from packages.data_sources.query_service import reader_engine
 from apps.admin_api.routers.knowledge import router as knowledge_router
+from apps.admin_api.routers.libraries import router as libraries_router
+from packages.knowledge.library_jobs import run_jobs
 from apps.admin_api.routers.files import (
     router as files_router,
 )
@@ -75,10 +84,26 @@ from apps.admin_api.routers.iam import (
 async def lifespan(app: FastAPI):
 
     relay = asyncio.create_task(run_relay(), name="sandbox-audit-relay")
+    indexer = asyncio.create_task(run_jobs(), name="knowledge-indexer")
+    worker = asyncio.create_task(run_worker(), name="governed-workflows")
+    automation = asyncio.create_task(run_automation(), name="governance-automation")
+    catalog_sync = asyncio.create_task(run_sync(), name="nacos-catalog-sync")
     try:
         yield
     finally:
+        catalog_sync.cancel()
+        with suppress(asyncio.CancelledError):
+            await catalog_sync
+        worker.cancel()
+        automation.cancel()
+        with suppress(asyncio.CancelledError):
+            await automation
+        with suppress(asyncio.CancelledError):
+            await worker
         relay.cancel()
+        indexer.cancel()
+        with suppress(asyncio.CancelledError):
+            await indexer
         with suppress(asyncio.CancelledError):
             await relay
         await reader_engine.dispose()
@@ -87,6 +112,21 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Enterprise Agent OS", version="0.2.0", lifespan=lifespan)
 
+
+@app.exception_handler(OperationalError)
+@app.exception_handler(DatabasePoolTimeout)
+async def database_unavailable(request: Request, exc: Exception):
+    # 只记录错误类型，避免数据库连接信息进入响应或日志。
+    logging.getLogger("uvicorn.error").warning(
+        "database_unavailable request_id=%s error_type=%s",
+        getattr(request.state, "request_id", "unknown"), type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "数据库暂不可用，请稍后重试或联系管理员。", "code": "DB_UNAVAILABLE"},
+    )
+
+app.include_router(platform_router)
 app.include_router(agents_router)
 app.include_router(quote_router)
 app.include_router(runtime_auth_router)
@@ -98,6 +138,7 @@ app.include_router(quote_analysis_router)
 app.include_router(files_router)
 app.include_router(data_sources_router)
 app.include_router(knowledge_router)
+app.include_router(libraries_router)
 app.include_router(iam_router)
 app.include_router(catalog_management_router)
 register_request_middleware(app)

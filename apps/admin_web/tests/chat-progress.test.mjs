@@ -43,3 +43,13 @@ test('plan events show concurrent agents and measured summary duration', () => {
   offline.snapshot.live = false;
   assert.match(stepsOf([offline], true)[0].label, /离线演练/);
 });
+
+test('timeline preserves parent and server offsets on updates and legacy records', () => {
+  let steps = applyChatProgress([], { id:'a', label:'业务', stage:'business', status:'running', elapsed_ms:0, start_ms:12 });
+  steps = applyChatProgress(steps, { id:'b', label:'子代理', stage:'subagent', parent_id:'a', start_ms:23, status:'running', elapsed_ms:0 });
+  steps = applyChatProgress(steps, { id:'b', label:'子代理', stage:'subagent', parent_id:'a', start_ms:23, status:'completed', elapsed_ms:40 });
+  assert.equal(steps[1].parentId, 'a');
+  assert.equal(steps[1].offsetMs, 23);
+  assert.equal(steps[1].stage, 'subagent');
+  assert.equal(savedChatProgress([{id:'old', label:'旧记录', status:'completed', elapsed_ms:5}])[0].offsetMs, undefined);
+});

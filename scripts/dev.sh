@@ -33,12 +33,13 @@ url_port() {
 [ -f .env ] || { echo "缺少 .env，无法启动" >&2; exit 1; }
 [ -x .venv/bin/python ] || { echo "缺少 .venv，请先运行 uv sync" >&2; exit 1; }
 
-ADMIN_PORT="$(env_value ADMIN_API_PORT 18000)"
+ADMIN_PORT="${ADMIN_API_PORT:-$(env_value ADMIN_API_PORT 18000)}"
 AEGRA_PORT="$(url_port AGENT_SERVER_URL 12026)"
 PATENT_PORT="$(url_port PATENT_AGENT_URL 18101)"
 MCP_PORT=18110
 SANDBOX_PORT=18082
-WEB_PORT=15173
+WEB_PORT="${ADMIN_WEB_PORT:-15173}"
+export ADMIN_API_PORT="$ADMIN_PORT" ADMIN_WEB_PORT="$WEB_PORT"
 
 port_of() {
   case "$1" in
@@ -54,7 +55,23 @@ port_of() {
 }
 
 listening() {
+  if [ "${AGENT_OS_OFFLINE:-0}" = "1" ]; then
+    .venv/bin/python - "$1" <<'PY'
+import socket, sys
+with socket.socket() as s:
+    s.settimeout(0.25)
+    raise SystemExit(0 if s.connect_ex(("127.0.0.1", int(sys.argv[1]))) == 0 else 1)
+PY
+    return $?
+  fi
   lsof -nP -iTCP:"$1" -sTCP:LISTEN -t >/dev/null 2>&1
+}
+
+offline_pid_alive() {
+  local file="$RUN_DIR/$1.pid" pid
+  [ "${AGENT_OS_OFFLINE:-0}" = "1" ] && [ -f "$file" ] || return 1
+  pid="$(cat "$file")"
+  kill -0 "$pid" 2>/dev/null
 }
 
 managed_pid() {
@@ -71,6 +88,16 @@ managed_pid() {
 
 external_worker() {
   local pid
+  if [ "${AGENT_OS_OFFLINE:-0}" = "1" ]; then
+    .venv/bin/python - <<'PY'
+from dotenv import load_dotenv
+load_dotenv(".env", override=False)
+from celery.app.utils import find_app
+app = find_app("packages.queue.celery_app:celery_app")
+raise SystemExit(0 if (app.control.inspect(timeout=1).ping() or {}) else 1)
+PY
+    return $?
+  fi
   for pid in $(pgrep -f 'celery -A packages.queue.celery_app' || true); do
     if [ "$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" = "$ROOT" ]; then
       return 0
@@ -106,7 +133,12 @@ launch() {
 py() {
   local name="$1"
   shift
-  launch "$name" uv run --no-sync --env-file .env "$@"
+  if [ "${AGENT_OS_OFFLINE:-0}" = "1" ]; then
+    launch "$name" .venv/bin/python -c \
+      'import os,sys; from dotenv import load_dotenv; load_dotenv(".env", override=False); os.environ["PATH"] = os.path.abspath(".venv/bin") + os.pathsep + os.environ["PATH"]; os.execvp(sys.argv[1], sys.argv[1:])' "$@"
+  else
+    launch "$name" uv run --no-sync --env-file .env "$@"
+  fi
 }
 
 wait_for() {
@@ -119,7 +151,9 @@ wait_for() {
     elif listening "$port"; then
       return 0
     fi
-    if ! managed_pid "$name" >/dev/null; then
+    if [ "${AGENT_OS_OFFLINE:-0}" = "1" ]; then
+      offline_pid_alive "$name" || break
+    elif ! managed_pid "$name" >/dev/null; then
       break
     fi
     sleep 1
@@ -148,18 +182,30 @@ start() {
   chmod 700 "$RUN_DIR"
 
   docker info >/dev/null 2>&1 || { echo "Docker 没有运行，请先打开 Docker Desktop" >&2; exit 1; }
-  echo "启动 Docker 基础设施..."
-  docker compose up -d --wait --wait-timeout 180
+  if [ "${AGENT_OS_OFFLINE:-0}" = "1" ]; then
+    echo "离线模式：使用已启动的基础设施和本地文件存储"
+    export OBJECT_STORE_BACKEND=filesystem
+    SERVICES="worker aegra patent_agent mcp day04_07 admin_api admin_web"
+    for port in 15432 16379 15433; do
+      listening "$port" || { echo "离线依赖端口 $port 未启动" >&2; exit 1; }
+    done
+  else
+    echo "启动 Docker 基础设施..."
+    docker compose up -d --wait --wait-timeout 180
+  fi
 
   if [ ! -x apps/admin_web/node_modules/.bin/vite ]; then
+    [ "${AGENT_OS_OFFLINE:-0}" != "1" ] || { echo "离线模式缺少前端依赖" >&2; exit 1; }
     (cd apps/admin_web && npm ci)
   fi
 
   echo "启动应用服务..."
   # 本地开发默认热更新：改 apps/packages 后进程自动重载。
-  py opensandbox watchfiles --filter all --target-type command \
-    "python scripts/run_day05_sandbox.py" \
-    opensandbox-day05-local.toml scripts/run_day05_sandbox.py
+  if [ "${AGENT_OS_OFFLINE:-0}" != "1" ]; then
+    py opensandbox watchfiles --filter all --target-type command \
+      "python scripts/run_day05_sandbox.py" \
+      opensandbox-day05-local.toml scripts/run_day05_sandbox.py
+  fi
   py worker watchfiles --filter python --target-type command \
     --ignore-paths .venv,local_data,apps/admin_web \
     "celery -A packages.queue.celery_app:celery_app worker --loglevel=${CELERY_LOG_LEVEL:-INFO} --concurrency=${CELERY_CONCURRENCY:-1}" \

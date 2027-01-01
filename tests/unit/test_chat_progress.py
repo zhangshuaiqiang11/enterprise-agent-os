@@ -33,6 +33,9 @@ async def test_progress_tracks_parallel_children_and_failures():
     assert [step["parent_id"] for step in steps] == [None, "step-1", "step-1"]
     assert [step["depth"] for step in steps] == [0, 1, 1]
     assert all(step["elapsed_ms"] > 0 for step in steps)
+    assert all(step["start_ms"] >= 0 for step in steps)
+    assert steps[1]["start_ms"] <= steps[2]["start_ms"]
+    assert steps[2]["start_ms"] < steps[1]["start_ms"] + steps[1]["elapsed_ms"]
     assert "private upstream detail" not in json.dumps(events)
 
 
@@ -129,3 +132,16 @@ async def test_chat_stream_publishes_real_mcp_lifecycle_before_result(monkeypatc
     assert saved[0]["progress"][-1]["stage"] == "result"
     assert all(item["status"] == "completed" for item in saved[0]["progress"])
     assert "private-token" not in json.dumps(frames)
+
+
+def test_progress_preserves_scheduler_dependencies():
+    progress = ChatProgress()
+    events = []
+    with progress.capture(events.append):
+        with progress_step("subagent", "报价", node_id="n1"):
+            pass
+        with progress_step("subagent", "草稿", node_id="n2", dependencies=("n1",)):
+            pass
+    assert events[2]["node_id"] == "n2"
+    assert events[2]["dependencies"] == ["n1"]
+    assert events[3]["dependencies"] == ["n1"]

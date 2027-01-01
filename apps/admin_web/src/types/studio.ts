@@ -60,6 +60,11 @@ export type ChatStep = {
   label: string;
   state: "done" | "active" | "failed" | "skipped" | "waiting" | "partial" | "denied" | "cancelled" | "unknown";
   elapsedMs?: number;
+  parentId?: string | null;
+  stage?: string;
+  offsetMs?: number;
+  nodeId?: string;
+  dependencies?: string[];
   startedAt?: number;
   depth?: number;
 };

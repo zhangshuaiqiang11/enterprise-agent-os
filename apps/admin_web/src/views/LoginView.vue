@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BrandMark from "../components/navigation/BrandMark.vue"
 import { reactive, ref } from 'vue'
 
 import { useRoute, useRouter } from 'vue-router'
@@ -56,7 +57,7 @@ async function submit() {
 <template>
   <main class="login-page">
     <section class="login-card">
-      <div class="brand">AGENT OS</div>
+      <div class="brand"><BrandMark /></div>
 
       <h1>企业智能体平台</h1>
 
@@ -119,13 +120,13 @@ async function submit() {
   width: min(420px, 92vw);
   padding: 38px;
   background: white;
-  border: 1px solid #e5e9f0;
+  border: 1px solid var(--kyen-border);
   border-radius: 20px;
   box-shadow: 0 18px 60px #20355d10;
 }
 
 .brand {
-  color: #315de9;
+  color: var(--kyen-brand);
   font-weight: 800;
   letter-spacing: 3px;
   margin-bottom: 28px;
@@ -137,7 +138,7 @@ h1 {
 }
 
 p {
-  color: #64748b;
+  color: var(--kyen-muted);
   margin-bottom: 32px;
 }
 </style>
