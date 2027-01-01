@@ -240,6 +240,40 @@ async def grant_file_access(
     }
 
 
+@router.get("/{file_id}/preview")
+async def preview_office_file(
+    file_id: str, version: int | None = Query(default=None, ge=1),
+    user: Principal = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    """Read-only Office preview, using the same authorization as file access."""
+    import asyncio
+    from packages.storage import ooxml
+    try:
+        handle = await _service(db).open_download(user, file_id, version)
+    except FileServiceError as exc:
+        _raise_http(exc)
+    mime = handle.version.mime_type
+    if mime not in (ooxml.DOCX, ooxml.XLSX):
+        raise HTTPException(415, "此接口仅用于 Office 文档预览")
+    if handle.version.size_bytes > 20 * 1024 * 1024:
+        raise HTTPException(413, "文档超过在线预览大小限制")
+    def extract():
+        data = bytearray()
+        for chunk in handle.chunks:
+            data.extend(chunk)
+            if len(data) > 20 * 1024 * 1024:
+                raise ValueError("文档超过在线预览大小限制")
+        from itertools import islice
+        return [p[:100000] for p in islice(ooxml.pages(bytes(data), mime), 30)]
+    try:
+        pages = await asyncio.to_thread(extract)
+    except (ValueError, KeyError):
+        raise HTTPException(422, "文档损坏或无法安全预览") from None
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"pages": pages, "kind": "sheet" if mime == ooxml.XLSX else "document"},
+                        headers={"Cache-Control": "no-store"})
+
+
 @router.get("/{file_id}/content")
 async def download_file_content(
     file_id: str,

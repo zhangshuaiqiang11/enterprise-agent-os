@@ -21,7 +21,11 @@ from packages.database.models import (
     ReviewTask,
     Tenant,
     TenantAgent,
+    User, Role, UserRole,
 )
+from packages.governance.asset_models import AgentAsset, AgentRelease, AgentReceipt
+from packages.governance.platform_models import CapabilityRegistration, CustomSkill, PlatformEvidence
+from packages.knowledge.library_models import Department, Library
 from packages.database.session import Base, build_database_url, get_db
 from packages.security.auth import get_current_user
 from packages.services.user_service import Principal
@@ -47,6 +51,10 @@ async def catalog_db():
                     NavigationPreference.__table__,
                     IamAuditLog.__table__,
                     ReviewTask.__table__,
+                    User.__table__, Role.__table__, UserRole.__table__,
+                    Department.__table__, Library.__table__,
+                    AgentAsset.__table__, AgentRelease.__table__, AgentReceipt.__table__,
+                    CapabilityRegistration.__table__, CustomSkill.__table__, PlatformEvidence.__table__,
                 ]
                 await connection.run_sync(lambda sync: Base.metadata.create_all(sync, tables=tables))
                 async with AsyncSession(
@@ -302,3 +310,81 @@ async def test_skill_catalog_uses_current_principal_permissions(catalog_db):
         assert skills[0]["available"] and len(skills[0]["trusted_sha256"]) == 64
     async with management_client(catalog_db, principal(admin=False)) as normal:
         assert (await normal.get("/api/v1/management/skills")).status_code == 403
+
+
+async def test_composed_asset_release_acl_and_regression_gate(catalog_db, monkeypatch):
+    from apps.admin_api.routers import catalog_management as router
+    from packages.governance import asset_runtime, assets
+    from fastapi import HTTPException
+
+    user = principal()
+    async def runner(actor, text, nodes, *args):
+        return ({"status":"completed","elapsed_ms":2.4,"nodes":[
+            {"id":n.id,"capability":n.capability,"dependencies":[],"status":"completed","elapsed_ms":1.0}
+            for n in nodes]}, [], "review-001 已查到")
+    async def current(actor):
+        return actor
+    monkeypatch.setattr(router, "run_nodes", runner)
+    monkeypatch.setattr(asset_runtime, "fresh", current)
+    definition = {"name":"审批助手","tools":["get_case_review"]}
+    async with management_client(catalog_db, user) as client:
+        path = "/api/v1/management/compositions"
+        response = await client.post(path,json={"definition":definition})
+        assert response.status_code==201, response.text
+        detail=response.json()
+        aid=detail["id"]
+        path+="/"+aid
+        async def action(action,version=1,expected=None,percent=0):
+            return await client.post(path+"/release",json={"action":action,"version":version,
+                "expected":detail["revision"] if expected is None else expected,"percent":percent})
+        async def check(version=1,expected_text=None):
+            return await client.post(path+"/test",json={"expected":detail["revision"],
+                "version":version,"text":"查询 review-001","expected_text":expected_text or []})
+        assert (await action("publish")).status_code==409
+        response=await check(expected_text=["NOT FOUND"])
+        assert response.status_code==200, response.text
+        assert response.json()["passed"] is False
+        detail=response.json()["detail"]
+        assert (await action("publish")).status_code==409
+        response=await check(expected_text=["review-001"])
+        assert response.status_code==200, response.text
+        detail=response.json()["detail"]
+        assert response.json()["passed"] is True
+        assert (await action("publish",expected=1)).status_code==409
+        monkeypatch.setenv("AGENT_REQUIRE_ARENA_GATE", "true")
+        assert (await action("publish")).status_code==409
+        # Exercise the remaining lifecycle in explicit development mode.
+        monkeypatch.setenv("AGENT_REQUIRE_ARENA_GATE", "false")
+        response=await action("publish")
+        assert response.status_code==200, response.text
+        detail=response.json()
+        assert detail["active"]==1
+        assert (await assets.authorized_release(catalog_db,user,aid))[1].version==1
+        for other in (principal("test-b"), Principal(user_id="uninvited", username="other",
+                        tenant_id=user.tenant_id,roles=(),permissions=("agent:invoke","review:read"))):
+            with pytest.raises(HTTPException) as denied:
+                await assets.authorized_release(catalog_db,other,aid)
+            assert denied.value.status_code==404
+        async with management_client(catalog_db,principal("test-b")) as other:
+            assert (await other.get(path)).status_code==404
+        response=await client.put(path,json={"expected":detail["revision"],"definition":definition|{"name":"审批助手 v2"}})
+        assert response.status_code==200, response.text
+        detail=response.json()
+        response=await check(version=2,expected_text=["review-001"])
+        assert response.status_code==200, response.text
+        detail=response.json()["detail"]
+        response=await action("canary",2,percent=20)
+        assert response.status_code==200, response.text
+        detail=response.json()
+        assert detail["active"]==1 and detail["candidate"]=="2"
+        response=await action("publish",2)
+        assert response.status_code==200, response.text
+        detail=response.json()
+        response=await action("rollback",1)
+        assert response.status_code==200, response.text
+        detail=response.json()
+        assert detail["active"]==1 and detail["candidate"] is None
+        response=await action("disable")
+        assert response.status_code==200, response.text
+        with pytest.raises(HTTPException):
+            await assets.authorized_release(catalog_db,user,aid)

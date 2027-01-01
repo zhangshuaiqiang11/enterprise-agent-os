@@ -7,6 +7,11 @@ export interface IamUserItem {
   is_active: boolean
   roles: string[]
   permissions: string[]
+  knowledge_clearance: number
+}
+
+export async function setKnowledgeClearanceApi(userId: string, clearance: number) {
+  await http.put(`/iam/users/${encodeURIComponent(userId)}/knowledge-clearance`, { clearance })
 }
 
 export interface IamRoleItem {

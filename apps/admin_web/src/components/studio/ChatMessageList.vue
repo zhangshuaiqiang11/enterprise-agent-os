@@ -3,6 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
 import type { ChatMessage, ChatStep, Evidence } from "../../types/studio";
 import { renderMarkdownSafe } from "../../utils/markdown";
+import ExecutionTimeline from "./ExecutionTimeline.vue";
+import ChatExecutionGraph from "./ChatExecutionGraph.vue";
 import { stepDuration } from "../../utils/chatProgress";
 
 const props = defineProps<{
@@ -35,6 +37,22 @@ const stepText: Record<ChatStep["state"], string> = {
   unknown: "状态未知",
 };
 
+const timelineOpen = ref(false);
+const timelineView = ref<"timeline" | "graph">("timeline");
+const timelineLive = ref(false);
+const timelineSteps = ref<ChatStep[]>([]);
+function openTimeline(steps: ChatStep[], live = false, graph = false) {
+  timelineSteps.value = [...steps];
+  timelineView.value = graph ? "graph" : "timeline";
+  timelineLive.value = live;
+  timelineOpen.value = true;
+}
+watch(() => props.steps, steps => {
+  if (timelineOpen.value && timelineLive.value && steps.length) timelineSteps.value = [...steps];
+});
+watch(() => props.thinking, thinking => {
+  if (!thinking) timelineLive.value = false;
+});
 const stream = ref<HTMLElement>();
 const now = ref(Date.now());
 const hasActiveStep = computed(() => props.steps.some(step => step.state === "active") ||
@@ -167,6 +185,8 @@ defineExpose({ follow });
           </button>
           <details v-if="item.steps?.length" class="chat-steps" :open="item.live || undefined">
             <summary>处理过程 · {{ item.steps.length }} 步</summary>
+            <button class="source-link" type="button" @click="openTimeline(item.steps)">查看执行时间线</button>
+            <button class="source-link" type="button" @click="openTimeline(item.steps, false, true)">查看流程图</button>
 
             <ol>
               <li v-for="step in item.steps" :key="step.id || step.label" :data-state="step.state"
@@ -189,6 +209,8 @@ defineExpose({ follow });
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
           </p>
 
+          <button v-if="steps.length" class="source-link" type="button" @click="openTimeline(steps, true)">查看实时执行时间线</button>
+          <button v-if="steps.length" class="source-link" type="button" @click="openTimeline(steps, true, true)">查看实时流程图</button>
           <ol v-if="steps.length" class="chat-steps-live">
             <li v-for="step in steps" :key="step.id || step.label" :data-state="step.state"
               :style="{ marginLeft: (step.depth || 0) * 12 + 'px' }">
@@ -200,10 +222,23 @@ defineExpose({ follow });
         </div>
       </article>
     </div>
+    <el-drawer v-model="timelineOpen" title="执行时间线"
+      :size="timelineView === 'graph' ? 'min(1000px, 96vw)' : 'min(560px, 96vw)'" append-to-body>
+      <div class="timeline-tabs" role="group" aria-label="执行视图">
+        <button type="button" :aria-pressed="timelineView === 'timeline'" @click="timelineView = 'timeline'">时间线</button>
+        <button type="button" :aria-pressed="timelineView === 'graph'" @click="timelineView = 'graph'">流程图</button>
+      </div>
+      <ExecutionTimeline v-if="timelineView === 'timeline'" :steps="timelineSteps" />
+      <ChatExecutionGraph v-else :steps="timelineSteps" :complete="!timelineLive" />
+    </el-drawer>
   </div>
 </template>
 
 <style scoped>
+.timeline-tabs{display:flex;gap:4px;background:#edf2fa;border-radius:9px;padding:4px;margin-bottom:16px}
+.timeline-tabs button{flex:1;border:0;background:transparent;color:#53647e;padding:8px;border-radius:6px;cursor:pointer}
+.timeline-tabs button[aria-pressed=true]{background:white;color:var(--kyen-brand);font-weight:600;box-shadow:0 1px 4px #203b601a}
+
 .source-link {
   display: block; margin-top: 10px; padding: 5px 9px;
   color: #135f59; background: #edf8f5; border: 1px solid #c5e5dc;
@@ -231,7 +266,7 @@ defineExpose({ follow });
 .chat-more summary {
   list-style: none;
   cursor: pointer;
-  color: #64748b;
+  color: var(--kyen-muted);
   background: white;
   border: 1px solid #e5e7eb;
   border-radius: 999px;
@@ -243,7 +278,7 @@ defineExpose({ follow });
 }
 
 .chat-more[open] summary {
-  color: #111827;
+  color: var(--kyen-ink);
   border-color: #cbd5e1;
 }
 
@@ -262,13 +297,13 @@ defineExpose({ follow });
 }
 
 .chat-more-body small {
-  color: #94a3b8;
+  color: var(--kyen-subtle);
 }
 
 .chat-more-body code {
   user-select: all;
   overflow-wrap: anywhere;
-  color: #334155;
+  color: var(--kyen-text);
 }
 
 .chat-more-body button {
@@ -277,12 +312,12 @@ defineExpose({ follow });
   border-radius: 8px;
   padding: 6px 8px;
   background: #f8fafc;
-  color: #1d4ed8;
+  color: var(--kyen-brand-deep);
   cursor: pointer;
 }
 
 .chat-more-body button:hover {
-  background: #eff6ff;
+  background: var(--kyen-tint);
 }
 
 .chat-stream {
@@ -304,7 +339,7 @@ defineExpose({ follow });
 }
 
 .chat-empty p {
-  color: #64748b;
+  color: var(--kyen-muted);
   line-height: 1.7;
 }
 
@@ -326,21 +361,21 @@ defineExpose({ follow });
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #111827;
+  background: var(--kyen-ink);
   color: white;
   font-size: 12px;
 }
 
 .chat-row.user .chat-avatar {
   background: #e5e7eb;
-  color: #111827;
+  color: var(--kyen-ink);
 }
 
 .chat-bubble {
   max-width: min(680px, 100%);
-  color: #111827;
+  color: var(--kyen-ink);
   background: white;
-  border: 1px solid #e6eaf0;
+  border: 1px solid var(--kyen-divider);
   border-radius: 18px;
   padding: 10px 14px;
 }
@@ -362,7 +397,7 @@ defineExpose({ follow });
 }
 
 .chat-bubble small {
-  color: #94a3b8;
+  color: var(--kyen-subtle);
   font-size: 12px;
 }
 
@@ -418,7 +453,7 @@ defineExpose({ follow });
   margin: 0.6em 0;
   padding-left: 0.8em;
   border-left: 3px solid #cbd5e1;
-  color: #475569;
+  color: var(--kyen-text);
 }
 .markdown-body :deep(table) {
   display: block;
@@ -431,7 +466,7 @@ defineExpose({ follow });
   padding: 5px 9px;
   border: 1px solid #dbe2ea;
 }
-.markdown-body :deep(a) { color: #1d4ed8; text-decoration: underline; }
+.markdown-body :deep(a) { color: var(--kyen-brand-deep); text-decoration: underline; }
 .markdown-body > :deep(:first-child) { margin-top: 0; }
 .markdown-body > :deep(:last-child) { margin-bottom: 0; }
 
@@ -441,7 +476,7 @@ defineExpose({ follow });
 
 .chat-steps summary {
   cursor: pointer;
-  color: #64748b;
+  color: var(--kyen-muted);
   font-size: 12px;
 }
 
@@ -450,7 +485,7 @@ defineExpose({ follow });
   margin: 8px 0 0;
   padding-left: 20px;
   font-size: 13px;
-  color: #475569;
+  color: var(--kyen-text);
   line-height: 1.8;
 }
 
@@ -462,13 +497,13 @@ defineExpose({ follow });
 .chat-steps time,
 .chat-steps-live time {
   margin-left: 8px;
-  color: #64748b;
+  color: var(--kyen-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
 li[data-state="active"] small {
-  color: #2563eb;
+  color: var(--kyen-brand);
 }
 
 li[data-state="failed"] small {
@@ -476,7 +511,7 @@ li[data-state="failed"] small {
 }
 
 .thinking {
-  color: #64748b;
+  color: var(--kyen-muted);
 }
 
 .thinking-head {
@@ -494,7 +529,7 @@ li[data-state="failed"] small {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #94a3b8;
+  background: var(--kyen-subtle);
   animation: blink 1.2s ease-in-out infinite;
 }
 

@@ -179,6 +179,7 @@ class TaskScope:
                 return TaskResult(
                     **ids,
                     status=result.status,
+                    error=TaskError(code="CHILD_INCOMPLETE", retryable=False) if result.status in {"failed","partial"} else None,
                     output=result.output,
                     thread_id=result.thread_id,
                 )

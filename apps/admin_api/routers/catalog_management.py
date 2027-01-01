@@ -129,3 +129,107 @@ async def update_navigation(body: MenuUpdate, request: Request, user: Principal 
     manager.audit("navigation.update", user.tenant_id, {"items": items})
     await db.commit()
     return {"items": items, "routes": route_options()}
+
+
+# Composed assets use immutable version definitions, independent of legacy aliases.
+from packages.governance import assets as composed
+from packages.governance.asset_contract import Definition
+from packages.governance.asset_models import AgentReceipt
+from packages.governance.asset_runtime import run_nodes, metrics
+from packages.orchestration.governed import plan
+from uuid import uuid4
+
+
+class Draft(StrictBody):
+    definition: Definition
+    expected: int | None = Field(default=None, ge=1)
+
+
+class ReleaseAction(StrictBody):
+    expected: int = Field(ge=1)
+    version: int = Field(ge=1)
+    action: Literal["publish","rollback","canary","disable","enable"]
+    percent: int = Field(default=0, ge=0, le=99)
+
+
+class TestAsset(StrictBody):
+    expected: int = Field(ge=1)
+    version: int = Field(ge=1)
+    text: str = Field(min_length=1,max_length=2000)
+    expected_text: list[str] = Field(default_factory=list,max_length=5)
+
+
+@router.get("/compositions/options")
+async def composition_options(user: Principal = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await composed.options(db,user)
+
+
+@router.post("/compositions", status_code=201)
+async def composition_create(body: Draft, request: Request, user: Principal = Depends(get_current_user),
+                             db: AsyncSession = Depends(get_db)):
+    return await composed.save(db,user,body.definition,request.state.request_id)
+
+
+@router.get("/compositions/{agent_id}")
+async def composition_detail(agent_id: str, user: Principal = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await composed.describe(db,user,agent_id)
+
+
+@router.put("/compositions/{agent_id}")
+async def composition_draft(agent_id: str, body: Draft, request: Request, user: Principal = Depends(get_current_user),
+                            db: AsyncSession = Depends(get_db)):
+    return await composed.save(db,user,body.definition,request.state.request_id,agent_id,body.expected)
+
+
+@router.post("/compositions/{agent_id}/release")
+async def composition_release(agent_id: str, body: ReleaseAction, request: Request,
+                              user: Principal = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await composed.change(db,user,agent_id,body.expected,body.version,body.action,body.percent,request.state.request_id)
+
+
+@router.post("/compositions/{agent_id}/test")
+async def composition_test(agent_id: str, body: TestAsset, request: Request,
+                           user: Principal = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    admin(user)
+    if any(not t.strip() or len(t)>200 for t in body.expected_text):
+        raise HTTPException(422,"每条预期证据需为 1–200 字")
+    asset, _, _ = await composed.load(db,user,agent_id)
+    if asset.revision != body.expected:
+        raise HTTPException(409,"配置已变更，请刷新")
+    release = await composed.release_at(db,agent_id,body.version)
+    definition = composed.config(release)
+    if await composed.validate(db,user,definition) != release.definition:
+        raise HTTPException(409,"Skill 已变化，请保存新版本")
+    from packages.governance.asset_runtime import prepare_nodes
+    nodes = await prepare_nodes(user, body.text, definition)
+    if definition.connector_ids:
+        import json
+        if {json.loads(n.argument)["id"] for n in nodes if n.capability == "connector"} != set(definition.connector_ids):
+            raise HTTPException(422, "测试输入必须覆盖全部绑定连接器")
+    expected_caps = ({"connector"} if definition.connector_ids else set()) | set(definition.tools) | set(definition.skills) | ({"knowledge"} if definition.knowledge_ids else set()) | ({"model"} if definition.model else set())
+    if expected_caps != {n.capability for n in nodes} or set(definition.knowledge_ids) != {n.argument for n in nodes if n.capability=="knowledge"}:
+        raise HTTPException(422,"测试输入必须覆盖本版本全部绑定能力")
+    digest = release.definition.get("skill_sha256")
+    await db.commit()
+    result, refs, answer = await run_nodes(user,body.text,nodes,definition,digest,request.state.request_id,
+                                          release.definition.get("custom_skill_hashes"))
+    from packages.governance.asset_runtime import fresh, check_refs
+    user = await fresh(user)
+    admin(user)
+    asset, _, _ = await composed.load(db,user,agent_id,lock=True)
+    if asset.revision != body.expected:
+        raise HTTPException(409,"测试期间配置已变更")
+    release = await composed.release_at(db,agent_id,body.version)
+    await check_refs(db,user,refs)
+    if await composed.validate(db,user,definition) != release.definition:
+        raise HTTPException(409,"测试期间能力已变更")
+    matched = sum(t.strip() in answer for t in body.expected_text)
+    release.tested = result["status"]=="completed" and bool(body.expected_text) and matched==len(body.expected_text)
+    asset.revision += 1
+    db.add(AgentReceipt(id=uuid4().hex, tenant_id=user.tenant_id, actor=user.user_id,
+                        agent_id=agent_id, version=body.version, mode="test",
+                        status="completed" if release.tested else "failed", metrics=metrics(result) | {"assertions":len(body.expected_text),"matched":matched}))
+    composed.audit(db,user,"agent_asset.test",agent_id,{"version":body.version,"passed":release.tested},request.state.request_id)
+    await db.commit()
+    return dict(detail=await composed.describe(db,user,agent_id), answer=answer,
+                passed=release.tested)

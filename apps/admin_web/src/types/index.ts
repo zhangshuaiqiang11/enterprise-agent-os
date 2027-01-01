@@ -54,6 +54,7 @@ export interface UserInfo {
     | 'waiting_input'
     | 'waiting_approval'
     | 'completed'
+    | 'partial'
     | 'failed'
     | 'cancelled'
   

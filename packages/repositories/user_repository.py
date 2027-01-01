@@ -43,6 +43,7 @@ class UserRepository:
             .where(
                 User.id == user_id, User.is_active.is_(True), Tenant.is_active.is_(True)
             )
+            .execution_options(populate_existing=True)
         )
 
         return await self.db.scalar(statement)

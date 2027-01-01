@@ -40,6 +40,7 @@ class Principal(BaseModel):
     roles: tuple[str, ...]
 
     permissions: tuple[str, ...]
+    knowledge_clearance: int = 1
 
 
 class UserService:
@@ -60,6 +61,7 @@ class UserService:
             tenant_id=user.tenant_id,
             roles=tuple(roles),
             permissions=tuple(permissions),
+            knowledge_clearance=getattr(user, "knowledge_clearance", 1),
         )
 
     async def build_profile(self, principal: Principal) -> dict:

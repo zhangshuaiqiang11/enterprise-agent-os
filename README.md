@@ -44,6 +44,19 @@ uv sync --locked --group dev
 
 `/ready` 仅证明数据库检查通过。模型、Worker、沙箱、对象存储及远端 Agent 仍需执行真实业务探针。不应以健康检查 200 替代业务验收。
 
+### 登录或管理接口提示数据库不可用
+
+先检查 Docker 当前上下文、容器和数据卷，再检查数据库就绪状态。
+
+```bash
+docker context show
+docker compose ps -a
+docker volume ls
+curl -i http://127.0.0.1:18000/ready
+```
+
+数据库连接失败时，接口返回 `503` 和 `DB_UNAVAILABLE`。如果原容器或卷在当前 Docker 环境中消失，先核对原数据盘及备份。需要保留旧数据时，恢复原卷或数据库备份后再启动服务。新建空库并执行迁移、种子会得到新的演示数据，无法找回历史会话和业务数据。
+
 ## 目录职责
 
 | 目录 | 职责 |
@@ -119,6 +132,8 @@ CI 在 `.github/workflows/day06-regression.yml` 执行单元/组件、独立 Pos
 
 ## 文档与验收
 
+- [通用任务编排、团队模板与自治治理](docs/governed_workspaces.md)
+
 - [Day06-08 基础设施专项与产品回归](docs/day06_08_enterprise_regression.md)
 - [2026-12-31 优先级修复与证据](docs/day06_priority_hardening.md)
 - [2026-12-31 审批、公开 MCP 与持续回归](docs/day06_review_search_hardening.md)
@@ -132,7 +147,7 @@ CI 在 `.github/workflows/day06-regression.yml` 执行单元/组件、独立 Pos
 
 ## 能力目录与聊天执行
 
-工作台左侧「能力目录」下只有 Agent、MCP、Skill。用户管理、角色管理、权限管理、菜单管理、审计管理均为一级菜单。菜单管理支持创建一级、二级、三级菜单，编辑父级、关联已注册页面、调整顺序和显示状态。配置按租户保存，隐藏菜单不会授予或撤销 API 权限。Agent 中心用表格管理自建 Agent；创建时选择已授权的固定执行模板，删除会停用并保留审计，可恢复。内置模板只读。MCP 行展开可查看实际发现的工具描述和输入结构。Skill 页显示当前账号可访问的技能及可信文件指纹。
+工作台左侧「能力目录」下只有 Agent、MCP、Skill。用户管理、角色管理、权限管理、菜单管理、审计管理均为一级菜单。菜单管理支持创建一级、二级、三级菜单，编辑父级、关联已注册页面、调整顺序和显示状态。配置按租户保存，隐藏菜单不会授予或撤销 API 权限。Agent 中心用表格管理自建 Agent；支持已授权固定模板及带版本、ACL、测试门禁的能力组合资产，删除或停用保留审计，可恢复。内置模板只读。MCP 行展开可查看实际发现的工具描述和输入结构。Skill 页显示当前账号可访问的技能及可信文件指纹。
 
 角色权限修改按租户保存覆盖值，平台角色默认值保持不变。授权不能超出操作者现有权限，管理员不能撤销本人持有的管理角色。迁移版本为 `d06060000003`。
 
@@ -155,3 +170,90 @@ cd apps/admin_web
 npm run build
 node --test --test-force-exit tests/capability-management.test.mjs
 ```
+
+## 无网本地恢复
+
+旧 Docker 数据卷不在当前 Docker 磁盘中时，可用项目迁移和幂等种子重建开发库。这个过程不会还原历史业务记录。先启动本机已有镜像，再迁移和初始化演示数据：
+
+```bash
+docker compose up -d --pull never --no-build postgres redis runtime-postgres nacos neo4j litellm
+.venv/bin/python -m scripts.bootstrap_local_recovery
+.venv/bin/alembic upgrade head
+.venv/bin/python -m scripts.bootstrap_local_recovery --grants
+.venv/bin/python -m scripts.seed_iam
+.venv/bin/python -m scripts.seed_file_permissions
+.venv/bin/python -m scripts.seed_quote_permissions
+.venv/bin/python -m scripts.seed_iam_admin
+.venv/bin/python -m scripts.seed_department_agents
+PATH="$HOME/.nvm/versions/node/v22.22.1/bin:$PATH" AGENT_OS_OFFLINE=1 UV_OFFLINE=1 ./scripts/dev.sh start
+```
+
+`AGENT_OS_OFFLINE=1` 会跳过缺失的 MinIO 镜像和 OpenSandbox 下载，文件对象改存到 `local_data/offline_objects/`，数据库元数据与租户鉴权仍走 PostgreSQL。需要本机已有 Python 和前端依赖。在线运行不设置该变量时仍使用 MinIO。演示账号密码沿用本地 `.env` 中的 `LAB_*_PASSWORD`，不会由恢复脚本重置。
+
+## 知识库管理与 RAG
+
+「数据与知识库 → 知识库」支持创建私有库、上传和版本发布、切片修订、混合检索调试、标注评估与部门及个人授权。流程、权限边界和离线限制见[知识库使用与验收](docs/knowledge_center_plan.md)。
+
+迁移至最新版本 `d06060000008` 后重启 API。原件通过文件与附件保存为不可变版本，知识库保存切片和向量索引。备用联调入口为 [http://127.0.0.1:15174/knowledge](http://127.0.0.1:15174/knowledge)，依赖 18001 API。
+
+```bash
+.venv/bin/alembic upgrade head
+.venv/bin/python -m pytest tests/unit/test_knowledge_pipeline.py tests/unit/test_knowledge_multimodal.py tests/integration/test_knowledge_libraries.py -q
+```
+
+支持 PDF、Word、Excel、文本和图片。视觉识别与生成答案需配置可用的模型网关，默认关闭。配置方法、原件权限和引用边界见[知识库使用与验收](docs/knowledge_center_plan.md)。
+
+新库的 Embedding 选项为本地 BGE 中文和千问 Text Embedding V4。知识库专属 RBAC、密级与部门等 ABAC 策略、资源 ACL 可在角色管理和知识库设置中配置。迁移 `d06060000006` 会为已有角色迁移原有文件权限对应的知识库权限。千问网关配置及权限边界见上面的使用说明。
+
+知识库支持 Milvus REST v2 向量召回，以及父子、语义、句子、规则和固定 Token 切分。迁移至 `d06060000007` 后，在服务端配置 `KB_MILVUS_URI`，即可在新库选择 Milvus。已有库保留原存储。OCR、视觉描述和答案模型的配置及切分选型见[知识库使用与验收](docs/knowledge_center_plan.md)。
+
+### 知识库与聊天快捷操作
+
+「数据与知识库」有知识库、数据问答、数据源目录三个主入口。版本化知识库优先展示答案和引用，检索参数、候选排名与评估记录按需展开。原文件索引和评估位于「数据源目录」。
+
+在工作台普通对话输入 `@` 查找最近会话。`@review-001` 和 `@quote-001` 会填入查询草稿，需再次发送。管理员可用 `@MCP`、`@Skill` 打开目录或选择受权快捷调用。`@Agent`、`@知识库`、`@引用` 支持资产调用、知识查询与本人的历史回答引用；明确的多个只读业务任务可按依赖并行执行。详见[目录、快捷操作与聊天执行](docs/catalog_and_chat_execution.md)。
+
+
+## 通用 Agent 资产治理
+
+「Agent 中心 → 创建编排 Agent」支持授权能力绑定、独立模型配置、不可变草稿、真实测试、发布、灰度、回滚、停用、实际执行回执。工作台可用 @ 选择已发布资产或在同一句话中执行多个明确的只读任务。权限默认收敛到创建人，租户隔离和底层资源 ACL 继续生效。详细操作、测试命令、实测及生产边界见[通用 Agent 治理与协作](docs/governed_agent_platform.md)。
+
+新接口已通过本地 15174 → 18001 联调。15173 若还指向旧 API，应重启 API 服务使路由生效，避免重建数据卷。
+
+## 产品界面升级
+
+本轮统一工作区导航、品牌标识、冷白色页面与蓝色交互状态。Agent 中心增加深蓝资产总览、真实资产数量、版本及灰度状态，知识库列表展示当前可访问库、文档与异常数量。工作台保留实时事件和快捷命令。界面以当前租户实际数据为准。
+
+体验入口为 [Agent 中心](http://127.0.0.1:15174/catalog/agents)，使用有目录管理权限的账号。知识库和工作台从左侧菜单进入。视觉参考图保存在 `generated_images/exec-486bcc8a-b92b-48ee-82db-39339405cd7f.png`。本轮使用 Vue 原生组件实现交互，参考图中的示意数字和虚构账号未进入产品。
+
+### 工作台执行图与时间线
+
+聊天流程图与「处理过程」共用执行事件。圆角节点和箭头展示调用与执行先后，蓝色虚线展示调度器记录的 DAG 依赖。点击节点查看来源、去向、状态和耗时。生成时可打开「查看实时流程图」。旧对话未保存详细事件时保留原审计节点，无法补回当时未记录的步骤。
+
+聊天进行时点击「查看实时执行时间线」，历史回答展开「处理过程」后可查看时间线。时间轴显示服务端记录的开始偏移、耗时、状态和并发区间。「依赖图」展示调度器实际执行的子任务及其前置依赖。旧记录缺少偏移或依赖时保留步骤列表，不推测执行关系。
+
+### 全站主题
+
+主题源文件为 `apps/admin_web/src/assets/theme.css`。品牌蓝、深海军蓝、画布、表面、文字、边框与语义状态统一定义在此。工作台、审批中心、文件与附件、数据与知识库、Agent 中心、MCP 目录、Skill 目录、用户、角色、权限、菜单与审计页面共享主题。能力目录是导航分组。登录页和侧栏共用品牌标识，头像使用稳定的账号首字与蓝色纹理。头像按钮可点击查看账号信息。
+
+修改品牌色时同步检查 Element Plus 的主色阶和文字对比度。主题测试位于 `apps/admin_web/tests/theme.test.mjs`。
+
+## 平台治理工作台
+
+在「Agent 中心 → 平台治理工作台」发现并注册 MCP/A2A 能力，配置动态计划、查看持久化任务、运行 Arena、审核回归样本和查看模型预算。编排 Agent 可绑定已授权的连接器，聊天调用使用持久化子图。模型价格、外部连接器及严格发布门禁需按部署环境配置。
+
+配置示例、权限与恢复边界、压测和灾备操作见[平台治理工作台](docs/platform_governance.md)。迁移版本为 `d06060000011`。本地入口为 [Agent 中心](http://127.0.0.1:15174/catalog/agents)。
+
+### 文件预览、撤销和 Nacos 目录同步
+
+文件与附件支持直接预览 PDF、Markdown、图片、文本、CSV、JSON 和音频。Word、Excel 提供只读文本预览，复杂排版以原件为准。知识库原件页也支持 Office 文本预览。知识库可在当前在线版本点击「撤销本次发布」，恢复上一在线版本并保留记录。
+
+任务暂停、继续、取消和重新执行位于「任务与编排 → 任务与恢复」。现有持久化子图只允许只读能力，远程写操作的通用补偿尚未接入。
+
+Nacos 用于配置和能力发现。平台支持将 Agent、连接器和 Skill 的目录引用摘要同步为带内容指纹的 Nacos 配置，并回读校验。入口为「平台治理工作台 → 能力接入 → 同步目录摘要到 Nacos」。配置了 `NACOS_BASE_URL` 时后台每 60 秒检查变化，可用 `NACOS_CATALOG_SYNC_ENABLED=false` 关闭。同步方式与限制见[治理文档](docs/platform_governance.md)。
+
+### 目录维护与任务续跑
+
+Agent 中心支持版本化编辑和停用。MCP 目录可管理注册及授权。Skill 目录支持自定义技能的创建、修改和停用，并可绑定到编排 Agent。聊天输入 `@Agent`、`@MCP`、`@Skill` 可在当前对话选择授权资源。长任务在「任务与编排 → 任务与恢复」暂停后可继续，已完成的检查点会复用。取消后可重新执行，系统创建新任务并从头运行。远端只读请求可能重复执行，详见治理文档。
+
+本地简历已导入私有知识库并通过真实检索。模型网关应用凭据在本次验证中返回 401，依赖模型的生成能力仍需配置有效凭据后验收。

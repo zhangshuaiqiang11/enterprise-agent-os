@@ -48,6 +48,8 @@ class User(Base):
 
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
 
+    knowledge_clearance: Mapped[int] = mapped_column(Integer, server_default=text("1"), default=1)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

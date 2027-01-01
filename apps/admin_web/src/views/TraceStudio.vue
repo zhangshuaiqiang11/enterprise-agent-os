@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import PlatformGovernance from "../components/PlatformGovernance.vue";
 import ChatComposer from "../components/studio/ChatComposer.vue";
 
 import ChatMessageList from "../components/studio/ChatMessageList.vue";
+import ChatExecutionGraph from "../components/studio/ChatExecutionGraph.vue";
+import { savedChatProgress } from "../utils/chatProgress";
 
 import ChatSidebar from "../components/studio/ChatSidebar.vue";
 
@@ -9,6 +12,18 @@ import { chatStatus, ago, roles10 } from "../utils/studioChat";
 
 import { useTraceStudio } from "./trace-studio/useTraceStudio";
 
+import { useAuthStore } from "../stores/auth";
+import { useRouter } from "vue-router";
+import { computed, ref } from "vue";
+import { getAgentsApi } from "../api/agents";
+import { platform } from "../api/platform";
+import { customSkills } from "../api/customSkills";
+import http from "../api/http";
+import type { ShortcutResource } from "../utils/chatShortcuts";
+
+const platformOpen = ref(false);
+const auth = useAuthStore();
+const router = useRouter();
 const {
   list,
   run,
@@ -29,6 +44,7 @@ const {
   final,
   labels,
   nodes,
+  chatTurnEvents,
   point,
   currentNode,
   sourceNode,
@@ -100,10 +116,49 @@ const {
   clearChatLocal,
   pickChat,
 } = useTraceStudio();
+
+const recordedChatSteps = computed(() => {
+  const reply = [...chatTurnEvents.value].reverse().find(e => e.kind === "chat.reply");
+  return savedChatProgress(reply?.snapshot?.progress);
+});
+
+const shortcutResources = ref<ShortcutResource[]>([]);
+let lastDiscovery = 0;
+let discovering = false;
+async function discoverShortcuts() {
+  if(discovering || Date.now()-lastDiscovery<5000) return;
+  discovering = true;
+  shortcutResources.value=[];
+  const identity = auth.user?.user_id;
+  try {
+    const [agents, libraries, connectors, skills] = await Promise.allSettled([
+      getAgentsApi(),
+      auth.hasPermission("knowledge:read") ? http.get<{items:{id:string;name:string}[]}>("/knowledge/bases") : Promise.resolve(null),
+      platform.registrations(true),
+      customSkills.list(true),
+    ]);
+    if(identity!==auth.user?.user_id) return;
+    shortcutResources.value=[
+      ...(agents.status==="fulfilled"?agents.value.items.filter(a=>a.id.startsWith("asset-")).map(a=>({id:a.id,name:a.name,kind:"agent" as const})):[]),
+      ...(libraries.status==="fulfilled" && libraries.value?libraries.value.data.items.map(k=>({id:k.id,name:k.name,kind:"kb" as const})):[]),
+      ...(connectors.status==="fulfilled"?connectors.value.items.filter(c=>c.enabled).map(c=>({id:c.id,name:c.provider+" / "+c.name,kind:"connector" as const})):[]),
+      ...(skills.status==="fulfilled"?skills.value.filter(s=>s.enabled).map(s=>({id:s.id,name:s.name,kind:"skill" as const})):[]),
+      ...(auth.hasPermission("quote:read") ? [{id:"quote-brief",name:"报价答复 · quote-brief",kind:"skill" as const}] : []),
+    ];
+    lastDiscovery = Date.now();
+  } finally { discovering=false; }
+}
+function selectThread(id: string) {
+  historyOpen.value = false;
+  if (id === active.value) return;
+  clearChatLocal();
+  void open(id);
+}
 </script>
 
 <template>
   <section class="studio-shell">
+    <PlatformGovernance :open="platformOpen" @close="platformOpen=false" />
     <header class="studio-bar">
       <div class="brand">
         <span class="brand-mark">▣</span>
@@ -137,6 +192,7 @@ const {
       </div>
 
       <div class="bar-actions">
+        <button v-if="auth.hasPermission('agent:invoke')" class="ghost" @click="platformOpen=true">任务与编排</button>
         <button
           v-if="view === 'chat' && narrow"
           class="ghost"
@@ -395,14 +451,7 @@ const {
         :busy="deleting"
         :open="historyOpen"
         @create="fresh(); historyOpen = false"
-        @select="
-          (id) => {
-            historyOpen = false;
-            if (id === active) return;
-            clearChatLocal();
-            open(id);
-          }
-        "
+        @select="selectThread"
         @remove="removeThreads"
         @clear="clearThreads"
       />
@@ -412,8 +461,9 @@ const {
         <!-- 动态 Planner DAG -->
         <!-- ========================================= -->
 
+        <ChatExecutionGraph v-if="view === 'graph' && thinking && liveSteps.length" :steps="liveSteps" :complete="false" />
         <div
-          v-if="view === 'graph' && graphId === 'plan' && run?.mode === 'plan'"
+          v-else-if="view === 'graph' && graphId === 'plan' && run?.mode === 'plan'"
           class="graph-pane"
           style="overflow: auto"
         >
@@ -482,7 +532,10 @@ const {
             </g>
           </svg>
         </div>
+        <ChatExecutionGraph v-else-if="view === 'graph' && run?.mode === 'chat' && recordedChatSteps.length"
+          :steps="recordedChatSteps" />
         <div v-else-if="view === 'graph'" class="graph-pane">
+          <p v-if="run?.mode === 'chat'" class="graph-legacy-hint">此历史记录没有保存详细执行事件，以下展示已记录的对话节点。</p>
           <div class="graph-tools">
             <span>Memory</span>
             <span>Interrupts</span>
@@ -569,8 +622,15 @@ const {
             v-model="chatDraft"
             :choices="chatChoices"
             :notice="choiceOnly ? choiceNote : readOnlyNote"
-            :busy="busy || chatFlying"
-            :placeholder="'直接说要办的事，Shift+Enter 换行'"
+            :busy="busy || chatFlying || deleting"
+            :threads="!run || run.mode === 'chat' ? list : undefined"
+            :permissions="auth.user?.permissions"
+            :resources="shortcutResources"
+            @discover="discoverShortcuts"
+            :active="active"
+            :placeholder="!run || run.mode === 'chat' ? '说说要办的事，输入 @ 查会话或选操作' : '直接说要办的事，Shift+Enter 换行'"
+            @history="selectThread"
+            @catalog="router.push($event)"
             @submit="onChatSubmit"
             @pick="pickChat"
           />

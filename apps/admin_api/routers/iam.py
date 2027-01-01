@@ -24,6 +24,23 @@ class GrantPermissionBody(BaseModel):
     permission_code: str = Field(min_length=1, max_length=128)
 
 
+class ClearanceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    clearance: int = Field(ge=0, le=3)
+
+
+@router.put("/users/{user_id}/knowledge-clearance")
+async def set_clearance(user_id: str, body: ClearanceBody, request: Request,
+                        user: Principal = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        await IamService(db).set_knowledge_clearance(user, user_id, body.clearance, request.state.request_id)
+        await db.commit()
+    except IamServiceError as exc:
+        await db.rollback()
+        _raise(exc)
+    return {"ok": True}
+
+
 @router.get("/users")
 async def list_users(
     user: Principal = Depends(get_current_user),

@@ -16,6 +16,8 @@ from packages.database.session import (
 from packages.database import approvals, models
 from packages.data_sources import models as data_source_models
 from packages.knowledge import models as knowledge_models
+from packages.knowledge import library_models
+from packages.governance import asset_models, platform_models
 
 config = context.config
 

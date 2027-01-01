@@ -296,6 +296,22 @@ async def reauthorize_chat_results(db, user, doc):
     """
     if doc.get("mode") not in {"chat", "live"}:
         return
+    from packages.governance.asset_runtime import check_refs
+    for item in doc.get("events") or []:
+        if item.get("kind") not in ("chat.reply","agent.return"):
+            continue
+        snap = item.get("snapshot") or {}
+        if snap.get("governance_refs"):
+            await check_refs(db,user,snap["governance_refs"])
+        if snap.get("history_reference"):
+            source = await db.scalar(scope(user).where(Run.id==snap["history_reference"]["id"]))
+            if source is None or source.doc.get("deleted"):
+                raise HTTPException(403,"引用会话已不可访问")
+            # Reference sources cannot themselves contain borrowed history.
+            if any((e.get("snapshot") or {}).get("history_reference")
+                   for e in source.doc.get("events") or []):
+                raise HTTPException(403,"不支持嵌套历史引用")
+            await reauthorize_chat_results(db,user,source.doc)
     from packages.department_agents.catalog import DEPARTMENT_AGENTS
     quotes = set()
     cases = set()
@@ -2135,10 +2151,39 @@ class IntentBody(BaseModel):
     run_id: str | None = Field(default=None, max_length=64)
 
 
+async def detect_chat_intent(text,history,user):
+    from packages.orchestration.governed import ASSET_REF, HISTORY_REF, plan, asset_batch, MULTI
+    from packages.orchestration.intent import intent_result
+
+    if __import__("re").match(r"^(?:/team\s+|自动组队[：:]\s*)", text, __import__("re").I):
+        route = "auto_team"
+    elif __import__("re").match(r"^(?:/task\s+|自动编排[：:]\s*)", text, __import__("re").I):
+        route = "auto_task"
+    elif text.startswith(("@connector:", "@skill:")) and __import__("re").match(r"^@(?:connector|skill):[a-f0-9]{32}(?:\s|$)", text):
+        route = "capability"
+    elif ASSET_REF.match(text) or HISTORY_REF.match(text):
+        route = "asset" if ASSET_REF.match(text) else "history"
+    elif text.lower().startswith("/parallel @agent:"):
+        route = "asset_batch"
+    elif text.startswith(("@agent:","@history:","@kb:","@tool:","@skill:")) or MULTI.match(text):
+        route = "parallel"
+    else:
+        try:
+            nodes = plan(text)
+        except HTTPException:
+            route = "parallel"
+        else:
+            if nodes is None:
+                return await detect_intent(text,history,user_context=chat_user(user))
+            route = "parallel"
+    return {**intent_result(text,"general_qa","high","已识别受控任务入口","rule"),
+            "label":"受控协作","suggested_route":route,"intent":"governed"}
+
+
 @router.post("/intent")
 async def parse_intent(body: IntentBody, user=Depends(viewer)):
     """通用意图分类接口。接受任意自由文本。"""
-    return await detect_intent(body.text, user_context=chat_user(user))
+    return await detect_chat_intent(body.text,[],user)
 
 
 def chat_user(user):
@@ -2545,15 +2590,19 @@ async def answer_public_search_chat(parsed, user):
     from packages.tooling.public_search import validate_query, SEARCH_TOOLS
     slots = parsed.get("slots") or {}
     tool = slots.get("tool")
-    allowed = {"agent:invoke", "web:search"} <= set(user.permissions)
+    with progress_step("auth.rbac", "校验公开搜索权限") as check:
+        allowed = {"agent:invoke", "web:search"} <= set(user.permissions)
+        if not allowed:
+            check["status"] = "denied"
     layers = [_layer("RBAC", allowed, "ALLOW" if allowed else "RBAC_DENIED", "公开搜索权限")]
     meta = auth_meta(layers, source="public_mcp", tool=tool)
     if not allowed:
         return "当前账号未获公开互联网搜索权限。", meta
     try:
-        query = validate_query(slots.get("query") or "")
-        if tool not in SEARCH_TOOLS:
-            raise ValueError("Unknown tool")
+        with progress_step("input.validate", "校验公开搜索参数"):
+            query = validate_query(slots.get("query") or "")
+            if tool not in SEARCH_TOOLS:
+                raise ValueError("Unknown tool")
     except ValueError:
         return "仅接受单行公开搜索词，不能包含内部编号、凭据或个人信息。请重新输入公开主题。", {**meta, "need_scope": True}
     try:
@@ -2594,7 +2643,112 @@ async def answer_public_search_chat(parsed, user):
     return "\n".join(lines), meta
 
 
+async def answer_governed_chat(parsed,user,request):
+    from packages.orchestration.governed import ASSET_REF,HISTORY_REF,plan,asset_batch
+    from packages.governance.asset_runtime import invoke,run_nodes,metrics,invoke_batch
+    text=parsed["raw_text"]
+    import re
+    if match := re.match(r"^(?:/team\s+|自动组队[：:]\s*)(.+)$", text, re.I | re.S):
+        from packages.governance.team_planner import run_team
+        result, refs, answer = await run_team(user, match[1], request.state.request_id)
+        return answer, {"source":"governed","governance_refs":refs,
+                        "execution":metrics(result),
+                        "outcome":result["status"]}
+    if match := re.match(r"^(?:/task\s+|自动编排[：:]\s*)(.+)$", text, re.I | re.S):
+        from packages.governance import workflows
+        from packages.governance.asset_runtime import fresh
+        actor = await fresh(user)
+        with progress_step("planner", "发现授权能力并规划只读任务"):
+            plan = await workflows.discover_plan(actor, match[1])
+        async with SessionLocal() as db:
+            row = await workflows.enqueue(db, actor, plan)
+            rid = row.id
+        return ("只读任务已提交。任务编号 " + rid +
+                "。可在「任务与编排 → 任务与恢复」查看节点结果、暂停或继续。\n\n" +
+                "\n".join(f"- {t.id} · 能力 {t.capability_id} · 依赖 {', '.join(t.dependencies) or '无'}"
+                          for t in plan.tasks)), {"source":"governed", "workflow_run_id":rid}
+    if match := re.match(r"^@connector:([a-f0-9]{32})\s+(.+)$", text, re.S):
+        import json
+        from packages.governance import connectors
+        try:
+            arguments = json.loads(match[2])
+        except ValueError:
+            raise HTTPException(422, "请填写有效的 JSON 参数") from None
+        if not isinstance(arguments, dict):
+            raise HTTPException(422, "参数必须为 JSON 对象")
+        async with SessionLocal() as db:
+            row, provider = await connectors.get_allowed(db, match[1], user)
+            refs = [{"kind":"connector","id":row.id,"digest":row.digest}]
+            data = await connectors.call(db, user, row.id, arguments, row.digest)
+            refs += connectors.resource_refs(provider, row.capability, arguments)
+            await __import__("packages.governance.asset_runtime", fromlist=["check_refs"]).check_refs(db,user,refs)
+        return json.dumps(data, ensure_ascii=False, indent=2), {"source":"governed","governance_refs":refs,"outcome":"completed"}
+    if match := re.match(r"^@skill:([a-f0-9]{32})\s+(.+)$", text, re.S):
+        from packages.governance.custom_skills import get, digest
+        from packages.governance.asset_runtime import run_custom_skill
+        async with SessionLocal() as db:
+            skill = await get(db,user,match[1])
+            instructions, fingerprint = skill.instructions, digest(skill)
+        answer = await run_custom_skill(user, match[2], instructions)
+        refs = [{"kind":"custom_skill","id":match[1],"digest":fingerprint}]
+        from packages.governance.asset_runtime import check_refs
+        async with SessionLocal() as db:
+            await check_refs(db,user,refs)
+        return answer, {"source":"governed","governance_refs":refs,"outcome":"completed"}
+    if __import__("re").match(r"^@(?:connector|skill):[a-f0-9]{32}(?:\s|$)", text):
+        raise HTTPException(422, "请填写能力任务或 JSON 参数")
+    if tasks:=asset_batch(text):
+        result,refs,answer=await invoke_batch(user,tasks,request.state.request_id)
+        return answer,{"source":"governed","governance_refs":refs,"execution":metrics(result),"outcome":result["status"]}
+    if match:=ASSET_REF.match(text):
+        question=text[match.end():].strip()
+        if not question:
+            raise HTTPException(422,"请在 Agent 引用后填写任务")
+        output=await invoke(user,match[1],question,request.state.request_id)
+        return output["summary"], {"source":"governed","governance_refs":output["governance_refs"],
+                                   "execution":output["execution"],"outcome":output["outcome"]}
+    if match:=HISTORY_REF.match(text):
+        if parsed.get("current_run_id")==match[1]:
+            raise HTTPException(422,"不能引用当前会话自身")
+        if text[match.end():].strip():
+            raise HTTPException(422,"历史引用当前只支持查看片段，不支持自动交给模型分析")
+        async with SessionLocal() as db:
+            source=await db.scalar(scope(user).where(Run.id==match[1]))
+            if not source or source.doc.get("deleted") or source.doc.get("mode")!="chat":
+                raise HTTPException(404,"会话不存在或未授权")
+            events=source.doc.get("events") or []
+            if any((e.get("snapshot") or {}).get("history_reference") for e in events):
+                raise HTTPException(422,"不支持引用已经引用过历史的会话")
+            await reauthorize_chat_results(db,user,source.doc)
+            candidates=[e for e in events if e.get("kind")=="chat.reply"
+                        and (not match[2] or e.get("seq")==int(match[2]))]
+            if not candidates:
+                raise HTTPException(404,"找不到该历史回答")
+            event=candidates[-1]
+            answer=str(event["snapshot"].get("answer") or "")[:4000]
+            if not answer:
+                raise HTTPException(404,"历史回答为空")
+        return "历史回答片段（已重新校验权限）\n\n"+answer, {
+            "source":"governed","history_reference":{"id":match[1],"seq":event["seq"]}}
+    with progress_step("planner","拆分多意图并生成 DAG"):
+        nodes=plan(text)
+        if nodes is None:
+            raise HTTPException(422,"请输入有效资源引用或明确的只读任务")
+    result,refs,answer=await run_nodes(user,text,nodes,request_id=request.state.request_id)
+    return answer, {"source":"governed","governance_refs":refs,
+                    "execution":metrics(result),"outcome":result["status"]}
+
+
 async def reply_chat(parsed, history, user, request: Request):
+    if parsed["intent"] == "governed":
+        try:
+            return await answer_governed_chat(parsed,user,request)
+        except HTTPException as exc:
+            if exc.status_code == 422:
+                return str(exc.detail),{"source":"governed","need_scope":True}
+            if exc.status_code in (401,403,404):
+                return "该能力或资料不可访问，请检查授权。",{"source":"governed","allowed":False}
+            raise
     if parsed["intent"] == "review":
         return await answer_review_chat(parsed, user, request)
     if parsed["intent"] == "web_search":
@@ -2655,7 +2809,8 @@ async def general_chat(
 ):
     """接受任意自然语言输入；若提供 run_id，则追加到已有会话以支持多轮。"""
     history = await chat_history(body, user)
-    parsed = await detect_intent(body.text, history, user_context=chat_user(user))
+    parsed = await detect_chat_intent(body.text,history,user)
+    parsed["current_run_id"] = body.run_id
     await attach_review_confirmation(body, user, parsed)
     reply, meta = await reply_chat(parsed, history, user, request)
     # 标题在回复之后生成：网关限制同一 key 的并发请求数，并行会挤占其他会话的名额
@@ -2689,17 +2844,20 @@ async def general_chat_stream(
         try:
             # 意图识别放在流内：前端已先上屏用户消息并显示“正在思考”
             with progress_step("intent", "识别意图"):
-                parsed = await detect_intent(body.text, history, user_context=chat_user(user))
+                parsed = await detect_chat_intent(body.text,history,user)
+                parsed["current_run_id"] = body.run_id
                 await attach_review_confirmation(body, user, parsed)
             if parsed["intent"] == "onboarding":
                 yield frame({"type": "route", "intent": parsed})
                 return
-            if parsed["intent"] in {"quote_read", "quote_cost", "quote_analysis", "department_job", "patent", "review", "web_search"}:
+            if parsed["intent"] in {"governed", "quote_read", "quote_cost", "quote_analysis", "department_job", "patent", "review", "web_search"}:
                 with progress_step("business", "处理业务请求") as outcome:
                     reply, meta = await reply_chat(parsed, history, user, request)
                     if meta.get("allowed") is False:
                         outcome["status"] = "denied"
-                    elif meta.get("outcome") == "stopped":
+                    elif meta.get("outcome") == "partial":
+                        outcome["status"] = "partial"
+                    elif meta.get("outcome") in {"stopped","failed"}:
                         outcome["status"] = "failed"
                     elif any(meta.get(key) for key in ("need_case", "need_scope", "need_quote", "need_review")):
                         outcome["status"] = "waiting"
@@ -2808,6 +2966,8 @@ def studio_run_history(doc: dict) -> list[dict[str, str]]:
     history = extract_chat_history(doc.get("events") or [])
     if history or doc.get("mode") == "chat":
         return history
+    if str(doc.get("name","")).startswith("asset-"):
+        return [{"role":"assistant","content":"[受控 Agent 结果仅在授权页面查看]"}]
     user_text = _live_user_text(doc)
     assistant_text = _live_assistant_text(doc)
     messages = []
@@ -2847,6 +3007,7 @@ def adopt_run_as_chat(r) -> None:
                 "chat.reply",
                 "completed",
                 answer=answer,
+                source="governed" if str(doc.get("name","")).startswith("asset-") else None,
             )
     doc["mode"] = "chat"
     doc["name"] = "智能对话"
@@ -2861,6 +3022,10 @@ def write_chat_turn(r, parsed, reply, meta):
     r.doc["state"]["review_choices"] = []
     r.doc["state"]["review_decision"] = None
     r.doc["state"]["progress"] = None
+    r.doc["state"]["governance_refs"] = None
+    r.doc["state"]["history_reference"] = None
+    r.doc["state"]["execution"] = None
+    r.doc["state"]["source"] = None
     for item in chat_turn_records(parsed, reply, meta):
         event(
             r,

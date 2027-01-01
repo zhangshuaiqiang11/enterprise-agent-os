@@ -19,7 +19,9 @@ def serialize(agent, enabled, managed=None):
     return {"id": agent.id, "name": agent.name, "description": agent.description,
             "protocol": agent.protocol, "capability": agent.capability, "version": agent.version,
             "enabled": enabled, "managed": managed is not None,
-            "template_id": managed.template_id if managed else None}
+            "candidate_version": agent.candidate_version, "canary_percent": agent.canary_percent,
+            "template_id": managed.template_id if managed else None,
+            "kind": "composition" if agent.binding == "governed-composition-v1" else "adapter"}
 
 
 class CatalogManagement:

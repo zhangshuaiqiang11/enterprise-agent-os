@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   bindFileToTaskApi,
@@ -25,9 +25,11 @@ import {
 } from '../api/files'
 import { useAuthStore } from '../stores/auth'
 import { studioSession } from '../utils/studioSession'
+import FilePreview from '../components/FilePreview.vue'
 
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 
 const loading = ref(false)
 const fileListError = ref(false)
@@ -37,9 +39,24 @@ type AuditAction = 'submit' | 'cancel' | 'retry'
 const auditing = ref<AuditAction | null>(null)
 
 const items = ref<AssetFileItem[]>([])
-const filterProject = ref('')
+const filterProject = ref(typeof route.query.project === 'string' ? route.query.project : '')
 const filterKind = ref('')
 const filterStatus = ref('')
+const filterSource = ref('')
+const visibleItems = computed(() => items.value.filter(row => {
+  const knowledge = row.project_id.startsWith('kb-')
+  return !filterSource.value || (filterSource.value === 'knowledge' ? knowledge : !knowledge)
+}))
+
+function formatLabel(row: AssetFileItem) {
+  const extension = row.filename.split('.').pop()?.toLowerCase() ?? ''
+  const formats: Record<string, string> = {
+    pdf: 'PDF', docx: 'Word', xlsx: 'Excel', csv: 'CSV', json: 'JSON',
+    md: 'Markdown', txt: '文本', png: 'PNG', jpg: 'JPEG', jpeg: 'JPEG',
+    webp: 'WebP', wav: 'WAV', mp3: 'MP3',
+  }
+  return formats[extension] ?? kindLabel[row.media_kind] ?? row.media_kind
+}
 
 const uploadDialog = ref(false)
 const uploadProject = ref('drama-ep03')
@@ -49,6 +66,12 @@ const selectedFile = ref<File | null>(null)
 
 const detailDrawer = ref(false)
 const detail = ref<AssetDetailResult | null>(null)
+const previewFile = ref<AssetFileItem | null>(null)
+const previewVersion = ref<number>()
+const previewOpen = ref(false)
+function openPreview(file: AssetFileItem, version?: number) {
+  previewFile.value=file; previewVersion.value=version; previewOpen.value=true
+}
 
 const grantDialog = ref(false)
 const grantFileId = ref('')
@@ -150,10 +173,10 @@ const statusTagType: Record<FileStatus, 'info' | 'success' | 'warning'> = {
 }
 
 const kindLabel: Record<string, string> = {
-  text: '文本/分镜',
-  document: 'PDF 文档',
-  image: '角色图片',
-  audio: '配音音频',
+  text: '文本',
+  document: '文档',
+  image: '图片',
+  audio: '音频',
 }
 
 function formatBytes(size?: number | null) {
@@ -406,6 +429,10 @@ onUnmounted(() => {
         <el-select v-model="filterStatus" placeholder="发布状态" clearable style="width: 140px">
           <el-option v-for="(label, s) in statusLabel" :key="s" :label="label" :value="s" />
         </el-select>
+        <el-select v-model="filterSource" placeholder="文件来源" clearable style="width: 140px">
+          <el-option label="知识库原件" value="knowledge" />
+          <el-option label="其他文件" value="other" />
+        </el-select>
         <el-button @click="loadFiles">筛选</el-button>
       </div>
 
@@ -474,11 +501,16 @@ onUnmounted(() => {
     </el-card>
 
     <el-alert v-if="fileListError" type="warning" :closable="false" title="文件列表未能刷新，请检查权限或连接后重试。" />
-    <el-table v-loading="loading" :data="items" border stripe>
+    <el-table v-loading="loading" :data="visibleItems" border stripe>
       <el-table-column prop="filename" label="文件名" min-width="200" />
-      <el-table-column prop="project_id" label="项目" width="140" />
+      <el-table-column label="来源 / 项目" width="160">
+        <template #default="{ row }">
+          <el-tag v-if="row.project_id.startsWith('kb-')" size="small">知识库原件</el-tag>
+          <small v-else>{{ row.project_id }}</small>
+        </template>
+      </el-table-column>
       <el-table-column label="类型" width="110">
-        <template #default="{ row }">{{ kindLabel[row.media_kind] || row.media_kind }}</template>
+        <template #default="{ row }">{{ formatLabel(row) }}</template>
       </el-table-column>
       <el-table-column label="版本" width="80">
         <template #default="{ row }">v{{ row.current_version }}</template>
@@ -499,11 +531,14 @@ onUnmounted(() => {
       <el-table-column label="操作" width="320" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row)">版本</el-button>
+          <el-button link type="primary" @click="openPreview(row)">预览</el-button>
+          <el-button v-if="row.project_id?.startsWith('kb-')" link type="primary"
+            @click="router.push({ path: '/knowledge', query: { base: row.project_id.slice(3) } })">知识库</el-button>
           <el-button link @click="downloadVersion(row)">下载</el-button>
           <el-button link type="success" :disabled="row.status !== 'published'" @click="bindFile(row)">
             绑定任务
           </el-button>
-          <el-button v-if="canWrite" link @click="openUpload(row)">新版本</el-button>
+          <el-button v-if="canWrite && !row.project_id?.startsWith('kb-')" link @click="openUpload(row)">新版本</el-button>
           <el-button
             v-if="row.status !== 'published'"
             link
@@ -513,7 +548,7 @@ onUnmounted(() => {
             发布
           </el-button>
           <el-button v-else link type="info" @click="setStatus(row, 'draft')">撤回</el-button>
-          <el-button link @click="openGrant(row)">授权</el-button>
+          <el-button v-if="!row.project_id?.startsWith('kb-')" link @click="openGrant(row)">授权</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -589,6 +624,7 @@ onUnmounted(() => {
           <el-table-column label="操作" width="120">
             <template #default="{ row }">
               <el-button link @click="downloadVersion(detail!.file, row.version)">下载</el-button>
+              <el-button link type="primary" @click="openPreview(detail!.file, row.version)">预览</el-button>
               <el-button
                 link
                 type="success"
@@ -606,6 +642,7 @@ onUnmounted(() => {
         </el-tag>
       </template>
     </el-drawer>
+    <FilePreview :open="previewOpen" :file="previewFile" :version="previewVersion" @close="previewOpen=false" />
   </section>
 </template>
 
@@ -633,7 +670,7 @@ onUnmounted(() => {
 .page-head p,
 .muted {
   margin: 0;
-  color: #64748b;
+  color: var(--kyen-muted);
   font-size: 13px;
 }
 

@@ -227,7 +227,7 @@ function handleClear() {
   overflow: auto;
   padding: 16px 12px;
   background: #f8fafc;
-  border-right: 1px solid #e6eaf0;
+  border-right: 1px solid var(--kyen-divider);
 }
 
 .side-top {
@@ -240,17 +240,17 @@ function handleClear() {
   flex: 1;
   border: 0;
   border-radius: 10px;
-  background: #111827;
+  background: var(--kyen-ink);
   color: white;
   padding: 10px 12px;
   cursor: pointer;
 }
 
 .manage-btn {
-  border: 1px solid #dbe3ee;
+  border: 1px solid var(--kyen-border);
   border-radius: 10px;
   background: white;
-  color: #334155;
+  color: var(--kyen-text);
   padding: 0 12px;
   font-size: 13px;
   cursor: pointer;
@@ -258,8 +258,8 @@ function handleClear() {
 }
 
 .manage-btn.on {
-  border-color: #111827;
-  color: #111827;
+  border-color: var(--kyen-ink);
+  color: var(--kyen-ink);
   font-weight: 600;
 }
 
@@ -274,7 +274,7 @@ function handleClear() {
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   background: white;
-  color: #334155;
+  color: var(--kyen-text);
   padding: 6px 4px;
   font-size: 12px;
   cursor: pointer;
@@ -282,7 +282,7 @@ function handleClear() {
 }
 
 .batch-btn:disabled {
-  color: #94a3b8;
+  color: var(--kyen-subtle);
   cursor: default;
 }
 
@@ -293,7 +293,7 @@ function handleClear() {
 }
 
 .batch-btn.clear:not(:disabled) {
-  color: #475569;
+  color: var(--kyen-text);
 }
 
 .batch-btn.clear.confirm:not(:disabled) {
@@ -325,11 +325,11 @@ function handleClear() {
 
 .thread-row.pick {
   background: white;
-  box-shadow: inset 0 0 0 1px #dbe3ee;
+  box-shadow: inset 0 0 0 1px var(--kyen-border);
 }
 
 .thread-row.checked {
-  background: #eff6ff;
+  background: var(--kyen-tint);
   box-shadow: inset 0 0 0 1px #bfdbfe;
 }
 
@@ -381,7 +381,7 @@ function handleClear() {
 
 .thread-item small,
 .thread-text small {
-  color: #64748b;
+  color: var(--kyen-muted);
   font-size: 12px;
   margin-top: 4px;
 }
@@ -396,7 +396,7 @@ function handleClear() {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #94a3b8;
+  color: var(--kyen-subtle);
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
@@ -415,7 +415,7 @@ function handleClear() {
 }
 
 .empty {
-  color: #64748b;
+  color: var(--kyen-muted);
   font-size: 12px;
 }
 
