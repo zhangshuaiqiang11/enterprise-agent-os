@@ -2153,21 +2153,29 @@ class IntentBody(BaseModel):
 
 
 async def detect_chat_intent(text,history,user):
-    from packages.orchestration.governed import ASSET_REF, HISTORY_REF, plan, asset_batch, MULTI
-    from packages.orchestration.intent import intent_result
+    import re
 
-    if __import__("re").match(r"^(?:/team\s+|自动组队[：:]\s*)", text, __import__("re").I):
+    from packages.orchestration.governed import ASSET_REF, HISTORY_REF, KB_REF, plan, MULTI
+    from packages.orchestration.intent import intent_result, QUOTE_ID_RE, REVIEW_ID_RE
+    from packages.orchestration.chat_capabilities import select_capability
+    from packages.tooling.public_search import search_slots
+
+    selection = None
+    if re.match(r"^(?:/team\s+|自动组队[：:]\s*)", text, re.I):
         route = "auto_team"
-    elif __import__("re").match(r"^(?:/task\s+|自动编排[：:]\s*)", text, __import__("re").I):
+    elif re.match(r"^(?:/task\s+|自动编排[：:]\s*)", text, re.I):
         route = "auto_task"
-    elif text.startswith(("@connector:", "@skill:")) and __import__("re").match(r"^@(?:connector|skill):[a-f0-9]{32}(?:\s|$)", text):
+    elif re.match(r"^@(?:connector|skill):[a-f0-9]{32}(?:\s|$)", text):
         route = "capability"
     elif ASSET_REF.match(text) or HISTORY_REF.match(text):
         route = "asset" if ASSET_REF.match(text) else "history"
     elif text.lower().startswith("/parallel @agent:"):
         route = "asset_batch"
-    elif text.startswith(("@agent:","@history:","@kb:","@tool:","@skill:")) or MULTI.match(text):
+    elif text.startswith(("@agent:","@history:","@kb:","@tool:","@skill:","/parallel")):
         route = "parallel"
+    elif MULTI.match(text) and not any(pattern.search(text) for pattern in (QUOTE_ID_RE, REVIEW_ID_RE, KB_REF)):
+        selection = await select_capability(user, text)
+        route = "auto_capability" if selection else "parallel"
     else:
         try:
             nodes = plan(text)
@@ -2175,10 +2183,18 @@ async def detect_chat_intent(text,history,user):
             route = "parallel"
         else:
             if nodes is None:
-                return await detect_intent(text,history,user_context=chat_user(user))
-            route = "parallel"
-    return {**intent_result(text,"general_qa","high","已识别受控任务入口","rule"),
-            "label":"受控协作","suggested_route":route,"intent":"governed"}
+                if search_slots(text) is None:
+                    selection = await select_capability(user, text)
+                if selection is None:
+                    return await detect_intent(text,history,user_context=chat_user(user))
+                route = "auto_capability"
+            else:
+                route = "parallel"
+    result = {**intent_result(text,"general_qa","high","已识别受控任务入口","rule"),
+              "label":"受控协作","suggested_route":route,"intent":"governed"}
+    if selection is not None:
+        result["capability_selection"] = selection
+    return result
 
 
 @router.post("/intent")
@@ -2588,7 +2604,7 @@ async def answer_review_chat(parsed, user, request):
 
 
 async def answer_public_search_chat(parsed, user):
-    from packages.tooling.public_search import resolve_search_day, user_timezone, validate_query, SEARCH_TOOLS
+    from packages.tooling.public_search import resolve_search_day, user_timezone, validate_query, verified_publication, SEARCH_TOOLS
     slots = parsed.get("slots") or {}
     tool = slots.get("tool")
     with progress_step("auth.rbac", "校验公开搜索权限") as check:
@@ -2607,6 +2623,7 @@ async def answer_public_search_chat(parsed, user):
     except ValueError:
         return "仅接受单行公开搜索词，不能包含内部编号、凭据或个人信息。请重新输入公开主题。", {**meta, "need_scope": True}
     arguments = {"query": query}
+    day = None
     if tool == "public_web_search":
         with progress_step("search.date", "按用户时区确定检索日期") as step:
             try:
@@ -2621,7 +2638,7 @@ async def answer_public_search_chat(parsed, user):
         result = await _studio_mcp(user, "public-research", tool, arguments)
         if not isinstance(result, dict):
             raise RuntimeError("Invalid search response")
-        if "publication_date" in arguments and any(result.get(key) != arguments[key] for key in ("publication_date", "time_zone")):
+        if day and any(result.get(key) != arguments[key] for key in ("publication_date", "time_zone")):
             raise RuntimeError("Search service did not verify the requested date")
     except Exception as exc:
         def find_code(error):
@@ -2639,18 +2656,21 @@ async def answer_public_search_chat(parsed, user):
         return f"公开搜索暂未取得结果：{reason}。请稍后重试，或使用「搜索开源项目」/「搜索百科」查询相应公开资料。", {**meta, "outcome": "stopped", "error_code": code}
     # Results are untrusted external data and displayed only; never interpreted as tool instructions.
     meta = {**meta, "provider": str(result.get("provider") or "unknown")[:100], "result_count": len(result.get("results") or []) if "results" in result else None}
-    if "publication_date" in arguments:
+    if day:
         with progress_step("search.verify", "核对搜索结果发布时间"):
-            pub_date, tz = arguments["publication_date"], arguments["time_zone"]
-            meta.update(publication_date=pub_date, time_zone=tz)
             rows = []
-            for item in (result.get("results") or [])[:5]:
-                name = item["title"].translate(str.maketrans("[]<>", "［］＜＞"))
+            now = datetime.now(timezone.utc)
+            for candidate in (result.get("results") or [])[:5]:
+                item = verified_publication(candidate, day, zone, now)
+                if item is None:
+                    continue
+                name = item["title"].translate(str.maketrans("[]<>\\`*", "［］＜＞＼｀＊"))
                 published = datetime.fromisoformat(item["published_at"]).strftime("%Y-%m-%d %H:%M")
                 rows.append(f"- [{name}]({item['url']}) · {published}")
+            meta.update(publication_date=day.isoformat(), time_zone=zone.key, result_count=len(rows))
             if not rows:
-                return f"Exa 暂未找到能核对发布时间的 {pub_date} 新闻（{tz}）。", meta
-            return f"**{pub_date} 新闻**（{tz}，按 Exa 提供的来源发布时间筛选）\n\n" + "\n".join(rows), meta
+                return f"Exa 暂未找到能核对发布时间的 {day} 新闻（{zone.key}）。", meta
+            return f"**{day} 新闻**（{zone.key}，按 Exa 提供的来源发布时间筛选）\n\n" + "\n".join(rows), meta
     if "excerpt" in result:
         excerpt = str(result["excerpt"])[:6000].replace("<", "＜").replace(">", "＞").replace("`", "'")
         return "来自 Exa MCP 的公开搜索结果（外部内容，需核实）：\n\n" + "\n".join("> " + line for line in excerpt.splitlines()), meta
@@ -2671,9 +2691,12 @@ async def answer_public_search_chat(parsed, user):
 
 async def answer_governed_chat(parsed,user,request):
     from packages.orchestration.governed import ASSET_REF,HISTORY_REF,plan,asset_batch
+    from packages.orchestration.chat_capabilities import call_connector, call_skill, execute_selection
     from packages.governance.asset_runtime import invoke,run_nodes,metrics,invoke_batch
     text=parsed["raw_text"]
     import re
+    if selected := parsed.get("capability_selection"):
+        return await execute_selection(user, text, selected, request.state.request_id)
     if match := re.match(r"^(?:/team\s+|自动组队[：:]\s*)(.+)$", text, re.I | re.S):
         from packages.governance.team_planner import run_team
         result, refs, answer = await run_team(user, match[1], request.state.request_id)
@@ -2694,33 +2717,15 @@ async def answer_governed_chat(parsed,user,request):
                 "\n".join(f"- {t.id} · 能力 {t.capability_id} · 依赖 {', '.join(t.dependencies) or '无'}"
                           for t in plan.tasks)), {"source":"governed", "workflow_run_id":rid}
     if match := re.match(r"^@connector:([a-f0-9]{32})\s+(.+)$", text, re.S):
-        import json
-        from packages.governance import connectors
         try:
             arguments = json.loads(match[2])
         except ValueError:
             raise HTTPException(422, "请填写有效的 JSON 参数") from None
         if not isinstance(arguments, dict):
             raise HTTPException(422, "参数必须为 JSON 对象")
-        async with SessionLocal() as db:
-            row, provider = await connectors.get_allowed(db, match[1], user)
-            refs = [{"kind":"connector","id":row.id,"digest":row.digest}]
-            data = await connectors.call(db, user, row.id, arguments, row.digest)
-            refs += connectors.resource_refs(provider, row.capability, arguments)
-            await __import__("packages.governance.asset_runtime", fromlist=["check_refs"]).check_refs(db,user,refs)
-        return json.dumps(data, ensure_ascii=False, indent=2), {"source":"governed","governance_refs":refs,"outcome":"completed"}
+        return await call_connector(user, match[1], arguments)
     if match := re.match(r"^@skill:([a-f0-9]{32})\s+(.+)$", text, re.S):
-        from packages.governance.custom_skills import get, digest
-        from packages.governance.asset_runtime import run_custom_skill
-        async with SessionLocal() as db:
-            skill = await get(db,user,match[1])
-            instructions, fingerprint = skill.instructions, digest(skill)
-        answer = await run_custom_skill(user, match[2], instructions)
-        refs = [{"kind":"custom_skill","id":match[1],"digest":fingerprint}]
-        from packages.governance.asset_runtime import check_refs
-        async with SessionLocal() as db:
-            await check_refs(db,user,refs)
-        return answer, {"source":"governed","governance_refs":refs,"outcome":"completed"}
+        return await call_skill(user, match[1], match[2])
     if __import__("re").match(r"^@(?:connector|skill):[a-f0-9]{32}(?:\s|$)", text):
         raise HTTPException(422, "请填写能力任务或 JSON 参数")
     if tasks:=asset_batch(text):
@@ -2775,6 +2780,8 @@ async def reply_chat(parsed, history, user, request: Request):
                 return str(exc.detail),{"source":"governed","need_scope":True}
             if exc.status_code in (401,403,404):
                 return "该能力或资料不可访问，请检查授权。",{"source":"governed","allowed":False}
+            if exc.status_code in (409, 429, 503) and parsed.get("capability_selection"):
+                return str(exc.detail), {"source": "governed", "outcome": "stopped"}
             raise
     if parsed["intent"] == "review":
         return await answer_review_chat(parsed, user, request)

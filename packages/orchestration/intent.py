@@ -13,6 +13,7 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpe
 
 from packages.orchestration.department_route import classify_department
 from packages.orchestration.onboarding import identify
+from packages.security.workbench_gateway import workbench_api_key
 from packages.tooling.public_search import search_slots
 from packages.orchestration.review_chat import review_slots, is_review_followup
 
@@ -24,11 +25,13 @@ MODEL_FAILURE_TEXT = {
     "MODEL_FORBIDDEN": "模型网关拒绝了该模型的访问权限（403）。",
     "MODEL_RATE_LIMITED": "模型网关请求过多（429），请稍后再试。",
     "MODEL_ROUTE_NOT_FOUND": "模型网关没有找到配置的模型路由（404）。",
+    "MODEL_REQUEST_INVALID": "模型网关拒绝了请求格式或模型参数。",
     "MODEL_PROXY_ERROR": "模型请求的代理初始化或连接失败，请管理员检查代理配置及依赖。",
     "MODEL_CONNECT_ERROR": "暂时无法连接模型网关，请管理员检查网络或服务状态。",
     "MODEL_TIMEOUT": "模型请求超时，请稍后再试。",
     "MODEL_UPSTREAM_ERROR": "模型网关已收到请求，但返回服务错误，请稍后再试。",
     "MODEL_RESPONSE_EMPTY": "模型没有返回可显示的回答，请稍后再试。",
+    "MODEL_OUTPUT_TRUNCATED": "模型用完了本次输出额度，尚未生成完整结果。",
     "MODEL_REQUEST_FAILED": "通用对话调用失败，请稍后再试。",
 }
 
@@ -44,15 +47,16 @@ async def chat_model_client(api_key, base_url, *, timeout, max_retries):
 
 
 def model_failure_code(exc):
-    if isinstance(exc, APIStatusError):
-        return {401: "MODEL_AUTH_REJECTED", 403: "MODEL_FORBIDDEN", 404: "MODEL_ROUTE_NOT_FOUND",
-                429: "MODEL_RATE_LIMITED"}.get(exc.status_code, "MODEL_UPSTREAM_ERROR")
-    if isinstance(exc, APITimeoutError):
+    if isinstance(exc, (APIStatusError, httpx.HTTPStatusError)):
+        return {400: "MODEL_REQUEST_INVALID", 401: "MODEL_AUTH_REJECTED", 403: "MODEL_FORBIDDEN",
+                404: "MODEL_ROUTE_NOT_FOUND", 422: "MODEL_REQUEST_INVALID", 429: "MODEL_RATE_LIMITED"}.get(
+                    exc.response.status_code, "MODEL_UPSTREAM_ERROR")
+    if isinstance(exc, (APITimeoutError, httpx.TimeoutException, TimeoutError)):
         return "MODEL_TIMEOUT"
     if (isinstance(exc, httpx.ProxyError) or isinstance(exc.__cause__, httpx.ProxyError)
             or isinstance(exc, ImportError) and "socksio" in str(exc)):
         return "MODEL_PROXY_ERROR"
-    if isinstance(exc, APIConnectionError):
+    if isinstance(exc, (APIConnectionError, httpx.NetworkError)):
         return "MODEL_CONNECT_ERROR"
     return "MODEL_REQUEST_FAILED"
 
@@ -386,8 +390,8 @@ async def detect_intent(text: str, history: list[dict[str, str]] | None = None, 
     if _EXPLICIT_REVIEW_ACTION.search(raw):
         return done(intent_result(raw, "review", "high", "明确请求审批动作", "rule"))
 
-    api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
     base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
+    api_key = workbench_api_key(base_url)
     model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
     model_error = None
     if api_key and base_url and await _model_admitted(user_context):
@@ -443,8 +447,8 @@ tags：只能取 远程、重度编译、出差，原文明确提到才填，否
 
 async def extract_scope(text: str) -> dict[str, list[str]] | None:
     """由大模型从入职请求中抽取办理范围，结果只保留固定枚举；模型不可用或输出无法解析时返回 None。"""
-    api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
     base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
+    api_key = workbench_api_key(base_url)
     model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
     if not (api_key and base_url):
         return None
@@ -618,8 +622,8 @@ async def stream_chat_reply(
     """先产出 ("delta", text) 片段，最后产出一条携带 source/model/usage/metrics 的 ("done", meta)。"""
     intent = parsed["intent"]
     # 明确需要平台操作指引的领域意图，或者未配置大模型时，给出清晰自然的引导/上下文回复
-    api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
     base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
+    api_key = workbench_api_key(base_url)
     model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
 
     if intent in ("file_audit", "review", "patent", "onboarding_ambiguous", "quote_read", "quote_cost", "quote_analysis", "department_job"):
@@ -726,8 +730,8 @@ def clip_title(text: str) -> str:
 async def generate_title(text: str, *, user_context: dict | None = None) -> str:
     """把首轮提问提炼成不超过 TITLE_MAX 个字的会话标题；模型不可用时退化为截断原文。"""
     fallback = clip_title(text) or "新对话"
-    api_key = os.getenv("AGENT_LLM_API_KEY", "").strip()
     base_url = os.getenv("AGENT_LLM_BASE_URL", "").strip()
+    api_key = workbench_api_key(base_url)
     model = os.getenv("AGENT_LLM_MODEL", "agent-fast").strip() or "agent-fast"
     if not (api_key and base_url) or not await _model_admitted(user_context):
         return fallback

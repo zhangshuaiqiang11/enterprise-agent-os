@@ -135,8 +135,10 @@ async def authorize_dependencies(db, user, task, by_id, checks, pins):
             await check_refs(db, user, refs)
 
 
-async def enqueue(db, user, plan):
+async def enqueue(db, user, plan, *, expected_pins=None):
     pins = await pin(db, user, plan)
+    if expected_pins is not None and pins != expected_pins:
+        raise HTTPException(409, "连接器版本已变化，请重新规划")
     row = WorkflowRun(id=uuid4().hex, tenant_id=user.tenant_id, actor=user.user_id, status="queued",
         plan={"tasks": [t.model_dump() for t in plan.tasks], "pins": pins}, checkpoints={})
     db.add(row)

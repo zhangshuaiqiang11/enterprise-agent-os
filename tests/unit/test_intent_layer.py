@@ -39,6 +39,51 @@ def fake_llm(monkeypatch, content):
     return calls
 
 
+@pytest.mark.asyncio
+async def test_local_chat_gateway_bypasses_socks_and_explains_401(monkeypatch):
+    import httpx
+    from openai import AuthenticationError
+
+    def fake_create(**kwargs):
+        request = httpx.Request("POST", "http://127.0.0.1:14000/v1/chat/completions")
+        raise AuthenticationError("sensitive upstream message", response=httpx.Response(401, request=request), body=None)
+
+    class Client:
+        def __init__(self, http_client, **kwargs):
+            assert http_client.trust_env is False
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=fake_create))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+
+    monkeypatch.setenv("AGENT_LLM_API_KEY", "test")
+    monkeypatch.setenv("AGENT_LLM_BASE_URL", "http://127.0.0.1:14000/v1")
+    monkeypatch.setenv("ALL_PROXY", "socks5h://127.0.0.1:9999")
+    monkeypatch.setattr(intent_mod, "AsyncOpenAI", Client)
+    parsed = await detect_intent("给我讲个简短的冷笑话。")
+    assert parsed["model_error_code"] == "MODEL_AUTH_REJECTED"
+    reply, meta = await intent_mod.generate_chat_reply(parsed, [], {})
+    assert "401" in reply and "sensitive upstream message" not in reply
+    assert meta["error_code"] == "MODEL_AUTH_REJECTED"
+
+
+def test_workbench_keychain_never_replaces_remote_credentials(monkeypatch):
+    from packages.security import workbench_gateway as gateway
+
+    monkeypatch.setenv("AGENT_LLM_API_KEY", "existing-env-key")
+    monkeypatch.setenv("AGENT_WORKBENCH_KEYCHAIN", "true")
+    monkeypatch.setattr(gateway.sys, "platform", "darwin")
+    monkeypatch.setattr(gateway, "_workbench_key", lambda _: "local-keychain-key")
+    assert gateway.workbench_api_key("http://127.0.0.1:14000/v1") == "local-keychain-key"
+    assert gateway.workbench_api_key("https://example.com/v1") == "existing-env-key"
+    assert gateway.workbench_api_key("https://127.0.0.1@example.com/v1") == "existing-env-key"
+    monkeypatch.delenv("AGENT_WORKBENCH_KEYCHAIN")
+    assert gateway.workbench_api_key("http://127.0.0.1:14000/v1") == "existing-env-key"
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize(
     "text,expected",

@@ -18,12 +18,17 @@ SEARCH_TOOLS = {
     "public_encyclopedia_search": "wiki",
 }
 _PREFIX = re.compile(r"^(?:请|帮我|请帮我)?\s*(公开搜索|网上搜索|联网搜索|上网搜索|在网上搜一下|在网上查一下|网上搜一下|网上查一下|搜索开源项目|搜索百科)\s*[：:]?\s*(.*?)\s*$", re.S)
-_NEWS_PREFIX = re.compile(r"^(?:请帮我|帮我|请|麻烦帮我)?\s*(?:搜索|搜|查|看看)(?:一下)?\s*(.+)$")
-_NEWS_TOPIC = re.compile(r"新闻|头条|时事")
+_NEWS_PREFIX = re.compile(r"^(?:请帮我|帮我|请|麻烦帮我)?\s*(?:搜索|查询|检索|搜|查|看看)(?:一下)?\s*(.+)$")
+_NEWS_TOPIC = re.compile(r"新闻|头条|时事|要闻|热点|大事件|大事|重大事件|发生了.{0,8}(?:什么|哪些).{0,8}(?:事|事件)")
 _RELATIVE_DAY = re.compile(r"今天|今日|今晨|今早|昨天|昨日")
 _PRIVATE = re.compile(
-    r"(?i)(?:review-|quote-|PAY-\d|sk-[a-z0-9]|bearer\s|api[_ -]?key|password|密码|密钥|令牌|身份证|内部成本|客户名单|私有记忆|内部文件|本公司|我们公司|公司内部|内部新闻|内网|知识库|上传的|审批单|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\d[ -]?){11,})"
+    r"(?i)(?:review-|quote-|PAY-\d|sk-[a-z0-9]|bearer\s|api[_ -]?key|password|密码|密钥|令牌|身份证|内部成本|客户名单|私有记忆|内部文件|本(?:公司|部门|团队)|我们(?:的)?(?:公司|部门|团队)|公司内部|内部新闻|内网|知识库|我的简历|上传的|审批单|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\d[ -]?){11,})"
 )
+_MULTI_REQUEST = re.compile(r"(?:顺便|另外|再帮我|同时也)\s*(?:帮我)?(?:查|搜|看|办|核对|总结|汇总)")
+
+
+class PublicSearchRateLimited(RuntimeError):
+    """The external search tool could not service this request within its quota."""
 
 
 def search_slots(text: str) -> dict | None:
@@ -33,7 +38,7 @@ def search_slots(text: str) -> dict | None:
         news = _NEWS_PREFIX.fullmatch(text)
         query = news[1] if news else text
         if (len(query) <= 300 and _NEWS_TOPIC.search(query) and _RELATIVE_DAY.search(query)
-                and (news or re.fullmatch(r"(?:今天|今日|昨天|昨日).{0,80}(?:新闻|头条|时事).{0,15}[？?]?", query))
+                and (news or re.match(r"^(?:今天|今日|今晨|今早|昨天|昨日)", query))
                 and not re.search(r"怎么|如何|为什么|不要|不用|别搜|别查|或不|[;；]", query)):
             return {"tool": "public_web_search", "query": query}
         return None
@@ -44,7 +49,7 @@ def search_slots(text: str) -> dict | None:
 
 def validate_query(query: str) -> str:
     query = query.strip()
-    if not 1 <= len(query) <= 300 or "\n" in query or _PRIVATE.search(query):
+    if not 1 <= len(query) <= 300 or "\n" in query or _PRIVATE.search(query) or _MULTI_REQUEST.search(query):
         raise ValueError("仅允许不含内部编号、凭据、个人信息的单行公开搜索词")
     return query
 
@@ -64,6 +69,23 @@ def resolve_search_day(query: str, zone: ZoneInfo, now: datetime | None = None) 
     return local_day - timedelta(days=offset.pop()) if offset else None
 
 
+def verified_publication(item: dict, day: date, zone: ZoneInfo, now: datetime) -> dict | None:
+    try:
+        title, url = item["title"], item["url"]
+        if not isinstance(title, str) or not isinstance(url, str):
+            return None
+        parts = urlsplit(url)
+        published = datetime.fromisoformat(item["published_at"])
+        if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
+                or re.search(r"[\s<>\[\]()\\`\"\x00-\x1f]", url) or published.utcoffset() is None
+                or published.astimezone(zone).date() != day or published > now):
+            return None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    return {"title": _plain(title, 180), "url": url,
+            "published_at": published.astimezone(zone).isoformat(timespec="seconds")}
+
+
 def dated_results(blocks: list[str], day: date, zone: ZoneInfo, now: datetime) -> list[dict]:
     results = {}
     for block in blocks:
@@ -74,18 +96,10 @@ def dated_results(blocks: list[str], day: date, zone: ZoneInfo, now: datetime) -
             if not header:
                 continue
             title, url, timestamp = header.groups()
-            try:
-                parts = urlsplit(url)
-                published = datetime.fromisoformat(timestamp)
-                if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
-                        or any(c in url for c in '<>[]()\\`"') or published.utcoffset() is None
-                        or published.astimezone(zone).date() != day or published > now):
-                    continue
-            except (ValueError, OverflowError):
-                continue
-            results.setdefault(url, {"title": _plain(title, 180), "url": url,
-                                     "published_at": published.astimezone(zone).isoformat(timespec="minutes")})
-    return sorted(results.values(), key=lambda item: item["published_at"], reverse=True)[:5]
+            item = verified_publication({"title": title, "url": url, "published_at": timestamp}, day, zone, now)
+            if item:
+                results.setdefault(url, item)
+    return sorted(results.values(), key=lambda item: datetime.fromisoformat(item["published_at"]), reverse=True)[:5]
 
 
 def _plain(value, limit=350):
@@ -152,9 +166,11 @@ async def search_public(tool: str, query: str, *, publication_date: date | None 
                         "query": query, "numResults": 10 if publication_date else 5,
                         "objective": objective,
                     })
-                    if result.isError:
-                        raise RuntimeError("Exa search failed")
                     blocks = [b.text for b in result.content if getattr(b, "type", None) == "text"]
+                    if result.isError:
+                        if any(re.search(r"\b(?:429|too many requests|rate.limit|quota exceeded)\b", block[:500], re.I) for block in blocks):
+                            raise PublicSearchRateLimited()
+                        raise RuntimeError("Exa search failed")
                     if not blocks:
                         raise RuntimeError("Exa returned no text")
                     if publication_date:

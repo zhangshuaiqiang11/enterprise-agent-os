@@ -10,6 +10,7 @@ import redis.asyncio as redis
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from packages.governance.connectors import bounded_json
+from packages.security.workbench_gateway import workbench_api_key
 
 
 class ModelPolicy(BaseModel):
@@ -98,6 +99,8 @@ def validate_content(text, images):
 
 
 async def generate(user, text, images=(), alias=None, max_tokens=512, system=None):
+    from packages.orchestration.intent import MODEL_FAILURE_TEXT, model_failure_code
+
     if "agent:invoke" not in user.permissions:
         raise HTTPException(403, "无模型调用权限")
     validate_content(text, images)
@@ -112,14 +115,15 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
     candidates.sort(key=lambda item: cost(item[1], len(text.encode())+len((system or "").encode())+len(images)*item[1].image_token_reserve+256, max_tokens))
     if not candidates:
         raise HTTPException(503, "没有符合权限与模态要求的模型")
-    base, token = os.getenv("AGENT_LLM_BASE_URL"), os.getenv("AGENT_LLM_API_KEY")
+    base = os.getenv("AGENT_LLM_BASE_URL")
+    token = workbench_api_key(base)
     if not base or not token:
         raise HTTPException(503, "模型网关未配置")
+    failure_code = None
     try:
         client = redis.from_url(os.environ["REDIS_URL"], socket_timeout=2, socket_connect_timeout=2)
         async with client:
             attempts = 0
-            failed = False
             for name, policy in candidates:
                 prefix = key_prefix(user.tenant_id, name)
                 if await client.exists(prefix + ":open"):
@@ -136,6 +140,7 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
                 attempts += 1
                 content = [{"type": "text", "text": text}] + [
                     {"type": "image_url", "image_url": {"url": image}} for image in images]
+                response_code = None
                 try:
                     async with asyncio.timeout(policy.timeout):
                         from urllib.parse import urlsplit
@@ -147,10 +152,14 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
                                       "max_tokens": max_tokens})
                     choice = result["choices"][0]
                     answer = choice["message"]["content"]
-                    if not isinstance(answer, str) or not answer.strip() or choice.get("finish_reason") == "length":
+                    if choice.get("finish_reason") == "length":
+                        response_code = "MODEL_OUTPUT_TRUNCATED"
+                    elif not isinstance(answer, str) or not answer.strip():
+                        response_code = "MODEL_RESPONSE_EMPTY"
+                    if response_code:
                         raise ValueError("incomplete response")
                 except Exception as exc:
-                    failed = True
+                    failure_code = response_code or model_failure_code(exc)
                     failures = await client.incr(prefix + ":failures")
                     await client.expire(prefix + ":failures", 60)
                     if failures >= 3:
@@ -160,7 +169,7 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
                     permanent = isinstance(exc, httpx.HTTPStatusError) and 400 <= exc.response.status_code < 500 and exc.response.status_code != 429
                     if alias is None and not permanent and attempts < 3:
                         continue
-                    raise HTTPException(503, "模型调用失败，已保留预算预估") from None
+                    raise HTTPException(503, MODEL_FAILURE_TEXT[failure_code]) from None
                 await client.delete(prefix + ":failures")
                 usage = result.get("usage") or {}
                 ins, outs = usage.get("prompt_tokens"), usage.get("completion_tokens")
@@ -178,6 +187,6 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
         raise
     except Exception:
         raise HTTPException(503, "模型预算服务暂不可用") from None
-    if failed:
-        raise HTTPException(503, "可用模型均调用失败")
+    if failure_code:
+        raise HTTPException(503, MODEL_FAILURE_TEXT[failure_code])
     raise HTTPException(429, "模型额度不足或熔断中")

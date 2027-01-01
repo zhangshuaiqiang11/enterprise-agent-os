@@ -6,6 +6,9 @@ model_list:
       model: openai/deepseek-flash
       api_key: os.environ/UPSTREAM_API_KEY
       api_base: os.environ/UPSTREAM_API_BASE
+      # DeepSeek Flash peak rates, with uncached input to avoid underestimating spend.
+      input_cost_per_token: 0.0000003
+      output_cost_per_token: 0.0000012
 
       rpm: 60
       tpm: 60000
@@ -23,6 +26,8 @@ model_list:
       model: openai/deepseek-flash
       api_key: os.environ/UPSTREAM_API_KEY
       api_base: os.environ/UPSTREAM_API_BASE
+      input_cost_per_token: 0.0000003
+      output_cost_per_token: 0.0000012
       rpm: 60
 
 router_settings:

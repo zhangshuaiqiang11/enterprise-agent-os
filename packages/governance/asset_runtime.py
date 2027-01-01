@@ -11,6 +11,7 @@ from packages.orchestration.governed import plan, execute, summarize, KB_REF, MU
 from packages.orchestration.chat_progress import progress_step
 from packages.services.user_service import UserService
 from packages.services.quote_service import QuoteService
+from packages.security.workbench_gateway import workbench_api_key
 
 
 async def fresh(user):
@@ -164,7 +165,7 @@ async def run_nodes(user,text,nodes,definition=None,digest=None,request_id="unkn
                 async with httpx.AsyncClient(timeout=30, follow_redirects=False,
                         trust_env=urlsplit(url).hostname not in {"127.0.0.1","localhost","::1"}) as client:
                     response = await client.post(url+"/chat/completions",
-                        headers={"Authorization":"Bearer "+os.environ["AGENT_LLM_API_KEY"]},
+                        headers={"Authorization":"Bearer "+workbench_api_key(url)},
                         json={"model":definition.model,"messages":[
                             {"role":"system","content":system},
                             {"role":"user","content":text}],"max_tokens":definition.max_tokens})
@@ -280,29 +281,35 @@ async def prepare_nodes(user, text, definition):
 
 
 async def run_durable(user, nodes):
-    """Submit a connector subgraph to the durable worker and wait briefly for its result."""
-    import asyncio
+    """Run a connector subgraph with the capability versions pinned by the planner."""
     import json
-    import time
     from packages.governance import workflows
-    from packages.orchestration.chat_progress import progress_step
-    tasks, refs = [], []
+    tasks, pins = [], {}
     for node in nodes:
         payload = json.loads(node.argument)
         tasks.append(workflows.Task(id=node.id, capability_id=payload["id"],
             arguments=payload["arguments"], bindings=payload.get("bindings", {}), dependencies=list(node.dependencies)))
-        refs.append({"kind":"connector", "id":payload["id"], "digest":payload["digest"]})
+        pins[node.id] = payload["digest"]
+    return await run_connector_plan(user, workflows.Plan(tasks=tasks), expected_pins=pins)
+
+
+async def run_connector_plan(user, plan, *, expected_pins=None):
+    """Persist a validated plan and stream its result back when the worker finishes promptly."""
+    import asyncio
+    import json
+    import time
+    from packages.governance import connectors, workflows
+
+    tasks, refs = plan.tasks, []
     started = time.perf_counter()
     async with SessionLocal() as db:
-        run = await workflows.enqueue(db, user, workflows.Plan(tasks=tasks))
+        run = await workflows.enqueue(db, user, plan, expected_pins=expected_pins)
         rid = run.id
-        from packages.governance import connectors
-        for node in nodes:
-            import json
-            payload = json.loads(node.argument)
-            row, provider = await connectors.get_allowed(db, payload["id"], user, payload["digest"])
-            if not payload.get("bindings"):
-                refs.extend(connectors.resource_refs(provider, row.capability, payload["arguments"]))
+        for task in tasks:
+            digest = run.plan["pins"][task.id]
+            row, provider = await connectors.get_allowed(db, task.capability_id, user, digest)
+            refs.append({"kind": "connector", "id": row.id, "digest": digest})
+            refs.extend(workflows.fixed_refs(provider, row.capability, task))
     with progress_step("subgraph", "执行持久化子图"):
         deadline = time.monotonic() + 50
         while time.monotonic() < deadline:
@@ -310,12 +317,14 @@ async def run_durable(user, nodes):
                 row = await workflows.owned(db, user, rid)
                 status, checks = row.status, row.checkpoints
             if status in {"completed", "failed", "cancelled"}:
+                user = await fresh(user)
                 async with SessionLocal() as db:
                     for task in tasks:
                         if task.bindings and checks.get(task.id, {}).get("status") == "completed":
                             row, provider = await connectors.get_allowed(db, task.capability_id, user)
                             arguments = workflows.resolve_arguments(task, checks)
                             refs.extend(connectors.resource_refs(provider, row.capability, arguments))
+                    await check_refs(db, user, refs)
                 result = []
                 for task in tasks:
                     check = checks.get(task.id, {})
@@ -326,13 +335,13 @@ async def run_durable(user, nodes):
                         "error":check.get("error", "任务未完成")})
                 passed = sum(n["status"]=="completed" for n in result)
                 state = "completed" if passed==len(result) else "partial" if passed else "failed"
-                outcome = {"status":state, "nodes":result, "elapsed_ms":round((time.perf_counter()-started)*1000,1)}
+                outcome = {"status":state, "nodes":result, "elapsed_ms":round((time.perf_counter()-started)*1000,1), "workflow_run_id": rid}
                 return outcome, refs, summarize(outcome) + "\n\n持久化任务：" + rid
             await asyncio.sleep(.5)
     # The worker continues; the user can inspect or cancel the run in the governance console.
     result = [{"id":t.id,"capability":"connector","dependencies":t.dependencies,
                "status":"skipped","elapsed_ms":None} for t in tasks]
-    return {"status":"running","nodes":result,"elapsed_ms":round((time.perf_counter()-started)*1000,1)}, refs, (
+    return {"status":"running","nodes":result,"elapsed_ms":round((time.perf_counter()-started)*1000,1), "workflow_run_id": rid}, refs, (
         "子图已提交，仍在执行。请在平台治理工作台查看任务 " + rid)
 
 
@@ -340,13 +349,15 @@ async def run_custom_skill(user, text, instructions):
     """Run a trusted prompt skill without tools or access to business resources."""
     from packages.governance import model_gateway
     if os.getenv("AGENT_MODEL_POLICIES", "{}") != "{}":
-        return (await model_gateway.generate(user, text, system=instructions))["answer"]
+        return (await model_gateway.generate(user, text, system=instructions, max_tokens=2048))["answer"]
     from packages.governance.asset_contract import model_choices
-    from packages.orchestration.intent import _model_admitted
+    from packages.orchestration.intent import MODEL_FAILURE_TEXT, _model_admitted, model_failure_code
     import httpx
     models = model_choices()
-    if not models or not await _model_admitted({"tenant_id":user.tenant_id,"user_id":user.user_id}):
-        raise HTTPException(503, "Skill 模型网关未配置或额度不足")
+    if not models:
+        raise HTTPException(503, MODEL_FAILURE_TEXT["MODEL_NOT_CONFIGURED"])
+    if not await _model_admitted({"tenant_id":user.tenant_id,"user_id":user.user_id}):
+        raise HTTPException(429, "Skill 模型额度不足或配额服务暂不可用")
     try:
         from urllib.parse import urlsplit
         base = os.environ["AGENT_LLM_BASE_URL"].rstrip("/")
@@ -354,16 +365,14 @@ async def run_custom_skill(user, text, instructions):
                 trust_env=urlsplit(base).hostname not in {"localhost","127.0.0.1","::1"}) as client:
             result = await model_gateway.bounded_json(client, "POST",
                 os.environ["AGENT_LLM_BASE_URL"].rstrip("/") + "/chat/completions",
-                headers={"Authorization":"Bearer " + os.environ["AGENT_LLM_API_KEY"]},
+                headers={"Authorization":"Bearer " + workbench_api_key(base)},
                 json={"model":models[0],"messages":[{"role":"system","content":instructions},
                       {"role":"user","content":text}],"max_tokens":768})
         answer = result["choices"][0]["message"]["content"]
         if not isinstance(answer, str) or not answer.strip():
             raise ValueError()
         return answer
-    except httpx.HTTPStatusError as exc:
-        if exc.response.status_code in (401, 403):
-            raise HTTPException(503, "模型网关授权失败，请检查服务端网关凭据") from None
-        raise HTTPException(503, "模型网关返回错误") from None
-    except Exception:
-        raise HTTPException(503, "Skill 模型调用失败") from None
+    except (httpx.HTTPError, ImportError) as exc:
+        raise HTTPException(503, MODEL_FAILURE_TEXT[model_failure_code(exc)]) from None
+    except (ValueError, TypeError, KeyError, IndexError):
+        raise HTTPException(503, MODEL_FAILURE_TEXT["MODEL_RESPONSE_EMPTY"]) from None

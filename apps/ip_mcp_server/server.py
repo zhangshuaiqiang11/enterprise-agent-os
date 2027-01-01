@@ -43,7 +43,7 @@ from packages.services.user_service import UserService
 from packages.services.quote_service import QuoteService
 
 from packages.tooling.policy import allowed_tools
-from packages.tooling.public_search import search_public, validate_query
+from packages.tooling.public_search import PublicSearchRateLimited, search_public, validate_query
 from packages.tooling.quota import acquire_public_search
 from packages.repositories.agent_repository import AgentRepository
 
@@ -313,7 +313,8 @@ async def _public_search(tool: str, query: str, *, publication_date=None, time_z
                 return [leaf for child in error.exceptions for leaf in leaves(child)]
             return [error]
         errors = leaves(exc)
-        rate = any(isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 429 for e in errors)
+        rate = any(isinstance(e, PublicSearchRateLimited) or
+                   isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 429 for e in errors)
         timed_out = any(isinstance(e, (TimeoutError, httpx.TimeoutException)) for e in errors)
         code = "SEARCH_UPSTREAM_RATE_LIMITED" if rate else "SEARCH_UPSTREAM_TIMEOUT" if timed_out else "SEARCH_UPSTREAM_UNAVAILABLE"
         logger.warning("Public search upstream failed: %s", code)

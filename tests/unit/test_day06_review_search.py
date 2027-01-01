@@ -44,6 +44,11 @@ def test_review_decision_is_explicit(text, action):
 
 @pytest.mark.parametrize("text,tool", [
     ("公开搜索 LangGraph 文档", "public_web_search"),
+    ("搜索一下今天有哪些新闻？", "public_web_search"),
+    ("搜索一下今天有哪些大事件？", "public_web_search"),
+    ("今天有什么值得关注的要闻？", "public_web_search"),
+    ("今天都发生了哪些值得关注的事？", "public_web_search"),
+    ("今天有什么新闻？", "public_web_search"),
     ("搜索开源项目 langgraph", "public_repository_search"),
     ("搜索百科 分布式计算", "public_encyclopedia_search"),
 ])
@@ -53,7 +58,63 @@ def test_search_explicit_intent(text, tool):
     assert parsed["slots"]["tool"] == tool
 
 
-@pytest.mark.parametrize("query", ["review-001", "quote-001", "密码 foo", "foo@example.com", "sk-abcxyz", "内部成本", "a\nb"])
+@pytest.mark.parametrize("text", ["怎样搜索今天的新闻？", "不用搜索今天的新闻", "查一下公司报销规定"])
+def test_ordinary_question_does_not_trigger_public_search(text):
+    assert search_slots(text) is None
+
+
+def test_search_uses_user_day_and_checks_time_zone_of_each_result():
+    from datetime import UTC, date, datetime
+    from packages.tooling.public_search import dated_results, resolve_search_day, user_timezone
+
+    now = datetime(2027, 1, 1, 17, tzinfo=UTC)
+    shanghai = user_timezone("Asia/Shanghai")
+    los_angeles = user_timezone("America/Los_Angeles")
+    day = resolve_search_day("今天的新闻", shanghai, now)
+    assert day == date(2027, 1, 2)
+    assert resolve_search_day("今天的新闻", los_angeles, now) == date(2027, 1, 1)
+    assert resolve_search_day("昨天的新闻", shanghai, now) == date(2027, 1, 1)
+    blocks = [
+        "Title: 当天\nURL: https://example.com/today\nPublished: 2027-01-01T16:40:00Z",
+        "Title: 昨天\nURL: https://example.com/old\nPublished: 2027-01-01T15:59:59Z",
+        "Title: 未来\nURL: https://example.com/future\nPublished: 2027-01-01T18:00:00Z",
+        "Title: 日期不详\nURL: https://example.com/undated\nPublished: 2027-01-02",
+        "Title: 假链接\nURL: javascript:alert\nPublished: 2027-01-01T16:40:00Z",
+    ]
+    assert dated_results(blocks, day, shanghai, now) == [
+        {"title": "当天", "url": "https://example.com/today", "published_at": "2027-01-02T00:40:00+08:00"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_todays_news_routes_without_model_and_blocks_private_search(monkeypatch):
+    from apps.admin_api.routers import studio
+
+    calls = []
+
+    async def mcp(user, agent, tool, arguments):
+        calls.append((agent, tool, arguments))
+        return {"provider": "Exa MCP", "results": [], **{k: arguments[k] for k in ("publication_date", "time_zone")}}
+
+    user = SimpleNamespace(permissions=["agent:invoke", "web:search"], tenant_id="test", roles=[], username="test", user_id="test")
+    monkeypatch.setattr(studio, "_studio_mcp", mcp)
+    parsed = await studio.detect_chat_intent("搜索一下今天有哪些新闻？", [], user)
+    assert parsed["intent"] == "web_search" and parsed["source"] == "rule"
+    reply, meta = await studio.answer_public_search_chat({**parsed, "time_zone": "Asia/Shanghai"}, user)
+    assert calls[0][:2] == ("public-research", "public_web_search")
+    assert calls[0][2]["time_zone"] == "Asia/Shanghai"
+    assert calls[0][2]["publication_date"] == meta["publication_date"]
+    assert "暂未找到" in reply
+
+    parsed = await studio.detect_chat_intent("搜索一下今天的公司内部新闻", [], user)
+    _, meta = await studio.answer_public_search_chat(parsed, user)
+    assert meta["need_scope"] and len(calls) == 1
+    user.permissions = ["agent:invoke"]
+    _, meta = await studio.answer_public_search_chat(parsed, user)
+    assert meta["allowed"] is False and len(calls) == 1
+
+
+@pytest.mark.parametrize("query", ["review-001", "quote-001", "密码 foo", "foo@example.com", "sk-abcxyz", "内部成本", "今天我们部门有哪些大事件", "a\nb"])
 def test_sensitive_external_queries_blocked(query):
     with pytest.raises(ValueError):
         validate_query(query)

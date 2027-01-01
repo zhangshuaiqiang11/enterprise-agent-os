@@ -4,6 +4,7 @@ import os
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing import Annotated
+from packages.security.workbench_gateway import workbench_api_key
 
 BINDING = "governed-composition-v1"
 PREFIX = "asset-"
@@ -20,7 +21,7 @@ def model_choices():
     if os.getenv("AGENT_MODEL_POLICIES", "{}") != "{}":
         from packages.governance.model_gateway import policies
         return list(policies())[:10]
-    if not (os.getenv("AGENT_LLM_BASE_URL") and os.getenv("AGENT_LLM_API_KEY")):
+    if not (os.getenv("AGENT_LLM_BASE_URL") and workbench_api_key()):
         return []
     value = os.getenv("GOVERNED_AGENT_MODELS") or os.getenv("AGENT_LLM_MODEL") or "agent-fast"
     return list(dict.fromkeys(v.strip() for v in value.split(",") if v.strip()))[:10]
