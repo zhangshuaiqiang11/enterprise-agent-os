@@ -26,6 +26,7 @@ export interface SandboxList {
   items: SandboxItem[]
   summary: Record<string, number>
   opensandbox: { reachable: boolean; live_count: number; error: string | null }
+  isolation?: { scope: string; summary: string }
 }
 
 export async function listSandboxes() {

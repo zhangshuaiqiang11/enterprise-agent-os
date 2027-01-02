@@ -11,6 +11,7 @@ from typing import Protocol
 
 from botocore.exceptions import ClientError
 
+from packages.runtime.data_dir import offline_objects_dir
 from packages.storage.client import create_storage_client
 from packages.storage.file_security import get_default_bucket
 
@@ -207,7 +208,7 @@ def get_object_store() -> ObjectStore:
                 backend = os.getenv("OBJECT_STORE_BACKEND", "minio")
                 if backend == "filesystem":
                     _default_store = FilesystemObjectStore(
-                        Path(os.getenv("LOCAL_OBJECT_STORE_DIR", "local_data/offline_objects")),
+                        Path(os.getenv("LOCAL_OBJECT_STORE_DIR") or str(offline_objects_dir())),
                         get_default_bucket(),
                     )
                 elif backend == "minio":

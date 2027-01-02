@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import io
 import json
 import logging
@@ -13,7 +12,6 @@ import tarfile
 import zipfile
 from datetime import timedelta
 from pathlib import PurePosixPath
-from uuid import uuid4
 
 import httpx
 from opensandbox import Sandbox
@@ -21,6 +19,7 @@ from opensandbox.models import WriteEntry
 from opensandbox.models.execd import RunCommandOpts
 from opensandbox.models.sandboxes import NetworkPolicy, NetworkRule
 
+from packages.sandbox.isolation import run_metadata
 from packages.sandbox.opensandbox_runtime import connection_config, sandbox_endpoint_url
 
 logger = logging.getLogger(__name__)
@@ -259,13 +258,12 @@ async def build_runtime_bundle(source_zip: bytes, run_id: str, user_id: str, ten
                 ],
             ),
             entrypoint=["sleep", str(BUILD_LIMIT_SECONDS)],
-            metadata={
-                "app": "enterprise-agent-os",
-                "component": "coding-build",
-                "run_id": run_id,
-                "tenant_scope": hashlib.sha256(tenant_id.encode()).hexdigest()[:16],
-                "owner_scope": hashlib.sha256(user_id.encode()).hexdigest()[:16],
-            },
+            metadata=run_metadata(
+                component="coding-build",
+                run_id=run_id,
+                tenant_id=tenant_id,
+                owner_id=user_id,
+            ),
         )
         from packages.sandbox.ledger import safe_created
         await safe_created(
@@ -373,13 +371,12 @@ async def start_runtime(bundle: bytes, run_id: str, user_id: str, tenant_id: str
             resource={"cpu": "1", "memory": "768Mi"},
             network_policy=NetworkPolicy(default_action="deny", egress=[]),
             entrypoint=["sleep", str(RUN_LIMIT_SECONDS)],
-            metadata={
-                "app": "enterprise-agent-os",
-                "component": "coding-preview",
-                "run_id": run_id,
-                "tenant_scope": hashlib.sha256(tenant_id.encode()).hexdigest()[:16],
-                "owner_scope": hashlib.sha256(user_id.encode()).hexdigest()[:16],
-            },
+            metadata=run_metadata(
+                component="coding-preview",
+                run_id=run_id,
+                tenant_id=tenant_id,
+                owner_id=user_id,
+            ),
         )
         from packages.sandbox.ledger import safe_created
         await safe_created(

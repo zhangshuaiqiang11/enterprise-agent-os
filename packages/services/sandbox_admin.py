@@ -22,6 +22,7 @@ from packages.database.models import (
 )
 from packages.sandbox import admin_runtime
 from packages.sandbox.admin_runtime import SandboxRuntimeError
+from packages.sandbox.isolation import ISOLATION_SCOPE, metadata_belongs_to_tenant, run_metadata
 from packages.sandbox.ledger import record_created, record_destroyed
 from packages.services.user_service import ACCOUNT_DISPLAY_NAMES, Principal
 
@@ -246,7 +247,7 @@ async def sync_live(db: AsyncSession, user: Principal) -> dict:
             if sandbox_id in known:
                 continue
             meta = live.get("metadata") or {}
-            if meta.get("tenant_id") != user.tenant_id:
+            if not metadata_belongs_to_tenant(meta, user.tenant_id):
                 continue
             db.add(
                 SandboxInstance(
@@ -272,7 +273,7 @@ async def sync_live(db: AsyncSession, user: Principal) -> dict:
         1
         for item in live_items
         if item["sandbox_id"] in tenant_ids
-        or (item.get("metadata") or {}).get("tenant_id") == user.tenant_id
+        or metadata_belongs_to_tenant(item.get("metadata"), user.tenant_id)
     )
     return {"live_error": live_error, "live_count": live_count}
 
@@ -315,6 +316,10 @@ async def list_instances(db: AsyncSession, user: Principal) -> dict:
                 if row.sandbox_id and not row.orphan and row.status in {"running", "paused", "pending"}
             ),
             "error": sync["live_error"],
+        },
+        "isolation": {
+            "scope": ISOLATION_SCOPE,
+            "summary": "一次运行一台沙箱。租户和账号只决定谁能看，不共用沙箱。",
         },
     }
 
@@ -471,6 +476,7 @@ async def create_debug_instance(db: AsyncSession, user: Principal, body: dict) -
     cpu = body.get("cpu") or "1"
     memory = body.get("memory") or "512Mi"
     name = (body.get("name") or "调试沙箱").strip()[:128]
+    run_id = uuid4().hex
     try:
         sandbox_id = await admin_runtime.create_debug(
             image=image,
@@ -479,8 +485,13 @@ async def create_debug_instance(db: AsyncSession, user: Principal, body: dict) -
             memory=memory,
             entrypoint=["sleep", str(ttl)],
             metadata={
-                "app": "enterprise-agent-os",
-                "component": "sandbox-admin",
+                **run_metadata(
+                    component="sandbox-admin",
+                    run_id=run_id,
+                    tenant_id=user.tenant_id,
+                    owner_id=user.user_id,
+                ),
+                # 台账同步仍用明文租户号和用户号；它们本身是 ASCII。
                 "tenant_id": user.tenant_id,
                 "owner_id": user.user_id,
             },
@@ -499,7 +510,8 @@ async def create_debug_instance(db: AsyncSession, user: Principal, body: dict) -
         cpu=cpu,
         memory=memory,
         ttl_seconds=ttl,
-        metadata={"component": "sandbox-admin"},
+        source_ref=run_id,
+        metadata={"component": "sandbox-admin", "isolation": ISOLATION_SCOPE, "run_id": run_id},
     )
     await _event(db, user, "create", "allow", instance_id, sandbox_id=sandbox_id)
     await db.commit()

@@ -7,8 +7,16 @@ from packages.sandbox.opensandbox_runtime import connection_config
 
 
 def audit_tags(namespace, run_id, task_id):
-    return {"app": "enterprise-agent-os", "lesson": "day05-06", "namespace": namespace,
-            "run_id": run_id, "task_id": task_id}
+    """一次审计尝试对应一台沙箱。回收时按同一组运行标签找回。"""
+    return {
+        "app": "enterprise-agent-os",
+        "component": "audit",
+        "isolation": "run",
+        "lesson": "day05-06",
+        "namespace": namespace,
+        "run_id": run_id,
+        "task_id": task_id,
+    }
 
 
 async def matching_ids(manager, tags):

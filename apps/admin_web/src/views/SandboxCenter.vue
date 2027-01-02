@@ -212,6 +212,7 @@ onMounted(() => { void refresh() })
       </article>
       <article class="panel sandbox-panel"><h2>当前后端</h2>
         <p class="sandbox-note">Docker 隔离。单台最长 600 秒。空闲自动暂停需要 fast-sandbox，当前未启用。</p>
+        <p class="sandbox-note">{{ data?.isolation?.summary || '一次运行一台沙箱。租户和账号只决定谁能看，不共用沙箱。' }}</p>
         <p class="sandbox-note">OpenSandbox {{ data?.opensandbox.reachable ? '可达' : '暂不可达' }}，现场 {{ data?.opensandbox.live_count ?? 0 }} 台。</p>
       </article>
     </section>

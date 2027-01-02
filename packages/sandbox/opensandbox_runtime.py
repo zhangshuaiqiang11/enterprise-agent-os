@@ -19,6 +19,8 @@ from opensandbox.models.sandboxes import NetworkPolicy, SandboxEndpoint
 from opensandbox.models import WriteEntry
 from opensandbox.models.execd import RunCommandOpts
 
+from packages.sandbox.isolation import run_metadata
+
 Emit = Callable[..., Awaitable[None]]
 
 IMAGE = "python:3.12-slim"
@@ -245,11 +247,23 @@ async def run_attachment_audit(
                 resource={"cpu": "1", "memory": "512Mi"},
                 entrypoint=["sleep", "600"],
                 network_policy=NetworkPolicy(default_action="deny", egress=[]),
-                metadata=tags or {
-                    "app": "enterprise-agent-os",
-                    "lesson": "day05-03",
-                    "run_id": run_id,
-                },
+                metadata=tags or (
+                    run_metadata(
+                        component="audit",
+                        run_id=run_id,
+                        tenant_id=tenant_id,
+                        owner_id=owner_id,
+                        extra={"lesson": "day05-03"},
+                    )
+                    if tenant_id and owner_id
+                    else {
+                        "app": "enterprise-agent-os",
+                        "component": "audit",
+                        "isolation": "run",
+                        "lesson": "day05-03",
+                        "run_id": run_id,
+                    }
+                ),
             ),
             timeout=150,
         )

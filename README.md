@@ -149,7 +149,7 @@ CI 在 `.github/workflows/day06-regression.yml` 执行单元/组件、独立 Pos
 - [Day06-01 报价评测与观测](docs/day06_01_quote_evaluation.md)
 - [部门 Agent 与业务单](docs/day06_department_agents.md)
 
-本地实验的报告和语料保存在 Git 忽略的 `local_data/experiments/`。参考实现、真实组件、真实模型和真实平台结果分开记账。发布需要完整独立留出数据、真实安全/压力/故障测试和业务验收，不允许用离线满分或小样本代替。
+本地实验的报告和语料默认写到仓库外数据目录，可用 `AGENT_OS_DATA_DIR` 指定。旧文件仍可能留在 Git 忽略的 `local_data/`。参考实现、真实组件、真实模型和真实平台结果分开记账。发布需要完整独立留出数据、真实安全/压力/故障测试和业务验收，不允许用离线满分或小样本代替。
 
 ## 能力目录与聊天执行
 
@@ -194,7 +194,7 @@ docker compose up -d --pull never --no-build postgres redis runtime-postgres nac
 PATH="$HOME/.nvm/versions/node/v22.22.1/bin:$PATH" AGENT_OS_OFFLINE=1 UV_OFFLINE=1 ./scripts/dev.sh start
 ```
 
-`AGENT_OS_OFFLINE=1` 会跳过缺失的 MinIO 镜像和 OpenSandbox 下载，文件对象改存到 `local_data/offline_objects/`，数据库元数据与租户鉴权仍走 PostgreSQL。需要本机已有 Python 和前端依赖。在线运行不设置该变量时仍使用 MinIO。演示账号密码沿用本地 `.env` 中的 `LAB_*_PASSWORD`，不会由恢复脚本重置。
+`AGENT_OS_OFFLINE=1` 会跳过缺失的 MinIO 镜像和 OpenSandbox 下载，文件对象改存到仓库外数据目录的 `offline_objects/`，数据库元数据与租户鉴权仍走 PostgreSQL。需要本机已有 Python 和前端依赖。在线运行不设置该变量时仍使用 MinIO。演示账号密码沿用本地 `.env` 中的 `LAB_*_PASSWORD`，不会由恢复脚本重置。
 
 ## 知识库管理与 RAG
 
@@ -246,7 +246,7 @@ PATH="$HOME/.nvm/versions/node/v22.22.1/bin:$PATH" AGENT_OS_OFFLINE=1 UV_OFFLINE
 
 ## 沙箱管理
 
-左侧「沙箱管理」查看审计、Coding 构建、预览和调试实例。列表按当前账号的角色权限、租户和按人授权过滤。详情页可看文件、指标、网络策略，所有者或被授权人可回收、续期、授权。到期实例由后台扫描销毁。调试沙箱创建时启用凭据代理，才能注入凭据。说明见 [沙箱管理](docs/sandbox_admin.md)。迁移版本 `d07010000003`。
+左侧「沙箱管理」查看审计、Coding 构建、预览和调试实例。沙箱按一次运行隔离，不按人或会话共用。列表按当前账号的角色权限、租户和按人授权过滤。详情页可看文件、指标、网络策略，所有者或被授权人可回收、续期、授权。到期实例由后台扫描销毁。调试沙箱创建时启用凭据代理，才能注入凭据。说明见 [沙箱管理](docs/sandbox_admin.md)。迁移版本 `d07010000003`。
 
 ## 平台治理工作台
 

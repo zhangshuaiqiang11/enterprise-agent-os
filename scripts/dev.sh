@@ -9,7 +9,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT"
 
-RUN_DIR="$ROOT/local_data/run"
+# 运行日志放到仓库外，避免生成物把项目目录撑大。
+if [ -n "${AGENT_OS_DATA_DIR:-}" ]; then
+  DATA_DIR="$AGENT_OS_DATA_DIR"
+elif [ -n "$(sed -n 's/^AGENT_OS_DATA_DIR=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'\r")" ]; then
+  DATA_DIR="$(sed -n 's/^AGENT_OS_DATA_DIR=//p' .env | tail -n 1 | tr -d "\"'\r")"
+elif [ "$(uname -s)" = "Darwin" ]; then
+  DATA_DIR="$HOME/Library/Application Support/enterprise-agent-os"
+else
+  DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/enterprise-agent-os"
+fi
+RUN_DIR="$DATA_DIR/run"
 SERVICES="opensandbox worker aegra patent_agent mcp day04_07 admin_api preview_api admin_web"
 TIMEOUT="${START_TIMEOUT:-90}"
 
@@ -183,6 +193,10 @@ start() {
   local name failed=0
   mkdir -p "$RUN_DIR"
   chmod 700 "$RUN_DIR"
+  # 首次切换时把旧 local_data 复制到仓库外；不删除原目录。
+  if [ -d "$ROOT/local_data" ] && [ ! -f "$DATA_DIR/.relocated-from-repo" ]; then
+    PYTHONPATH="$ROOT" "$ROOT/.venv/bin/python" "$ROOT/scripts/relocate_runtime_data.py" >/dev/null
+  fi
 
   docker info >/dev/null 2>&1 || { echo "Docker 没有运行，请先打开 Docker Desktop" >&2; exit 1; }
   if [ "${AGENT_OS_OFFLINE:-0}" = "1" ]; then
