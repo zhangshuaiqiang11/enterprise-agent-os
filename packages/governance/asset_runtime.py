@@ -14,6 +14,7 @@ from packages.services.user_service import UserService
 from packages.services.quote_service import QuoteService
 from packages.security.workbench_gateway import workbench_api_key
 from packages.governance.model_usage import record_model_usage
+from packages.governance.model_limits import deepseek_options
 
 
 async def fresh(user):
@@ -162,6 +163,7 @@ async def run_nodes(user,text,nodes,definition=None,digest=None,request_id="unkn
             from urllib.parse import urlsplit
             url = os.environ["AGENT_LLM_BASE_URL"].rstrip("/")
             call_started = time.perf_counter()
+            messages = [{"role":"system","content":system}, {"role":"user","content":text}]
             with progress_step("model","调用受控模型"):
                 # OpenAI-compatible gateway, with no system proxy for local traffic.
                 # Do not forward gateway response bodies or credentials on error.
@@ -169,9 +171,8 @@ async def run_nodes(user,text,nodes,definition=None,digest=None,request_id="unkn
                         trust_env=urlsplit(url).hostname not in {"127.0.0.1","localhost","::1"}) as client:
                     response = await client.post(url+"/chat/completions",
                         headers={"Authorization":"Bearer "+workbench_api_key(url)},
-                        json={"model":definition.model,"messages":[
-                            {"role":"system","content":system},
-                            {"role":"user","content":text}],"max_tokens":definition.max_tokens})
+                        json={"model":definition.model, "messages":messages,
+                              **deepseek_options(definition.model, messages, requested=definition.max_tokens)})
                     if not response.is_success:
                         logging.getLogger(__name__).warning("governed_model_gateway_http status=%s",response.status_code)
                         raise HTTPException(503,"模型网关拒绝请求或暂不可用")
@@ -354,7 +355,7 @@ async def run_custom_skill(user, text, instructions):
     """Run a trusted prompt skill without tools or access to business resources."""
     from packages.governance import model_gateway
     if os.getenv("AGENT_MODEL_POLICIES", "{}") != "{}":
-        return (await model_gateway.generate(user, text, system=instructions, max_tokens=2048,
+        return (await model_gateway.generate(user, text, system=instructions,
                                              stage="custom_skill"))["answer"]
     from packages.governance.asset_contract import model_choices
     from packages.orchestration.intent import MODEL_FAILURE_TEXT, _model_admitted, model_failure_code
@@ -367,13 +368,14 @@ async def run_custom_skill(user, text, instructions):
     try:
         from urllib.parse import urlsplit
         base = os.environ["AGENT_LLM_BASE_URL"].rstrip("/")
+        messages = [{"role":"system","content":instructions}, {"role":"user","content":text}]
         async with httpx.AsyncClient(timeout=30, follow_redirects=False,
                 trust_env=urlsplit(base).hostname not in {"localhost","127.0.0.1","::1"}) as client:
             result = await model_gateway.bounded_json(client, "POST",
                 os.environ["AGENT_LLM_BASE_URL"].rstrip("/") + "/chat/completions",
                 headers={"Authorization":"Bearer " + workbench_api_key(base)},
-                json={"model":models[0],"messages":[{"role":"system","content":instructions},
-                      {"role":"user","content":text}],"max_tokens":768})
+                max_response_bytes=8 * 1024 * 1024,
+                json={"model":models[0], "messages":messages, **deepseek_options(models[0], messages)})
         answer = result["choices"][0]["message"]["content"]
         if not isinstance(answer, str) or not answer.strip():
             raise ValueError()

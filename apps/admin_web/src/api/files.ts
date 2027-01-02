@@ -173,6 +173,13 @@ export async function previewOfficeApi(fileId: string, version?: number) {
   return data
 }
 
+export async function previewGeneratedWebApi(fileId: string, version: number) {
+  const { data } = await http.get<{ title: string; html: string }>(
+    `/files/${encodeURIComponent(fileId)}/web-preview`, { params: { version } },
+  )
+  return data
+}
+
 export async function bindFileToTaskApi(payload: {
   run_id: string
   file_id: string

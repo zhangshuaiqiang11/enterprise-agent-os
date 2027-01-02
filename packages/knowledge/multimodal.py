@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from contextlib import contextmanager
 from contextvars import ContextVar
+from packages.governance.model_limits import deepseek_options, is_deepseek
 
 MAX_IMAGE = 5 * 1024 * 1024
 MAX_IMAGES = 20
@@ -59,9 +60,11 @@ def complete(model, content):
     if not url or not key:
         raise ValueError("模型网关尚未配置")
     try:
+        messages = [{"role": "user", "content": content}]
+        options = deepseek_options(model, messages) if is_deepseek(model) else {"max_tokens": 1800}
         with OpenAI(base_url=url, api_key=key, timeout=45, max_retries=0) as client:
             result = client.chat.completions.create(
-                model=model, messages=[{"role": "user", "content": content}], max_tokens=1800,
+                model=model, messages=messages, **options,
             )
         return (result.choices[0].message.content or "").strip()
     except Exception:

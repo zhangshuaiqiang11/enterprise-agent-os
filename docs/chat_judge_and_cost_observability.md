@@ -45,3 +45,12 @@ uv run --env-file .env alembic check
 uv run --env-file .env pytest tests/integration/test_cost_observability.py -q
 ```
 
+## DeepSeek 输出、推理与聊天上下文
+
+DeepSeek Flash 的模型窗口为 1,048,576 Token，单次输出上限为 393,216 Token。项目统一使用这个输出上限作为模型能力值。工作台会按 `AGENT_DEEPSEEK_REQUEST_TOKENS` 扣除保守估计的输入后发送实际 `max_tokens`，本地默认 20,000，对应当前 LiteLLM 应用密钥的 TPM。受治理的调用再由 Redis 原子核对模型和租户金额额度。已有已发布 Agent 配置、评测夹具和入职工作流的总预算继续生效。
+
+- `AGENT_DEEPSEEK_REASONING` 控制普通回答和开放式生成，默认 `high`。可设 `none`、`low`、`high` 或 `max`。推理用量计入输出 Token，原始推理文本不进入界面或会话历史。
+- `AGENT_DEEPSEEK_STRUCTURED_REASONING` 控制意图、标题、摘要及结构化规划等调用，默认 `none`。可按需开启推理，任务仍保留原有结果校验。
+- 普通聊天在长历史时保留近轮原话并压缩较早历史。默认在旧段足够长时用模型提炼事实。设置 `AGENT_CHAT_MODEL_COMPACTION=0` 时使用确定性摘录，摘要模型不可用时也会走摘录。压缩只作用于本次模型提示。原始聊天记录、路由所需的可信业务状态和权限核验继续使用服务端原数据。
+- 成本观测把摘要模型用量单列为「上下文压缩」。工作台流式返回还记录有效输出上限、推理档位和压缩前后的保守输入估计。估计值用于预算与诊断，供应商返回的 Token 用量用于费用统计。
+

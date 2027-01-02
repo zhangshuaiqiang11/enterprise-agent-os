@@ -310,6 +310,47 @@ async def download_file_content(
     )
 
 
+@router.get("/{file_id}/web-preview")
+async def preview_generated_web(
+    file_id: str, version: int = Query(ge=1),
+    user: Principal = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    from asyncio import to_thread
+    from fastapi.responses import JSONResponse
+    from packages.orchestration.static_web import (
+        ARTIFACT_KIND, MAX_ARTIFACT_BYTES, PROJECT, StaticPage, render_page,
+    )
+
+    try:
+        handle = await _service(db).open_download(user, file_id, version)
+    except FileServiceError as exc:
+        _raise_http(exc)
+    if (handle.file.project_id != PROJECT
+            or (handle.version.metadata_json or {}).get("artifact_kind") != ARTIFACT_KIND):
+        raise HTTPException(404, "网页不存在或不可访问。")
+    if handle.version.size_bytes > MAX_ARTIFACT_BYTES:
+        raise HTTPException(413, "网页超过预览大小限制。")
+
+    def read():
+        import hashlib
+
+        data = bytearray()
+        for chunk in handle.chunks:
+            data.extend(chunk)
+            if len(data) > MAX_ARTIFACT_BYTES:
+                raise ValueError("artifact too large")
+        if hashlib.sha256(data).hexdigest() != handle.version.sha256:
+            raise ValueError("artifact digest mismatch")
+        page = StaticPage.model_validate_json(data)
+        return {"title": page.title, "html": render_page(page)}
+
+    try:
+        result = await to_thread(read)
+    except ValueError:
+        raise HTTPException(422, "网页文件未通过完整性检查。") from None
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/bindings", status_code=201)
 async def bind_file_to_task(
     body: BindBody,

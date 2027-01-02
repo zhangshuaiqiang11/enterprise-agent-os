@@ -166,6 +166,7 @@ WORDS = {
 }
 
 from .onboarding import JOBS
+from packages.governance.model_limits import request_output_limit, reasoning_options
 
 ROLES = tuple(sorted(JOBS, key=len, reverse=True))
 
@@ -519,13 +520,7 @@ async def ask(
     # 2. 计算当前允许的最大输出额度
     # =============================================
 
-    cap = min(
-        700,
-        max(
-            0,
-            tokens["limit"] - estimate,
-        ),
-    )
+    cap = request_output_limit(max(0, tokens["limit"] - estimate), estimate)
 
     tokens.update(
         estimate=estimate,
@@ -572,6 +567,7 @@ async def ask(
         temperature=0,
         max_tokens=cap,
         messages=messages,
+        **reasoning_options(structured=True),
     )
 
     # =============================================

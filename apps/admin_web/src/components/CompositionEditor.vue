@@ -8,7 +8,7 @@ const props = defineProps<{ id: string; open: boolean }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 const defaults = (): CompositionDefinition => ({
   name:'', description:'', tools:[], skills:[], knowledge_ids:[], connector_ids:[], custom_skill_ids:[], user_ids:[], role_codes:[],
-  model:null, prompt:'', max_tokens:768, concurrency:2,
+  model:null, prompt:'', max_tokens:393216, concurrency:2,
 })
 const detail = ref<CompositionDetail>()
 const options = ref<CompositionOptions>()
@@ -164,7 +164,7 @@ async function release(kind:ReleaseAction) {
                 </el-select>
               </el-form-item>
               <el-form-item label="模型"><el-select v-model="form.model" placeholder="服务端允许的模型"><el-option v-for="m in options.models" :key="m" :value="m" :label="m" /></el-select></el-form-item>
-              <el-form-item label="输出 Token 上限"><el-input-number v-model="form.max_tokens" :min="128" :max="2048" /></el-form-item>
+              <el-form-item label="输出 Token 上限"><el-input-number v-model="form.max_tokens" :min="128" :max="393216" /></el-form-item>
             </div>
             <el-form-item label="系统 Prompt"><el-input v-model="form.prompt" type="textarea" :rows="5" maxlength="4000" show-word-limit /></el-form-item>
           </template>

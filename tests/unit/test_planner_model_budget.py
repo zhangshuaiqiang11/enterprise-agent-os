@@ -19,7 +19,7 @@ async def test_subagent_allows_reasoning_tokens_within_budget():
     audit = {"tokens": {"limit": 5000}}
     result = await ask(client, Choice, "选择目录项", {"options": ["standard"]}, audit)
     assert result.key == "standard"
-    assert calls[0]["max_tokens"] == 700
+    assert calls[0]["max_tokens"] == 5000 - audit["tokens"]["estimate"]
     assert calls[0]["max_tokens"] + audit["tokens"]["estimate"] <= 5000
 
 

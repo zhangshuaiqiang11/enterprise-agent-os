@@ -16,6 +16,7 @@ from langgraph.graph import (
 from packages.registry.nacos import NacosConfigClient
 from packages.registry.schemas import AgentSpec
 from opentelemetry import trace
+from packages.governance.model_limits import deepseek_options
 
 load_dotenv()
 
@@ -74,21 +75,21 @@ async def load_spec(state: AgentState):
 async def call_model(state: AgentState):
 
     spec = AgentSpec.model_validate(state["agent_spec"])
+    messages = [SystemMessage(content=spec.prompt.system), *state["messages"]]
 
     model = ChatOpenAI(
         model=spec.model.name,
         base_url=os.environ["AGENT_LLM_BASE_URL"],
         api_key=os.environ["AGENT_LLM_API_KEY"],
         temperature=spec.model.temperature,
-        max_tokens=spec.model.max_tokens,
+        **deepseek_options(
+            spec.model.name,
+            [{"content": str(message.content)} for message in messages],
+            requested=spec.model.max_tokens,
+        ),
         timeout=spec.runtime.timeout_seconds,
         max_retries=0,
     )
-
-    messages = [
-        SystemMessage(content=spec.prompt.system),
-        *state["messages"],
-    ]
 
     response = await model.ainvoke(messages)
 

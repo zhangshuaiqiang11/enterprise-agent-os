@@ -16,6 +16,7 @@ from fastapi import (
 )
 
 from pydantic import BaseModel, ConfigDict, Field
+from packages.governance.model_limits import deepseek_options
 
 load_dotenv()
 
@@ -117,6 +118,8 @@ async def create_plan(
 
     try:
 
+        messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": body.topic}]
         response = await client.post(
             f"{MODEL_BASE_URL}/chat/completions",
             headers={
@@ -125,17 +128,8 @@ async def create_plan(
             json={
                 "model": "agent-fast",
                 "temperature": 0.2,
-                "max_tokens": 4096,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": SYSTEM_PROMPT,
-                    },
-                    {
-                        "role": "user",
-                        "content": body.topic,
-                    },
-                ],
+                "messages": messages,
+                **deepseek_options("agent-fast", messages),
             },
         )
 

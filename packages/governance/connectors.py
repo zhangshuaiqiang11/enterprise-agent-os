@@ -130,13 +130,13 @@ async def mcp_client(p, user=None):
                 yield session
 
 
-async def bounded_json(http, method, url, **kwargs):
+async def bounded_json(http, method, url, *, max_response_bytes=256000, **kwargs):
     async with http.stream(method, url, **kwargs) as response:
         response.raise_for_status()
         data = bytearray()
         async for part in response.aiter_bytes():
             data.extend(part)
-            if len(data) > 256000:
+            if len(data) > max_response_bytes:
                 raise ValueError("response too large")
         return json.loads(data)
 

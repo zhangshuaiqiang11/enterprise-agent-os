@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import time
-import time
 from typing import Literal
 import httpx
 import redis.asyncio as redis
@@ -13,6 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from packages.governance.connectors import bounded_json
 from packages.security.workbench_gateway import workbench_api_key
 from packages.governance.model_usage import record_model_usage
+from packages.governance.model_limits import (
+    DEEPSEEK_MAX_OUTPUT_TOKENS, is_deepseek, reasoning_options, request_output_limit,
+)
 
 
 class ModelPolicy(BaseModel):
@@ -36,22 +38,27 @@ def policies():
         raise HTTPException(503, "模型策略配置无效") from None
 
 
-# Reserve requests and daily estimated spend atomically. Keys share a Redis Cluster slot.
+# Fit to remaining budgets and reserve atomically. Keys share a Redis Cluster slot.
 RESERVE = """
-for i=1,4 do
-  local n=tonumber(redis.call('GET',KEYS[i]) or '0')
-  local add=1
-  if i>2 then add=tonumber(ARGV[3]) end
-  local limit=tonumber(ARGV[i==1 and 1 or i==2 and 2 or i==3 and 4 or 5])
-  if n+add > limit then return 0 end
+local function used(i) return tonumber(redis.call('GET',KEYS[i]) or '0') end
+if used(1) >= tonumber(ARGV[1]) or used(2) >= tonumber(ARGV[2]) then
+  return {0, 0}
 end
+local money = math.min(tonumber(ARGV[3]) - used(3), tonumber(ARGV[4]) - used(4))
+local input_price = tonumber(ARGV[5])
+local output_rate = tonumber(ARGV[6])
+local output = tonumber(ARGV[7])
+if money < 0 or input_price > money * 1000000 then return {0, 0} end
+if output_rate > 0 then
+  output = math.min(output, math.floor((money * 1000000 - input_price) / output_rate))
+end
+if output < 64 then return {0, 0} end
+local estimate = math.ceil((input_price + output * output_rate) / 1000000)
 for i=1,4 do
-  local add=1
-  if i>2 then add=tonumber(ARGV[3]) end
-  redis.call('INCRBY',KEYS[i],add)
+  redis.call('INCRBY',KEYS[i],i<=2 and 1 or estimate)
   redis.call('EXPIRE',KEYS[i],i<=2 and 120 or 172800)
 end
-return 1
+return {output, estimate}
 """
 
 
@@ -100,7 +107,8 @@ def validate_content(text, images):
             raise HTTPException(422, "图片编码无效") from None
 
 
-async def generate(user, text, images=(), alias=None, max_tokens=512, system=None, stage="governed_model"):
+async def generate(user, text, images=(), alias=None, max_tokens=DEEPSEEK_MAX_OUTPUT_TOKENS, system=None,
+                   stage="governed_model", *, direct_json=False, structured=False):
     from packages.orchestration.intent import MODEL_FAILURE_TEXT, model_failure_code
 
     if "agent:invoke" not in user.permissions:
@@ -108,7 +116,7 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
     validate_content(text, images)
     if system is not None and len(system.encode()) > 16000:
         raise HTTPException(422, "系统提示过长")
-    if not 64 <= max_tokens <= 2048:
+    if not 64 <= max_tokens <= DEEPSEEK_MAX_OUTPUT_TOKENS:
         raise HTTPException(422, "输出长度无效")
     required = {"text", *({"image"} if images else set())}
     configured = policies()
@@ -130,18 +138,34 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
                 prefix = key_prefix(user.tenant_id, name)
                 if await client.exists(prefix + ":open"):
                     continue
-                estimate = cost(policy, len(text.encode()) + len((system or "").encode()) + 256 + len(images)*policy.image_token_reserve, max_tokens)
+                input_estimate = len(text.encode()) + len((system or "").encode()) + 256 + len(images)*policy.image_token_reserve
+                deepseek = is_deepseek(policy.model)
+                desired = request_output_limit(max_tokens, input_estimate) if deepseek else min(max_tokens, 2048)
                 now = int(time.time())
                 minute, day = prefix + ":m:" + str(now//60), prefix + ":d:" + str(now//86400)
                 root = tenant_prefix(user.tenant_id)
                 tenant_minute, tenant_day = root + ":m:" + str(now//60), root + ":d:" + str(now//86400)
                 tenant_rpm, tenant_daily = tenant_limits(user.tenant_id, configured)
-                if not await client.eval(RESERVE, 4, tenant_minute, minute, tenant_day, day,
-                                         tenant_rpm, policy.rpm, estimate, tenant_daily, policy.daily_micro_usd):
+                effective, estimate = await client.eval(
+                    RESERVE, 4, tenant_minute, minute, tenant_day, day,
+                    tenant_rpm, policy.rpm, tenant_daily, policy.daily_micro_usd,
+                    input_estimate * policy.input_micro_usd_per_million,
+                    policy.output_micro_usd_per_million, desired,
+                )
+                if not effective:
                     continue
                 attempts += 1
                 content = [{"type": "text", "text": text}] + [
                     {"type": "image_url", "image_url": {"url": image}} for image in images]
+                messages = ([{"role": "system", "content": system}] if system else []) + [
+                    {"role": "user", "content": content}]
+                parameters = {"model": policy.model, "messages": messages, "max_tokens": effective}
+                if deepseek:
+                    parameters.update(reasoning_options(structured=structured or direct_json))
+                if direct_json:
+                    parameters["response_format"] = {"type": "json_object"}
+                    if deepseek and parameters["reasoning_effort"] == "none":
+                        parameters["extra_body"] = {"thinking": {"type": "disabled"}}
                 response_code = None
                 call_started = time.perf_counter()
                 try:
@@ -151,8 +175,7 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
                             trust_env=urlsplit(base).hostname not in {"localhost","127.0.0.1","::1"}) as http:
                             result = await bounded_json(http, "POST", base.rstrip("/") + "/chat/completions",
                                 headers={"Authorization": "Bearer " + token},
-                                json={"model": policy.model, "messages": ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": content}],
-                                      "max_tokens": max_tokens})
+                                max_response_bytes=8 * 1024 * 1024, json=parameters)
                     choice = result["choices"][0]
                     answer = choice["message"]["content"]
                     if choice.get("finish_reason") == "length":
@@ -189,6 +212,7 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
                 record_model_usage(stage=stage, model=policy.model, price_alias=name, usage=usage,
                                    elapsed_ms=(time.perf_counter() - call_started) * 1000)
                 return {"answer": answer, "model": name, "estimated_micro_usd": estimate,
+                        "effective_max_tokens": effective,
                         "actual_micro_usd": actual, "usage": {k:v for k,v in usage.items()
                         if k in {"prompt_tokens","completion_tokens","total_tokens"} and type(v) is int}}
     except HTTPException:

@@ -11,6 +11,7 @@ from packages.orchestration.intent import (
 )
 from packages.orchestration.internal_knowledge import corrected_query, person_followup
 from packages.orchestration.source_plan import SourcePlan, database_requested, named_subject, plan_sources
+from packages.orchestration.static_web import requested as static_web_requested
 from packages.tooling.public_search_intent import explicit_search_slots, search_slots
 
 
@@ -216,6 +217,8 @@ async def route_chat(text, history, user, user_context):
             subject = _person_context(history) if person_followup(original) else named_subject(original)
             return _planned_route(raw, SourcePlan("knowledge", "沿用原问题，仅检索授权知识库", original,
                                                   subject))
+    if static_web_requested(raw):
+        return _governed(raw, "auto_capability", {"kind": "static_web_page"})
     decision = plan_sources(raw)
     if decision and decision.kind == "knowledge" and not decision.subject and "知识库" in raw:
         selection = await select_capability(user, raw)

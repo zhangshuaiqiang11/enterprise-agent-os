@@ -4,6 +4,7 @@ import hashlib
 from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
+from packages.governance.model_limits import DEEPSEEK_MAX_OUTPUT_TOKENS
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from packages.database.session import get_db
@@ -63,7 +64,7 @@ class Arena(Body):
     images: list[str] = Field(default_factory=list, max_length=3)
     models: list[str] = Field(min_length=2, max_length=4)
     expected: list[str] = Field(default_factory=list, max_length=10)
-    max_tokens: int = Field(default=512, ge=64, le=2048)
+    max_tokens: int = Field(default=DEEPSEEK_MAX_OUTPUT_TOKENS, ge=64, le=DEEPSEEK_MAX_OUTPUT_TOKENS)
     capture_fixture: bool = False
 
 

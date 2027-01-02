@@ -1,6 +1,7 @@
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from packages.governance.model_limits import DEEPSEEK_MAX_OUTPUT_TOKENS
 
 
 class StrictModel(BaseModel):
@@ -11,7 +12,7 @@ class ModelConfig(StrictModel):
 
     name: str
     temperature: float = Field(ge=0, le=2)
-    max_tokens: int = Field(gt=0, le=8192)
+    max_tokens: int = Field(gt=0, le=DEEPSEEK_MAX_OUTPUT_TOKENS)
 
 
 class PromptConfig(StrictModel):

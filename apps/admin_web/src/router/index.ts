@@ -43,6 +43,10 @@ import {
             component: () => import('../views/QuoteAnalysis.vue'),
           },
           {
+            path: 'studio/web/:fileId/:version',
+            component: () => import('../views/GeneratedWebPreview.vue'),
+          },
+          {
             path: 'files',
             component: () =>
               import('../views/FileCenter.vue'),

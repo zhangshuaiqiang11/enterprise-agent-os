@@ -11,6 +11,7 @@ from .schemas import (
     AgentResult,
     ExecutionMetrics,
 )
+from packages.governance.model_limits import deepseek_options
 
 SYSTEM_PROMPT = """
 你是企业知识产权平台的客户报价查询助手。
@@ -68,20 +69,11 @@ class QuoteHarness:
 
         metrics.llm_calls += 1
 
+        messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": question}]
         response = await self.llm.chat.completions.create(
-            model=self.model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": SYSTEM_PROMPT,
-                },
-                {
-                    "role": "user",
-                    "content": question,
-                },
-            ],
-            temperature=0,
-            max_tokens=150,
+            model=self.model, messages=messages, temperature=0,
+            **deepseek_options(self.model, messages, structured=True),
         )
 
         if response.usage:

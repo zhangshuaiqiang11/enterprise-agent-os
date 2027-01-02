@@ -2159,7 +2159,7 @@ class IntentBody(BaseModel):
 async def detect_chat_intent(text, history, user):
     from packages.orchestration.chat_routing import route_chat
 
-    return await route_chat(text, history, user, chat_user(user))
+    return await route_chat(text, history[-24:], user, chat_user(user))
 
 
 @router.post("/intent")
@@ -2671,6 +2671,10 @@ async def answer_governed_chat(parsed,user,request):
     text=parsed["raw_text"]
     import re
     if selected := parsed.get("capability_selection"):
+        if selected["kind"] == "static_web_page":
+            from packages.orchestration.static_web import generate_page
+
+            return await generate_page(user, text)
         if selected["kind"] == "source_plan":
             from packages.orchestration.source_execution import execute_source_plan
 
@@ -2788,7 +2792,7 @@ async def chat_history(body: IntentBody, user):
             raise HTTPException(404, "对话记录不存在")
         ensure_chat_compatible(existing.doc)
         await reauthorize_chat_results(db, user, existing.doc)
-        return studio_run_history(existing.doc)
+        return studio_run_history(existing.doc, max_turns=None)
 
 
 async def attach_review_confirmation(body, user, parsed):
@@ -2997,8 +3001,8 @@ def _live_assistant_text(doc: dict) -> str:
     return ""
 
 
-def studio_run_history(doc: dict) -> list[dict[str, str]]:
-    history = extract_chat_history(doc.get("events") or [])
+def studio_run_history(doc: dict, max_turns: int | None = 12) -> list[dict[str, str]]:
+    history = extract_chat_history(doc.get("events") or [], max_turns=max_turns)
     if history or doc.get("mode") == "chat":
         return history
     if str(doc.get("name","")).startswith("asset-"):

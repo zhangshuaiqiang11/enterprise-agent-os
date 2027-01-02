@@ -3,6 +3,7 @@ from hashlib import sha256
 import os
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from packages.governance.model_limits import DEEPSEEK_MAX_OUTPUT_TOKENS
 from typing import Annotated
 from packages.security.workbench_gateway import workbench_api_key
 
@@ -43,7 +44,7 @@ class Definition(Strict):
     role_codes: list[ID] = Field(default_factory=list, max_length=30)
     model: str | None = Field(default=None, max_length=100)
     prompt: str = Field(default="", max_length=4000)
-    max_tokens: int = Field(default=768, ge=128, le=2048)
+    max_tokens: int = Field(default=DEEPSEEK_MAX_OUTPUT_TOKENS, ge=128, le=DEEPSEEK_MAX_OUTPUT_TOKENS)
     concurrency: int = Field(default=2, ge=1, le=4)
 
     @model_validator(mode="after")

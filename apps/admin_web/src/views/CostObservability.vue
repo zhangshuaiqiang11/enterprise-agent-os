@@ -20,6 +20,8 @@ const stageNames: Record<string, string> = {
   custom_skill: '自定义 Skill',
   subagent_planning: '子代理规划',
   connector_planning: '连接器规划',
+  static_web_generation: '网页生成',
+  chat_context_compaction: '上下文压缩',
   chat_response: '整轮回复',
 }
 

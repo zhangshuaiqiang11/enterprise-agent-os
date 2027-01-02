@@ -156,6 +156,8 @@ class FileService:
         file_id: str | None = None,
         publish: bool = False,
         knowledge: bool = False,
+        *,
+        artifact_kind: str | None = None,
     ) -> tuple[AssetFile, AssetFileVersion]:
         if "file:write" not in user.permissions and not _has_admin_override(user):
             raise FileServiceError("RBAC_DENIED", "缺少 file:write 上传权限。", 403)
@@ -242,7 +244,8 @@ class FileService:
                 size_bytes=stored.size_bytes,
                 sha256=sniffed.sha256,
                 mime_type=sniffed.mime_type,
-                metadata_json=sniffed.metadata,
+                metadata_json=({**sniffed.metadata, "artifact_kind": artifact_kind}
+                               if artifact_kind else sniffed.metadata),
                 uploaded_by=user.user_id,
             )
             self.db.add(version_row)
