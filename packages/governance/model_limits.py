@@ -26,6 +26,8 @@ def request_output_limit(requested: int, input_tokens: int) -> int:
         window = int(os.getenv("AGENT_DEEPSEEK_REQUEST_TOKENS", "20000"))
     except ValueError:
         window = 20000
+    from packages.tooling.quota_policy import cached_request_tokens
+    window = cached_request_tokens(window)
     window = max(64, min(window, DEEPSEEK_CONTEXT_TOKENS))
     return max(0, min(requested, DEEPSEEK_MAX_OUTPUT_TOKENS, window - input_tokens))
 

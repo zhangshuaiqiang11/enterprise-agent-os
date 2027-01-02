@@ -33,9 +33,21 @@ class ModelPolicy(BaseModel):
 def policies():
     try:
         raw = json.loads(os.getenv("AGENT_MODEL_POLICIES", "{}"))
-        return {k: ModelPolicy.model_validate(v) for k, v in raw.items()}
+        items = {k: ModelPolicy.model_validate(v) for k, v in raw.items()}
     except (ValueError, AttributeError, TypeError):
         raise HTTPException(503, "模型策略配置无效") from None
+    from packages.tooling.quota_policy import cached_gateway_overlay
+    # 全局覆盖只改限额，不改模型名单和单价。
+    rpm, daily = cached_gateway_overlay("")
+    if rpm or daily:
+        items = {
+            name: policy.model_copy(update={
+                **({"rpm": rpm} if rpm else {}),
+                **({"daily_micro_usd": daily} if daily else {}),
+            })
+            for name, policy in items.items()
+        }
+    return items
 
 
 # Fit to remaining budgets and reserve atomically. Keys share a Redis Cluster slot.
@@ -74,6 +86,12 @@ def tenant_limits(tenant, configured):
         rpm = int(value.get("rpm", 120))
         daily = int(value.get("daily_micro_usd", sum(p.daily_micro_usd for p in configured.values()
                                                        if tenant in p.tenants)))
+        from packages.tooling.quota_policy import cached_gateway_overlay
+        overlay_rpm, overlay_daily = cached_gateway_overlay(tenant)
+        if overlay_rpm:
+            rpm = overlay_rpm
+        if overlay_daily:
+            daily = overlay_daily
         if rpm < 1 or daily < 1:
             raise ValueError()
         return rpm, daily
@@ -119,6 +137,8 @@ async def generate(user, text, images=(), alias=None, max_tokens=DEEPSEEK_MAX_OU
     if not 64 <= max_tokens <= DEEPSEEK_MAX_OUTPUT_TOKENS:
         raise HTTPException(422, "输出长度无效")
     required = {"text", *({"image"} if images else set())}
+    from packages.tooling.quota_policy import load_quota_rows
+    await load_quota_rows()
     configured = policies()
     candidates = [(a,p) for a,p in configured.items() if user.tenant_id in p.tenants and
                   required <= set(p.modalities) and (alias is None or a == alias)]

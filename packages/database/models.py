@@ -878,6 +878,53 @@ class SandboxSecret(Base):
     rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class QuotaLimit(Base):
+    """后台可改的请求配额。空字段表示沿用上一层默认值。"""
+
+    __tablename__ = "quota_limits"
+    __table_args__ = (
+        CheckConstraint("scope IN ('global','tenant','user')", name="ck_quota_limits_scope"),
+        CheckConstraint(
+            "(scope = 'global' AND tenant_id IS NULL AND user_id IS NULL) OR "
+            "(scope = 'tenant' AND tenant_id IS NOT NULL AND user_id IS NULL) OR "
+            "(scope = 'user' AND tenant_id IS NOT NULL AND user_id IS NOT NULL)",
+            name="ck_quota_limits_scope_keys",
+        ),
+        Index(
+            "uq_iam_quota_limits_global",
+            "scope",
+            unique=True,
+            postgresql_where=text("scope = 'global'"),
+        ),
+        Index(
+            "uq_iam_quota_limits_tenant",
+            "tenant_id",
+            unique=True,
+            postgresql_where=text("scope = 'tenant'"),
+        ),
+        Index(
+            "uq_iam_quota_limits_user",
+            "tenant_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("scope = 'user'"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(16), nullable=False)
+    tenant_id: Mapped[str | None] = mapped_column(ForeignKey("iam.tenants.id", ondelete="CASCADE"), nullable=True)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("iam.users.id", ondelete="CASCADE"), nullable=True)
+    studio_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    studio_daily: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    search_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    gateway_rpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    gateway_daily_micro_usd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    request_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class SandboxEvent(Base):
     __tablename__ = "sandbox_events"
     __table_args__ = (

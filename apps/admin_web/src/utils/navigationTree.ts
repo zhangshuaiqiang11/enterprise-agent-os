@@ -8,6 +8,7 @@ const defaults: Array<[string, string | null, string, string | null]> = [
   ['files', null, '文件与附件', '/files'],
   ['knowledge', null, '数据与知识库', '/knowledge'],
   ['costs', null, '成本观测', '/costs'],
+  ['quotas', null, '配额管理', '/quotas'],
   ['sandboxes', null, '沙箱管理', '/sandboxes'],
   ['catalog', null, '能力目录', null],
   ['agents', 'catalog', 'Agent 中心', '/catalog/agents'],
@@ -34,7 +35,7 @@ export function visibleNavigation(items: MenuNode[], canManage: boolean, canRevi
     return branches.filter(item => item.enabled).flatMap(item => {
       const children = filter(item.children)
       const allowed = !item.path || (
-        item.path.startsWith('/catalog/') || item.path === '/costs' ? canManage
+        item.path.startsWith('/catalog/') || item.path === '/costs' || item.path === '/quotas' ? canManage
         : item.path === '/sandboxes' || item.path.startsWith('/sandboxes/') ? canSandbox
         : item.path !== '/reviews' || canReview
       )

@@ -72,6 +72,11 @@ import {
             meta: { requiresIam: true },
           },
           {
+            path: 'quotas',
+            component: () => import('../views/QuotaCenter.vue'),
+            meta: { requiresIam: true },
+          },
+          {
             path: 'sandboxes',
             component: () => import('../views/SandboxCenter.vue'),
             meta: { requiresSandbox: true },

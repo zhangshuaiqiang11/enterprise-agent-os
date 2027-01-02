@@ -7,6 +7,7 @@ ROUTES = {
     "/files": "文件与附件",
     "/knowledge": "数据与知识库",
     "/costs": "成本观测",
+    "/quotas": "配额管理",
     "/sandboxes": "沙箱管理",
     "/studio/quote-analysis": "报价分析",
     "/catalog/agents": "Agent 中心",
@@ -26,6 +27,7 @@ DEFAULTS = (
     ("files", None, "文件与附件", "/files"),
     ("knowledge", None, "数据与知识库", "/knowledge"),
     ("costs", None, "成本观测", "/costs"),
+    ("quotas", None, "配额管理", "/quotas"),
     ("sandboxes", None, "沙箱管理", "/sandboxes"),
     ("catalog", None, "能力目录", None),
     ("agents", "catalog", "Agent 中心", "/catalog/agents"),
@@ -60,7 +62,7 @@ def normalize_navigation(stored):
                      if k not in {item["id"] for item in children}]
         roots = [defaults[k] for k in ("studio", "reviews", "files", "knowledge", "catalog")]
         roots += [defaults[item["key"]] for item in old if defaults[item["key"]]["parent_id"] is None]
-        roots += [defaults[k] for k in ("costs", "sandboxes", "users", "roles", "permissions", "menus", "audits")
+        roots += [defaults[k] for k in ("costs", "quotas", "sandboxes", "users", "roles", "permissions", "menus", "audits")
                   if k not in {item["id"] for item in roots}]
         return roots[:5] + children + roots[5:]
     normalized = list(stored)

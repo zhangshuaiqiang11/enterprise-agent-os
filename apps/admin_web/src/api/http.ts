@@ -88,13 +88,14 @@ http.interceptors.response.use(
     const isDataApi = /^\/(knowledge|data-sources)(\/|$)/.test(error.config?.url ?? '')
     const isIamApi = Boolean(error.config?.url?.startsWith('/iam'))
     const isSandboxApi = Boolean(error.config?.url?.startsWith('/sandboxes'))
+    const isQuotaApi = Boolean(error.config?.url?.startsWith('/quotas'))
     if (status === 503 && error.response?.data?.code === 'DB_UNAVAILABLE') {
       message = '数据库暂不可用，请稍后重试或联系管理员。'
     } else if (isDataApi && error.config?.url?.endsWith('/ask-sql') && status === 503 && typeof detail === 'string') {
       message = detail
     } else if (followUp && (status === 409 || status === 422) && typeof detail === 'string') {
       message = detail
-    } else if ((isFileApi || isIamApi || isDataApi || isSandboxApi) && [400, 403, 404, 409, 410, 413, 415, 422, 429, 502, 503, 504].includes(status ?? 0) && typeof detail === 'string') {
+    } else if ((isFileApi || isIamApi || isDataApi || isSandboxApi || isQuotaApi) && [400, 403, 404, 409, 410, 413, 415, 422, 429, 502, 503, 504].includes(status ?? 0) && typeof detail === 'string') {
       message = detail
     } else if (status === 401) {
       if (isLogin) {

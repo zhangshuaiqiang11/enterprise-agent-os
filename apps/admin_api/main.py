@@ -78,6 +78,7 @@ from apps.admin_api.routers.coding_apps import api_router as coding_apps_router
 from apps.admin_api.routers.catalog_management import router as catalog_management_router
 from apps.admin_api.routers.cost_observability import router as cost_observability_router
 from apps.admin_api.routers.sandboxes import router as sandboxes_router
+from apps.admin_api.routers.quotas import router as quotas_router
 
 from apps.admin_api.routers.iam import (
     router as iam_router,
@@ -93,6 +94,11 @@ async def lifespan(app: FastAPI):
     worker = asyncio.create_task(run_worker(), name="governed-workflows")
     automation = asyncio.create_task(run_automation(), name="governance-automation")
     catalog_sync = asyncio.create_task(run_sync(), name="nacos-catalog-sync")
+    from packages.tooling.quota_policy import load_quota_rows
+    try:
+        await load_quota_rows(force=True)
+    except Exception:
+        pass
     try:
         yield
     finally:
@@ -152,6 +158,7 @@ app.include_router(iam_router)
 app.include_router(catalog_management_router)
 app.include_router(cost_observability_router)
 app.include_router(sandboxes_router)
+app.include_router(quotas_router)
 register_request_middleware(app)
 
 
