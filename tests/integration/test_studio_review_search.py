@@ -13,6 +13,20 @@ def _chat(client, headers, text, run_id=None):
     return response.json()
 
 
+def test_new_conversation_does_not_inherit_review_state(client, auth_headers):
+    advisor = auth_headers("advisor")
+    looked_up = _chat(client, advisor, "review-001")
+    fresh = _chat(client, advisor, "确认批准")
+    assert fresh["id"] != looked_up["id"]
+    assert "已批准" not in fresh["reply"]
+    assert "review-001" not in fresh["reply"]
+    status = _chat(client, advisor, "现在什么状态")
+    assert "review-001" not in status["reply"]
+    assert "待审批" not in status["reply"]
+    same = _chat(client, advisor, "现在什么状态", looked_up["id"])
+    assert same["intent"]["slots"]["review_id"] == "review-001"
+
+
 def test_review_slot_real_http(client, auth_headers):
     advisor = auth_headers("advisor")
     initial = _chat(client, advisor, "review-001")

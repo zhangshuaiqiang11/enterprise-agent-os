@@ -79,7 +79,8 @@ export function useTraceStudio() {
 
   const link = ref("");
 
-  const graphId = ref("secure-review");
+  // 普通工作台默认走通用对话，不把审批图当成空白新会话的底图。
+  const graphId = ref("lab");
 
   const reviewTasks = ref<ReviewTaskItem[]>([]);
 
@@ -1872,7 +1873,6 @@ export function useTraceStudio() {
   function fresh() {
     blankSeq.value += 1;
     path.value = undefined;
-    cache.write("last", "new:" + graphId.value);
     chatQuery.value = "";
     abort?.abort();
 
@@ -1885,7 +1885,9 @@ export function useTraceStudio() {
 
     link.value = "";
 
-    draft.value = samples[graphId.value];
+    // 新对话必须回到普通聊天。上一张审批图和待办选项都不能留下来。
+    applyGraph("lab");
+    cache.write("last", "new:lab");
 
     clearChatLocal();
   }
@@ -1969,7 +1971,8 @@ export function useTraceStudio() {
     if (active.value) return;
     const last = cache.read("last");
     if (last.startsWith("new:")) {
-      applyGraph(last.slice(4));
+      // 刷新后仍停在空白新对话，不把上次的审批图重新铺回来。
+      fresh();
     } else if (last && list.value.some(row => row.id === last)) {
       void open(last);
     } else if (!last && list.value[0]) {

@@ -329,17 +329,7 @@ export function useStudioChat(deps: Deps) {
     if (decisionKind(run.value) === "approval") return interrupt.value?.options ?? [];
     if (chatAsk.value?.options.length) return chatAsk.value.options;
 
-    if (
-      graphId.value === "secure-review" &&
-      !run.value &&
-      deps.reviewTasks?.value.length
-    ) {
-      return deps.reviewTasks.value.map((task) => ({
-        label: `${task.title}（${task.review_id}）`,
-        value: "review:" + task.review_id,
-      }));
-    }
-
+    // 空白新对话不能挂出账号里残留的待审批单。那些选项只属于当前打开的审批会话。
     if (!interrupt.value) {
       return [];
     }

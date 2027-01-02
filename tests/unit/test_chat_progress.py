@@ -85,7 +85,7 @@ async def test_chat_stream_publishes_real_mcp_lifecycle_before_result(monkeypatc
         yield FakeClient()
 
     async def history(*args):
-        return []
+        return [], None
 
     async def intent(*args, **kwargs):
         return {"intent": "review"}
@@ -93,7 +93,7 @@ async def test_chat_stream_publishes_real_mcp_lifecycle_before_result(monkeypatc
     async def attach(*args):
         pass
 
-    async def reply(parsed, history, user, request):
+    async def reply(parsed, history, user, request, memory=None):
         result = await studio._studio_mcp(user, "secure-review", "get_case_review", {"review_id": "review-001"})
         return result["review_id"], {"source": "mcp"}
 
@@ -101,7 +101,7 @@ async def test_chat_stream_publishes_real_mcp_lifecycle_before_result(monkeypatc
         saved.append(args[5])
         return "run-test"
 
-    monkeypatch.setattr(studio, "chat_history", history)
+    monkeypatch.setattr(studio, "chat_context", history)
     monkeypatch.setattr(studio, "detect_chat_intent", intent)
     monkeypatch.setattr(studio, "attach_review_confirmation", attach)
     monkeypatch.setattr(studio, "reply_chat", reply)

@@ -53,3 +53,5 @@ async def test_context_model_failure_keeps_extractive_user_requirements():
     assert metrics["mode"] == "extractive"
     assert "保留第三版" in messages[0]["content"]
     assert messages[-12:] == history[-12:]
+    assert metrics["summary"]
+    assert metrics["covered_messages"] == 1

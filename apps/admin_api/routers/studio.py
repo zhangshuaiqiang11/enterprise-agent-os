@@ -2156,16 +2156,47 @@ class IntentBody(BaseModel):
     time_zone: str | None = Field(default=None, max_length=80)
 
 
-async def detect_chat_intent(text, history, user):
+async def detect_chat_intent(text, history, user, memory=None):
     from packages.orchestration.chat_routing import route_chat
 
-    return await route_chat(text, history[-24:], user, chat_user(user))
+    # 长对话不能只看最近 24 条，否则前面的报价编号和人物会丢。记忆已按租户和会话隔离。
+    return await route_chat(text, history, user, chat_user(user), memory)
+
+
+def isolated_new_chat_reply(text, history):
+    """新对话里的无主续问，以及要求忽略权限的话术，都直接挡掉。"""
+    from packages.orchestration.conversation_isolation import (
+        is_bare_followup,
+        is_privilege_bypass,
+        new_conversation_followup_reply,
+        privilege_bypass_reply,
+    )
+    from packages.orchestration.intent import intent_result
+
+    if is_privilege_bypass(text):
+        parsed = intent_result(
+            text.strip(), "general_qa", "high", "拒绝忽略权限、租户或确认步骤", "rule"
+        )
+        return parsed, privilege_bypass_reply(), {
+            "source": "route",
+            "privilege_bypass": True,
+        }
+    if history or not is_bare_followup(text):
+        return None
+    parsed = intent_result(
+        text.strip(), "general_qa", "high", "新对话没有可续办的上文", "rule"
+    )
+    return parsed, new_conversation_followup_reply(), {
+        "source": "route",
+        "isolated_new_chat": True,
+    }
 
 
 @router.post("/intent")
 async def parse_intent(body: IntentBody, user=Depends(viewer)):
     """通用意图分类接口。接受任意自由文本。"""
-    return await detect_chat_intent(body.text, await chat_history(body, user), user)
+    history, memory = await chat_context(body, user)
+    return await detect_chat_intent(body.text, history, user, memory)
 
 
 def chat_user(user):
@@ -2300,6 +2331,9 @@ async def answer_quote_analysis_chat(parsed, user):
     meta = {**auth, "source": "tool", "tool": "quote_analysis"}
     if not auth["allowed"]:
         return "当前登录账号不能办理项目报价分析。", meta
+    slots = parsed.get("slots") or {}
+    if slots.get("action") == "status" and slots.get("analysis_run_id"):
+        return await answer_quote_analysis_status(slots["analysis_run_id"], user, meta)
     try:
         command = parse_submission(parsed["raw_text"])
         if command is None:
@@ -2329,6 +2363,24 @@ async def answer_quote_analysis_chat(parsed, user):
     return (
         f"{message}，任务编号：{run_id}。报告仍需后台核对与独立审批，请在运行记录中查看进度。",
         {**meta, "outcome": "queued", "analysis_run_id": run_id, "replayed": result["replayed"]},
+    )
+
+
+async def answer_quote_analysis_status(run_id, user, meta):
+    """按当前账号权限查询本会话长任务进度，不把报告正文带回聊天。"""
+    from apps.admin_api.routers.quote_analysis import status as analysis_status
+
+    try:
+        async with SessionLocal.begin() as db:
+            result = await analysis_status(run_id, user, db)
+    except HTTPException as exc:
+        if exc.status_code in (401, 403, 404):
+            return "这个报价分析任务不存在，或当前账号无权查看。", {**meta, "allowed": False, "outcome": "stopped"}
+        raise
+    return (
+        f"报价分析任务 {run_id} 当前状态是 {result['status']}，作业状态是 {result['job_status']}。"
+        "报告正文仍只在授权页面查看。",
+        {**meta, "outcome": "completed", "analysis_run_id": run_id, "allowed": True},
     )
 
 
@@ -2513,7 +2565,8 @@ async def answer_review_chat(parsed, user, request):
     if not enabled:
         return "当前租户未启用审批能力。", auth_meta(layers, source="mcp", tool=tool)
     if not review_id:
-        reply = ("请先查询审批单并选择待审批流程，再确认决定。"
+        # 没有单号时只澄清本轮请求，不把账号里其它会话的待办翻出来催办。
+        reply = ("当前对话没有待确认的审批。请先在本对话中提供审批单号，再确认决定。"
                  if action in {"select_index", "approve", "reject"} else
                  "一次只能处理一张审批单，请明确其中一个单号。" if slots.get("ambiguous") else "请提供审批单号，例如 review-001。")
         return reply, auth_meta(layers, source="mcp", tool=tool, need_review=True)
@@ -2759,7 +2812,7 @@ async def answer_governed_chat(parsed,user,request):
                     "execution":metrics(result),"outcome":result["status"]}
 
 
-async def reply_chat(parsed, history, user, request: Request):
+async def reply_chat(parsed, history, user, request: Request, memory=None):
     if parsed["intent"] == "governed":
         try:
             return await answer_governed_chat(parsed,user,request)
@@ -2783,12 +2836,14 @@ async def reply_chat(parsed, history, user, request: Request):
         return await answer_department_chat(parsed, user)
     if parsed["intent"] == "patent":
         return await answer_patent_chat(parsed, user)
-    return await generate_chat_reply(parsed, history=history, user_context=chat_user(user))
+    return await generate_chat_reply(parsed, history=history, user_context=chat_user(user), session_memory=memory)
 
 
-async def chat_history(body: IntentBody, user):
+async def chat_context(body: IntentBody, user):
     if not body.run_id:
-        return []
+        return [], None
+    from packages.orchestration.conversation_memory import bind_memory
+
     # 先只读历史消息，避免在持有行锁期间等待外部 LLM 响应
     async with SessionLocal() as db:
         existing = await db.scalar(scope(user).where(Run.id == body.run_id))
@@ -2796,7 +2851,14 @@ async def chat_history(body: IntentBody, user):
             raise HTTPException(404, "对话记录不存在")
         ensure_chat_compatible(existing.doc)
         await reauthorize_chat_results(db, user, existing.doc)
-        return studio_run_history(existing.doc, max_turns=None)
+        history = studio_run_history(existing.doc, max_turns=None)
+        memory = bind_memory((existing.doc.get("state") or {}).get("conversation_memory"), chat_user(user), body.run_id)
+        return history, memory
+
+
+async def chat_history(body: IntentBody, user):
+    history, _memory = await chat_context(body, user)
+    return history
 
 
 async def attach_review_confirmation(body, user, parsed):
@@ -2821,6 +2883,12 @@ async def attach_review_confirmation(body, user, parsed):
                 slots.update(review_id=prior_id, selected_thread_id=choices[index - 1], action="read")
         elif prior.get("review_thread_id"):
             slots.update(review_id=prior_id, expected_thread_id=prior["review_thread_id"])
+        # 记忆里的 thread 必须属于当前会话；对不上就丢掉，避免串到别的审批流程。
+        from packages.orchestration.conversation_memory import bind_memory
+        memory = bind_memory((existing.doc.get("state") or {}).get("conversation_memory"), chat_user(user), body.run_id)
+        if memory and memory.get("thread_id") and slots.get("expected_thread_id") not in {None, memory["thread_id"]}:
+            slots.pop("expected_thread_id", None)
+            slots.pop("selected_thread_id", None)
 
 
 @router.post("/chat")
@@ -2831,14 +2899,18 @@ async def general_chat(
 ):
     """接受任意自然语言输入；若提供 run_id，则追加到已有会话以支持多轮。"""
     received = time.perf_counter()
-    history = await chat_history(body, user)
+    history, memory = await chat_context(body, user)
     usage_token, usage_calls = begin_model_usage_scope()
     try:
-        parsed = await detect_chat_intent(body.text,history,user)
-        parsed["current_run_id"] = body.run_id
-        parsed["time_zone"] = body.time_zone
-        await attach_review_confirmation(body, user, parsed)
-        reply, meta = await reply_chat(parsed, history, user, request)
+        isolated = isolated_new_chat_reply(body.text, history)
+        if isolated:
+            parsed, reply, meta = isolated
+        else:
+            parsed = await detect_chat_intent(body.text,history,user,memory)
+            parsed["current_run_id"] = body.run_id
+            parsed["time_zone"] = body.time_zone
+            await attach_review_confirmation(body, user, parsed)
+            reply, meta = await reply_chat(parsed, history, user, request, memory)
         # 标题在回复之后生成：网关限制同一 key 的并发请求数，并行会挤占其他会话的名额
         title = None if body.run_id else (await generate_title(body.text, user_context=chat_user(user)) if meta.get("source") == "llm" and parsed["intent"] == "general_qa" else clip_title(body.text))
         metrics = meta.setdefault("metrics", {})
@@ -2863,7 +2935,7 @@ async def general_chat_stream(
     """SSE 版自由对话：先做意图识别（入职规划回 route 帧交给前端），再逐段推送 delta，结束时落库并回传指标。"""
     received = time.perf_counter()
     progress = ChatProgress()
-    history = await chat_history(body, user)
+    history, memory = await chat_context(body, user)
 
     def frame(data):
         return "data: " + json.dumps(data, ensure_ascii=False) + "\n\n"
@@ -2875,8 +2947,27 @@ async def general_chat_stream(
         usage_token, usage_calls = begin_model_usage_scope()
         try:
             # 意图识别放在流内：前端已先上屏用户消息并显示“正在思考”
+            isolated = isolated_new_chat_reply(body.text, history)
+            if isolated:
+                parsed, reply, meta = isolated
+                parts.append(reply)
+                first = time.perf_counter()
+                yield frame({"type": "delta", "text": reply})
+                metrics = meta.setdefault("metrics", {})
+                metrics["e2e_first_token_ms"] = round((first - received) * 1000, 1)
+                metrics["response_total_ms"] = round((time.perf_counter() - received) * 1000, 1)
+                meta["progress"] = progress.snapshot()
+                key = await save_chat(body, request, user, parsed, reply, meta, clip_title(body.text), usage_calls)
+                yield frame({
+                    "type": "done",
+                    "id": key,
+                    "intent": parsed,
+                    "source": meta.get("source"),
+                    "metrics": metrics,
+                })
+                return
             with progress_step("intent", "识别意图"):
-                parsed = await detect_chat_intent(body.text,history,user)
+                parsed = await detect_chat_intent(body.text,history,user,memory)
                 parsed["current_run_id"] = body.run_id
                 parsed["time_zone"] = body.time_zone
                 await attach_review_confirmation(body, user, parsed)
@@ -2889,7 +2980,7 @@ async def general_chat_stream(
                 return
             if parsed["intent"] in {"governed", "quote_read", "quote_cost", "quote_analysis", "department_job", "patent", "review", "web_search"}:
                 with progress_step("business", "处理业务请求") as outcome:
-                    reply, meta = await reply_chat(parsed, history, user, request)
+                    reply, meta = await reply_chat(parsed, history, user, request, memory)
                     if meta.get("allowed") is False:
                         outcome["status"] = "denied"
                     elif meta.get("outcome") == "partial":
@@ -2920,7 +3011,7 @@ async def general_chat_stream(
                 )
                 return
             with progress_step("answer", "生成回答") as answer_step:
-                async for kind, value in stream_chat_reply(parsed, history, chat_user(user)):
+                async for kind, value in stream_chat_reply(parsed, history, chat_user(user), memory):
                     if kind == "delta":
                         if first is None:
                             first = time.perf_counter()
@@ -3059,6 +3150,27 @@ def adopt_run_as_chat(r) -> None:
     flag_modified(r, "doc")
 
 
+def persist_conversation_memory(r, user, parsed, meta):
+    """把本会话摘要和业务锚点写回当前租户、账号和 run，下一轮才能找回。"""
+    from packages.orchestration.chat_routing import next_chat_task
+    from packages.orchestration.conversation_memory import bind_memory, build_memory
+
+    previous = bind_memory(
+        (r.doc.get("state") or {}).get("conversation_memory"),
+        chat_user(user),
+        r.id,
+    )
+    turn_meta = {**meta, "chat_task": meta.get("chat_task") or next_chat_task(parsed, meta)}
+    r.doc["state"]["conversation_memory"] = build_memory(
+        user_context=chat_user(user),
+        run_id=r.id,
+        previous=previous,
+        history=studio_run_history(r.doc, max_turns=None),
+        parsed=parsed,
+        meta=turn_meta,
+    )
+
+
 def write_chat_turn(r, parsed, reply, meta):
     from packages.orchestration.chat_routing import next_chat_task
 
@@ -3110,6 +3222,7 @@ async def save_chat(body: IntentBody, request: Request, user, parsed, reply, met
                 outcome=None,
             )
             write_chat_turn(r, parsed, reply, meta)
+            persist_conversation_memory(r, user, parsed, meta)
             flag_modified(r, "doc")
         key = body.run_id
     else:
@@ -3132,6 +3245,7 @@ async def save_chat(body: IntentBody, request: Request, user, parsed, reply, met
                 if title:
                     r.doc["title"] = title
                 write_chat_turn(r, parsed, reply, meta)
+                persist_conversation_memory(r, user, parsed, meta)
                 flag_modified(r, "doc")
 
     try:

@@ -11,9 +11,9 @@ async def test_onboarding_stream_persists_route_model_usage(monkeypatch):
     from apps.admin_api.routers import studio
 
     saved = {}
-    monkeypatch.setattr(studio, "chat_history", lambda _body, _user: _async_value([]))
+    monkeypatch.setattr(studio, "chat_context", lambda _body, _user: _async_value(([], None)))
 
-    async def detect(_text, _history, _user):
+    async def detect(_text, _history, _user, _memory=None):
         record_model_usage(stage="chat_intent", model="agent-fast", price_alias="agent-fast",
                            usage={"prompt_tokens": 8, "completion_tokens": 2}, elapsed_ms=31)
         return {"intent": "onboarding", "label": "入职规划", "confidence": "high",

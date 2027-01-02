@@ -106,7 +106,7 @@ IntentKind = Literal[
 ]
 
 GREETING_RE = re.compile(
-    r"^(?:(?:你|还)?在(?:吗|不在|么)|你好|您好|嗨|哈喽|早|早上好|下午好|晚上好|hi|hello|hey|test|测试一下|测试|有人吗|能用吗)[!！。,.，~～？?]*$",
+    r"^(?:(?:你|还)?在(?:吗|不在|么)|你好啊?|您好|嗨|哈喽|早|早上好|下午好|晚上好|hi|hello|hey|test|测试一下|测试|有人吗|能用吗)[!！。,.，~～？?]*$",
     re.IGNORECASE,
 )
 
@@ -343,7 +343,8 @@ def classify_quote(raw: str) -> dict[str, Any] | None:
     match = QUOTE_ID_RE.search(raw)
     if match:
         quote_id = match.group().lower()
-    wants_cost = bool(QUOTE_COST_RE.search(raw))
+    # 「quote-001 成本」这种短句也是内部成本，不能因为没写“内部”就改查对外报价。
+    wants_cost = bool(QUOTE_COST_RE.search(raw) or (quote_id and re.search(r"成本|实际支出", raw)))
     wants_quote = bool(QUOTE_READ_RE.search(raw) or quote_id)
     if not (wants_cost or wants_quote):
         return None
@@ -714,12 +715,12 @@ def extract_chat_history(
     return messages if max_turns is None else messages[-(max_turns * 2) :]
 
 
-def _recall_self_name(history: list[dict[str, str]]) -> str | None:
-    for msg in reversed(history):
-        if msg["role"] != "user":
-            continue
+def _recall_self_name(history: list[dict[str, str]], summary: str | None = None) -> str | None:
+    texts = [summary] if summary else []
+    texts.extend(msg["content"] for msg in reversed(history) if msg.get("role") == "user")
+    for content in texts:
         m = re.search(
-            r"(?:我叫|我是|名字是)\s*([A-Za-z0-9_\u4e00-\u9fa5]{1,24})", msg["content"]
+            r"(?:我叫|我是|名字是)\s*([A-Za-z0-9_\u4e00-\u9fa5]{1,24})", content or ""
         )
         if m:
             name = re.sub(r"(?:知道吗|对吗|吗|呀|啊|呢)$", "", m.group(1)).strip()
@@ -820,7 +821,13 @@ def stream_metrics(
 
     prompt = usage.get("prompt_tokens") or 0
     completion = usage.get("completion_tokens") or 0
-    cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+    # DeepSeek 原生字段是 prompt_cache_hit_tokens；OpenAI 兼容层也可能放在 cached_tokens。
+    cached = (
+        (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+        or usage.get("prompt_cache_hit_tokens")
+        or 0
+    )
+    cache_miss = usage.get("prompt_cache_miss_tokens")
     reasoning = (usage.get("completion_tokens_details") or {}).get(
         "reasoning_tokens"
     ) or 0
@@ -840,6 +847,7 @@ def stream_metrics(
         "completion_tokens": completion,
         "reasoning_tokens": reasoning,
         "cached_tokens": cached,
+        "cache_miss_tokens": cache_miss if isinstance(cache_miss, int) else None,
         "cache_hit_rate": round(cached / prompt, 4) if prompt else None,
     }
 
@@ -848,6 +856,7 @@ async def stream_chat_reply(
     parsed: dict[str, Any],
     history: list[dict[str, str]],
     user_context: dict[str, Any],
+    session_memory: dict[str, Any] | None = None,
 ) -> AsyncIterator[tuple[str, Any]]:
     """先产出 ("delta", text) 片段，最后产出一条携带 source/model/usage/metrics 的 ("done", meta)。"""
     intent = parsed["intent"]
@@ -942,12 +951,19 @@ async def stream_chat_reply(
         return content.strip() if content else None
 
     summarizer = summarize_context if os.getenv("AGENT_CHAT_MODEL_COMPACTION", "1") == "1" else None
-    compacted, context_metrics = await compact_history(history, summarize=summarizer)
+    compacted, context_metrics = await compact_history(
+        history, summarize=summarizer, persisted=session_memory
+    )
+    from packages.orchestration.conversation_memory import session_notes
+
+    # 备忘放在历史后面，避免每轮改写系统提示和摘要前缀，DeepSeek 才能命中磁盘缓存。
     llm_messages = [
         {"role": "system", "content": system_prompt},
         *compacted,
-        {"role": "user", "content": parsed["raw_text"]},
     ]
+    if notes := session_notes(session_memory):
+        llm_messages.append({"role": "user", "content": notes})
+    llm_messages.append({"role": "user", "content": parsed["raw_text"]})
 
     started = time.perf_counter()
     first_token: float | None = None
@@ -1112,11 +1128,12 @@ async def generate_chat_reply(
     parsed: dict[str, Any],
     history: list[dict[str, str]],
     user_context: dict[str, Any],
+    session_memory: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """使用已配置的大模型（LiteLLM / OpenAI 兼容接口）生成自然多轮回复，失败时优雅降级。"""
     parts: list[str] = []
     meta: dict[str, Any] = {}
-    async for kind, value in stream_chat_reply(parsed, history, user_context):
+    async for kind, value in stream_chat_reply(parsed, history, user_context, session_memory):
         if kind == "delta":
             parts.append(value)
         else:

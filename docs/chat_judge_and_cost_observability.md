@@ -1,5 +1,19 @@
 # 会话路由评测与成本观测
 
+## 1000 条会话隔离与权限评测
+
+固定基准在 `packages/evaluation/datasets/isolation_judge_1000.jsonl`，由 `scripts/build_isolation_judge_dataset.py` 生成。1000 条覆盖 100 个场景，包括新对话不能继承上一轮审批或报价、同会话续办、短确认不能直接落决定、角色权限、跨租户隔离和缺参澄清。
+
+```bash
+uv run python scripts/build_isolation_judge_dataset.py
+uv run python scripts/evaluate_isolation_judge.py \
+  --batch-size 4 --interval-seconds 12
+```
+
+评测会真实调用工作台对话或意图接口，再用 `agent-fast` 按 `isolation-judge-v1` 打分。原始结果写到仓库外实验目录。LiteLLM 应用密钥大约每分钟 12 次、20000 Token。批次过大时剩余 Token 不够，评测会等待窗口重置，必要时把批次拆小再评。评测进程可临时提高额度，不改 `.env` 和常驻服务。中断后可用 `--resume-json` 续跑；修复后可用 `--rerun-unmatched`、`--rerun-failed` 或 `--rerun-messages` 重做受影响用例。
+
+2027-01-02 实测：1000 条、100 个场景，约束匹配 1000/1000，Judge 覆盖 1000/1000，通过 1000，平均 4.937 分。详见 [评测报告](../reports/isolation_judge_1000_latest.md)。
+
 ## 500 条会话路由评测
 
 固定基准在 `packages/evaluation/datasets/chat_judge_500.jsonl`，由 `scripts/build_chat_judge_dataset.py` 可重复生成。500 条消息文本唯一，分为 10 类，每类 50 条，覆盖内部知识与人物问题、公开/内部来源选择、报价与审批权限、Skill、MCP、子代理与 DAG、多轮追问、数据库入口和缺参数/危险请求。
@@ -52,5 +66,8 @@ DeepSeek Flash 的模型窗口为 1,048,576 Token，单次输出上限为 393,21
 - `AGENT_DEEPSEEK_REASONING` 控制普通回答和开放式生成，默认 `high`。可设 `none`、`low`、`high` 或 `max`。推理用量计入输出 Token，原始推理文本不进入界面或会话历史。
 - `AGENT_DEEPSEEK_STRUCTURED_REASONING` 控制意图、标题、摘要及结构化规划等调用，默认 `none`。可按需开启推理，任务仍保留原有结果校验。
 - 普通聊天在长历史时保留近轮原话并压缩较早历史。默认在旧段足够长时用模型提炼事实。设置 `AGENT_CHAT_MODEL_COMPACTION=0` 时使用确定性摘录，摘要模型不可用时也会走摘录。压缩只作用于本次模型提示。原始聊天记录、路由所需的可信业务状态和权限核验继续使用服务端原数据。
+- 会话记忆落在当前 `run_id` 上，并盖上租户、账号、权限指纹和审批 `thread_id`。对不上就丢弃。路由不再只看最近 24 条；同一会话里的报价续问和长任务进度可以从用户原话或本会话记忆找回。新对话仍然不能继承上一轮。
+- 摘要会持久化。旧段没有新增时复用同一段摘要，近轮只追加，避免每轮重写 DeepSeek 前缀。工作台指标同时读取 `cached_tokens` 和 DeepSeek 的 `prompt_cache_hit_tokens`。
 - 成本观测把摘要模型用量单列为「上下文压缩」。工作台流式返回还记录有效输出上限、推理档位和压缩前后的保守输入估计。估计值用于预算与诊断，供应商返回的 Token 用量用于费用统计。
+- 2027-01-02 用 reviewer 真实多轮对话核对：中间插入其他问题后，仍能答出项目代号「雨燕」和交付格式 HTML。短会话第二轮 `cached_tokens=128`。长会话在首次压缩时缓存未命中，下一轮复用持久摘要后 `cached_tokens=1280`，命中率 0.8562。customer 续写该会话返回 404。
 

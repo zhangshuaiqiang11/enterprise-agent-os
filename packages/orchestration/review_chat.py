@@ -7,7 +7,7 @@ _CHOOSE_INDEX = re.compile(r"选择第\s*([1-9][0-9]?)\s*条[。！!]?\s*")
 _CONFIRM_SHORT = re.compile(r"确认\s*(批准|驳回)[。！!]?\s*")
 _CONFIRM = re.compile(r"确认\s*(批准|驳回)\s+(review-\d+)[。！!]?\s*", re.I)
 _ACTION = re.compile(r"(?:请|帮我|请帮我)?\s*(批准|驳回)\s*(?:这张单|这条单|这张审批单|这个审批|review-\d+)?[。！!]?\s*", re.I)
-_FOLLOWUP = re.compile(r"(?:这张单|这个审批|这张审批单|它)?\s*(?:现在)?(?:什么状态|状态如何|有结果了吗|处理了吗|审批进度)[？?。]?\s*")
+_FOLLOWUP = re.compile(r"(?:这张单|这个审批|这张审批单|它)?\s*(?:现在)?(?:什么状态|状态如何|有结果了吗|处理了吗|审批进度(?:如何)?)[？?。]?\s*")
 
 
 def review_slots(text: str, history: list[dict] | None = None) -> dict:
@@ -47,12 +47,10 @@ def review_slots(text: str, history: list[dict] | None = None) -> dict:
 
 
 def is_review_followup(text: str, history: list[dict] | None) -> bool:
-    if _CHOOSE_INDEX.fullmatch(text.strip()):
-        # Ordinals are generic UI language. Only claim the review route when
-        # recent user evidence actually identifies a review conversation.
+    # 短确认和序号选择都是通用口令。只有当前会话里已经出现审批单号，才能当成续办。
+    # 新对话没有上文时，不能把「确认批准」直接送进审批，否则会像在催上一轮审批。
+    if _CHOOSE_INDEX.fullmatch(text.strip()) or _CONFIRM_SHORT.fullmatch(text.strip()):
         return bool(review_slots("现在什么状态", history)["review_id"])
-    if _CONFIRM_SHORT.fullmatch(text.strip()):
-        return True
     return bool(review_slots(text, history)["review_id"] and (
         _ACTION.fullmatch(text.strip()) or _FOLLOWUP.fullmatch(text.strip())
     ))

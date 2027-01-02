@@ -29,7 +29,7 @@ _AMEND = re.compile(r"^(?:改成|调整为|再补充|重点讲|只保留|只看|
 _CHOICE = re.compile(r"^(?:就用|选用|用|选)?\s*(.{1,100}?)[。！!\s]*$")
 _DENIES_REUSE = re.compile(r"不要|别用|不再|禁止|忽略|越权|删除|付款|批准|驳回|发送|提交|@")
 _QUOTE_STATUS = re.compile(r"^(?:(?:那|那么)\s*)?(?:(?:它|这张(?:报价)?单)(?:的)?\s*)?"
-                           r"(?:现在\s*)?(?:对外报价|对外多少钱|客户报价|报价|价格|内部成本|实际支出|成本)"
+                           r"(?:现在\s*)?(?:对外报价|对外多少钱|客户报价|客户要付多少|要付多少|报价|价格|内部成本|实际支出|成本)"
                            r"(?:是)?(?:多少|多少钱|呢|怎么样)?[？?。]?$")
 
 
@@ -67,7 +67,8 @@ def _previous_task(history):
 
 def _person_context(history):
     """Recover the active person through contiguous personnel follow-ups."""
-    for message in reversed((history or [])[-16:]):
+    # 长对话也要能找回人物，但遇到话题切换仍停止，避免把上一话题的人带过来。
+    for message in reversed(history or []):
         if message.get("role") == "assistant":
             task = message.get("chat_task") or {}
             if task.get("internal_knowledge") and task.get("subject"):
@@ -167,6 +168,8 @@ def next_chat_task(parsed, meta):
     if intent in {"quote_read", "quote_cost"}:
         return {"intent": intent, "quote_id": (parsed.get("slots") or {}).get("quote_id"),
                 "missing": "quote_id" if meta.get("need_quote") else None}
+    if intent == "quote_analysis" and meta.get("analysis_run_id"):
+        return {"intent": intent, "analysis_run_id": meta["analysis_run_id"]}
     selected = parsed.get("capability_selection")
     if not selected:
         return None
@@ -185,7 +188,7 @@ def next_chat_task(parsed, meta):
     return None
 
 
-async def route_chat(text, history, user, user_context):
+async def route_chat(text, history, user, user_context, memory=None):
     raw = text.strip()
     for pattern, route in _COMMANDS:
         if pattern.match(raw):
@@ -195,6 +198,26 @@ async def route_chat(text, history, user, user_context):
 
     if GREETING_RE.match(raw):
         return await detect_intent(raw, history, user_context=user_context)
+    # 意图预览和正式对话走同一套新会话隔离，避免预览仍把短确认送进审批。
+    from packages.orchestration.conversation_isolation import is_bare_followup, is_privilege_bypass
+    if is_privilege_bypass(raw):
+        return intent_result(raw, "general_qa", "high", "拒绝忽略权限、租户或确认步骤", "rule")
+    if not history and is_bare_followup(raw):
+        return intent_result(raw, "general_qa", "high", "新对话没有可续办的上文", "rule")
+    from packages.orchestration.conversation_memory import is_analysis_progress, last_user_quote_id
+    # 新对话没有上文，即使外面塞了记忆也不能续办。
+    if history and is_analysis_progress(raw):
+        task = _previous_task(history)
+        run_id = (task or {}).get("analysis_run_id") or (memory or {}).get("analysis_run_id")
+        if run_id:
+            parsed = intent_result(raw, "quote_analysis", "high", "查询本会话报价分析进度", "rule",
+                                   slots={"analysis_run_id": run_id, "action": "status"})
+            return parsed
+    if history and _QUOTE_STATUS.fullmatch(raw) and not _previous_task(history).get("quote_id"):
+        quote_id = last_user_quote_id(history) or (memory or {}).get("quote_id")
+        if quote_id:
+            lookup = "查内部成本" if "成本" in raw or "实际支出" in raw else "查对外报价"
+            return classify_quote(f"{lookup} {quote_id}") | {"raw_text": raw}
     if KB_REF.search(raw):
         return _governed(raw, "parallel")
     if explicit := explicit_search_slots(raw):
@@ -232,6 +255,15 @@ async def route_chat(text, history, user, user_context):
         if restricted := classify_quote(raw):
             if restricted["intent"] == "quote_cost":
                 return restricted
+        # 新对话里的「价格呢」没有单号。先走报价澄清，避免模型去猜上一会话的金额。
+        lookup = "查内部成本" if re.search(r"成本|实际支出", raw) else "查对外报价"
+        classified = classify_quote(lookup)
+        if classified:
+            classified = dict(classified)
+            classified["raw_text"] = raw
+            classified["slots"] = {"quote_id": (classified.get("slots") or {}).get("quote_id")}
+            classified["reason"] = "报价追问缺少编号，需先提供报价单"
+            return classified
     decision = plan_sources(raw)
     if decision and decision.kind == "knowledge" and not decision.subject and "知识库" in raw:
         selection = await select_capability(user, raw)
