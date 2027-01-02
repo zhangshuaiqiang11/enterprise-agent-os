@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedTable from '../components/PagedTable.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -128,7 +129,7 @@ onMounted(() => {
 
     <el-tabs v-model="activeTab" class="section-tabs">
       <el-tab-pane v-if="section === 'users'" label="用户与角色" name="users">
-        <el-table v-loading="loading" :data="users" border stripe>
+        <PagedTable v-loading="loading" :data="users" newest-by="created_at" border stripe>
           <el-table-column prop="user_id" label="用户 ID" width="120" />
           <el-table-column prop="username" label="用户名" width="130" />
           <el-table-column label="知识密级" width="130">
@@ -194,12 +195,12 @@ onMounted(() => {
               </div>
             </template>
           </el-table-column>
-        </el-table>
+        </PagedTable>
       </el-tab-pane>
 
       <el-tab-pane v-if="section === 'roles'" label="角色权限矩阵" name="roles">
         <p class="section-note">角色名称使用平台默认目录，权限调整仅对当前租户生效。</p>
-        <el-table v-loading="loading" :data="roles" border stripe>
+        <PagedTable v-loading="loading" :data="roles" border stripe>
           <el-table-column prop="code" label="角色编码" width="150" />
           <el-table-column prop="name" label="角色名称" width="150" />
           <el-table-column label="权限勾选（实时生效）" min-width="460">
@@ -217,21 +218,21 @@ onMounted(() => {
               </div>
             </template>
           </el-table-column>
-        </el-table>
+        </PagedTable>
       </el-tab-pane>
 
       <el-tab-pane v-if="section === 'permissions'" label="权限目录" name="permissions">
         <p class="section-note">权限编码由平台注册。进入角色管理可调整当前租户的角色授权。</p>
-        <el-table v-loading="loading" :data="permissions" border stripe size="small">
+        <PagedTable v-loading="loading" :data="permissions" border stripe size="small">
           <el-table-column prop="code" label="权限编码" min-width="200" />
           <el-table-column prop="name" label="权限名称" min-width="200" />
           <el-table-column label="关联角色" min-width="240">
             <template #default="{ row }">{{ roles.filter(r => r.permissions.includes(row.code)).map(r => r.name).join('、') || '暂无' }}</template>
           </el-table-column>
-        </el-table>
+        </PagedTable>
       </el-tab-pane>
       <el-tab-pane v-if="section === 'audits'" label="变更审计日志" name="audits">
-        <el-table v-loading="loading" :data="audits" border stripe size="small">
+        <PagedTable v-loading="loading" :data="audits" newest-by="created_at" border stripe size="small">
           <el-table-column prop="created_at" label="时间" width="190" />
           <el-table-column prop="actor_user_id" label="操作人" width="110" />
           <el-table-column prop="action" label="动作" width="180" />
@@ -242,7 +243,7 @@ onMounted(() => {
             <template #default="{ row }">{{ JSON.stringify(row.detail) }}</template>
           </el-table-column>
           <el-table-column prop="request_id" label="Request ID" width="180" show-overflow-tooltip />
-        </el-table>
+        </PagedTable>
       </el-tab-pane>
     </el-tabs>
   </section>

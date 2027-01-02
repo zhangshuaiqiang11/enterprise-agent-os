@@ -145,6 +145,8 @@ async function mount(path = '/studio', isAdmin = true) {
   return {
     window, document: window.document, calls, errors,
     async close() {
+      window.document.querySelector('#app')?.__vue_app__?.unmount()
+      await delay(350)
       window.close()
       server.closeAllConnections()
       await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
@@ -221,6 +223,10 @@ test('catalog navigation, tables, and tenant agent actions', { timeout: 45000 },
           const dialog = app.document.querySelector('.el-dialog')
           setValue(app.window, dialog.querySelector('input'), name)
           button(app.document, '确定', dialog).click()
+          await waitFor(() => !app.document.querySelector('.el-dialog input')?.offsetParent ||
+            !app.document.querySelector('.el-overlay-dialog'), 'Menu editor did not close')
+          const next = app.document.querySelector('.el-pagination .btn-next')
+          if (next && !next.disabled) next.click()
           await waitFor(() => [...app.document.querySelectorAll('tr.el-table__row')].some(r => r.textContent.includes(name)), 'Menu node missing')
         }
         await addNode(null, '业务目录')

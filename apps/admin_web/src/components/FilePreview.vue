@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TablePage from './TablePage.vue'
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { downloadFileBlobApi, previewOfficeApi, type AssetFileItem } from '../api/files'
 import { renderMarkdownSafe } from '../utils/markdown'
@@ -46,9 +47,11 @@ onUnmounted(clear)
         <img v-else-if="['png','jpg','jpeg','webp'].includes(ext) && url" :src="url" alt="图片预览" />
         <audio v-else-if="['wav','mp3'].includes(ext) && url" :src="url" controls />
         <div v-else-if="ext==='md'" class="markdown-body" v-html="renderMarkdownSafe(content)" />
-        <table v-else-if="ext==='csv'"><tbody><tr v-for="(row,i) in rows" :key="i">
-          <td v-for="(cell,j) in row" :key="j">{{ cell }}</td>
-        </tr></tbody></table>
+        <TablePage v-slot="{ rows: pageRows }" :data="rows" v-else-if="ext==='csv'">
+          <table><tbody><tr v-for="(row,i) in pageRows" :key="i">
+            <td v-for="(cell,j) in row" :key="j">{{ cell }}</td>
+          </tr></tbody></table>
+        </TablePage>
         <template v-else-if="['docx','xlsx'].includes(ext)">
           <p class="hint">文本预览，最多显示 30 个工作表。复杂排版、图表和公式样式可能与原件不同。</p>
           <section v-for="(page,i) in pages" :key="i">

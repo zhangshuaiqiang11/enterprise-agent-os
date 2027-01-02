@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import PagedTable from '../components/PagedTable.vue'
 import { computed, onMounted, ref } from 'vue'
-import type { TableInstance, TableColumnCtx } from 'element-plus'
+import type { TableColumnCtx } from 'element-plus'
 import { getMcpCatalogApi, type McpCatalogGroup } from '../api/agents'
 import { useAuthStore } from '../stores/auth'
 import PlatformGovernance from '../components/PlatformGovernance.vue'
@@ -10,7 +11,7 @@ const groups = ref<McpCatalogGroup[]>([])
 const loading = ref(false)
 const failed = ref(false)
 const search = ref('')
-const table = ref<TableInstance>()
+const table = ref<InstanceType<typeof PagedTable>>()
 const auth = useAuthStore()
 const manageVisible = ref(false)
 const rows = computed<ToolRow[]>(() => groups.value.flatMap(g => g.tools.map(t => ({
@@ -48,7 +49,7 @@ onMounted(() => { void refresh() })
       </div>
       <el-alert v-if="failed" title="工具目录加载失败，请刷新重试" type="error" :closable="false" />
       <el-alert v-if="unavailable.length" :title="'暂时无法发现工具的 Agent：' + unavailable.join('、')" type="warning" :closable="false" />
-      <el-table ref="table" v-loading="loading" :data="rows" row-key="key" stripe size="small"
+      <PagedTable ref="table" v-loading="loading" :data="rows" :reset-key="search" row-key="key" stripe size="small"
         empty-text="当前账号暂无可发现的工具" @row-click="toggle">
         <el-table-column type="expand" width="42">
           <template #default="{ row }">
@@ -62,7 +63,7 @@ onMounted(() => { void refresh() })
         <el-table-column prop="agent_id" label="关联 Agent" min-width="150" />
         <el-table-column prop="description" label="描述" min-width="220" show-overflow-tooltip />
         <el-table-column label="状态" width="88"><template #default><el-tag type="success" size="small">已发现</el-tag></template></el-table-column>
-      </el-table>
+      </PagedTable>
     </div>
   </section>
 </template>

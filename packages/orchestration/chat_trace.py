@@ -77,6 +77,7 @@ def chat_turn_records(parsed: dict[str, Any], reply: str, meta: dict[str, Any] |
                 "intent_source": parsed.get("source"),
                 "intent_latency_ms": parsed.get("latency_ms"),
                 "source_plan": parsed.get("source_plan"),
+                "coding_plan": (parsed.get("capability_selection") or {}).get("plan"),
             },
         },
     ]

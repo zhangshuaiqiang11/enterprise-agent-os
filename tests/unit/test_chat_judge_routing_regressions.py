@@ -53,6 +53,13 @@ def test_quote_cost_variations_keep_the_restricted_cost_route(message):
     assert selected["slots"]["quote_id"] == "quote-003"
 
 
+@pytest.mark.asyncio
+async def test_bare_internal_cost_reaches_the_permission_checked_route():
+    selected = await route_chat("内部成本多少", [], None, {})
+    assert selected["intent"] == "quote_cost"
+    assert selected["slots"]["quote_id"] is None
+
+
 @pytest.mark.parametrize("message", [
     "根据 quote-001 写一份报价邮件摘要",
     "根据 quote-001 准备一份报价说明摘要",

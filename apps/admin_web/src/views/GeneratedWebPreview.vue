@@ -19,7 +19,10 @@ watch(() => [route.params.fileId, route.params.version], async ([fileId, version
   }
   try {
     const result = await previewGeneratedWebApi(fileId, Number(version))
-    if (active) page.value = result
+    if (active) {
+      page.value = result
+      if (route.query.download === '1') downloadHtml()
+    }
   } catch {
     if (active) error.value = '无法打开网页。请检查链接、文件权限或服务状态。'
   }

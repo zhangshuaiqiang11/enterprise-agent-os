@@ -25,7 +25,8 @@ from packages.storage.file_security import (
     sniff_and_validate,
     validate_project_id,
 )
-from packages.storage.object_store import ObjectStore
+from packages.storage.coding_artifacts import CODING_PROJECTS, FORMATS, generated_artifact
+from packages.storage.object_store import ObjectStore, get_coding_object_store
 
 logger = logging.getLogger(__name__)
 
@@ -158,13 +159,18 @@ class FileService:
         knowledge: bool = False,
         *,
         artifact_kind: str | None = None,
+        artifact_title: str | None = None,
     ) -> tuple[AssetFile, AssetFileVersion]:
         if "file:write" not in user.permissions and not _has_admin_override(user):
             raise FileServiceError("RBAC_DENIED", "缺少 file:write 上传权限。", 403)
 
         safe_project = validate_project_id(project_id)
+        coding = artifact_kind in FORMATS
+        if coding and (file_id or publish or knowledge):
+            raise FileServiceError("INVALID_CODING_ARTIFACT", "生成制品必须作为独立的私有文件写入。", 422)
         try:
-            sniffed = sniff_and_validate(raw_filename, data, declared_mime)
+            sniffed = (generated_artifact(artifact_kind, safe_project, data) if coding
+                       else sniff_and_validate(raw_filename, data, declared_mime))
         except FileValidationError as exc:
             raise FileServiceError(exc.code, exc.message, exc.status_code) from exc
 
@@ -174,6 +180,8 @@ class FileService:
             if existing is None:
                 raise FileServiceError("NOT_FOUND", "要更新的目标文件不存在。", 404)
             _check_can_manage(user, existing)
+            if existing.project_id in CODING_PROJECTS:
+                raise FileServiceError("CODING_ARTIFACT_MANAGED", "编码制品由工作台生成，不能通过普通上传替换。", 409)
             if await self._check_knowledge_owner(user, existing) and not knowledge:
                 raise FileServiceError("KNOWLEDGE_MANAGED", "请在知识库中替换原件并重建索引。", 409)
             if existing.media_kind != sniffed.media_kind:
@@ -189,9 +197,14 @@ class FileService:
             target_file_id = f"f-{uuid4().hex[:16]}"
             next_version = 1
 
+        store = get_coding_object_store() if coding else self.store
+        storage_project = safe_project
+        if coding:
+            owner_segment = hashlib.sha256(user.user_id.encode()).hexdigest()[:24]
+            storage_project = f"{safe_project}-{owner_segment}"
         object_key = build_object_key(
             tenant_id=user.tenant_id,
-            project_id=safe_project,
+            project_id=storage_project,
             file_id=target_file_id,
             version=next_version,
             sha256=sniffed.sha256,
@@ -199,7 +212,7 @@ class FileService:
         )
 
         # 先写对象存储，若后续数据库事务失败则执行补偿删除，防止产生孤儿对象
-        stored = self.store.put_bytes(object_key, data, sniffed.mime_type)
+        stored = await asyncio.to_thread(store.put_bytes, object_key, data, sniffed.mime_type)
         try:
             if existing is None:
                 file_row = AssetFile(
@@ -216,7 +229,7 @@ class FileService:
                 self.db.add(file_row)
                 await self.db.flush()
                 # 默认授予所有者读、绑定与沙箱使用 ACL
-                for action in GRANTABLE_ACTIONS:
+                for action in (("file:read",) if coding else GRANTABLE_ACTIONS):
                     self.db.add(
                         AssetFileGrant(
                             file_id=file_row.id,
@@ -244,8 +257,11 @@ class FileService:
                 size_bytes=stored.size_bytes,
                 sha256=sniffed.sha256,
                 mime_type=sniffed.mime_type,
-                metadata_json=({**sniffed.metadata, "artifact_kind": artifact_kind}
-                               if artifact_kind else sniffed.metadata),
+                metadata_json={
+                    **sniffed.metadata,
+                    **({"artifact_kind": artifact_kind} if artifact_kind else {}),
+                    **({"title": artifact_title[:100]} if coding and artifact_title else {}),
+                },
                 uploaded_by=user.user_id,
             )
             self.db.add(version_row)
@@ -253,7 +269,7 @@ class FileService:
             return file_row, version_row
         except Exception:
             try:
-                self.store.delete(stored.key)
+                await asyncio.to_thread(store.delete, stored.key)
             except Exception:
                 logger.exception("orphan_object_cleanup_failed key=%s", stored.key)
             raise
@@ -439,7 +455,13 @@ class FileService:
         if version_row is None:
             raise FileServiceError("VERSION_NOT_FOUND", "指定版本不存在。", 404)
 
-        chunks = self.store.iter_bytes(version_row.object_key)
+        metadata = version_row.metadata_json or {}
+        store = self.store
+        if metadata.get("object_backend") == "coding_minio":
+            store = get_coding_object_store()
+            if (metadata.get("artifact_kind") not in FORMATS or version_row.bucket != store.bucket):
+                raise FileServiceError("STORAGE_MISMATCH", "制品存储位置无效。", 503)
+        chunks = store.iter_bytes(version_row.object_key)
         return FileStreamHandle(file=file_row, version=version_row, chunks=chunks)
 
     async def bind_to_task(
@@ -468,6 +490,8 @@ class FileService:
         if file_row is None:
             raise FileServiceError("NOT_VISIBLE", "文件不存在或不可访问。", 404)
 
+        if file_row.project_id in CODING_PROJECTS:
+            raise FileServiceError("CODING_ARTIFACT_MANAGED", "编码制品只供预览与下载。", 409)
         # 绑定时强制校验 file:bind + published 状态 + 合法委派链
         await self._authorize_file_action(
             user,

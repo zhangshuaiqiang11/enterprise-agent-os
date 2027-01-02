@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TablePage from './TablePage.vue'
 import { ref } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import { catalog, type Source, type SqlResult } from '../api/knowledge'
@@ -71,14 +72,16 @@ async function submit() {
     </div>
     <p>{{ result.scope }}</p>
     <div v-if="result.rows.length" class="scroll">
-      <table aria-label="查询结果">
-        <thead><tr><th v-for="(name, i) in result.columns" :key="i" scope="col">{{ name }}</th></tr></thead>
-        <tbody>
-          <tr v-for="(row, i) in result.rows" :key="i">
-            <td v-for="(value, j) in row" :key="j">{{ value ?? '当前可见范围内没有匹配记录' }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <TablePage v-slot="{ rows: pageRows }" :data="result.rows">
+        <table aria-label="查询结果">
+          <thead><tr><th v-for="(name, i) in result.columns" :key="i" scope="col">{{ name }}</th></tr></thead>
+          <tbody>
+            <tr v-for="(row, i) in pageRows" :key="i">
+              <td v-for="(value, j) in row" :key="j">{{ value ?? '当前可见范围内没有匹配记录' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </TablePage>
     </div>
     <p v-else>当前可见范围内没有匹配记录。</p>
     <details>

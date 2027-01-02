@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TablePage from '../components/TablePage.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
@@ -230,24 +231,26 @@ function saveAttributes() {
           </el-checkbox-group>
         </form>
         <div v-if="access.rules.length" class="scroll">
-          <table>
-            <thead><tr><th>生效范围</th><th>对象</th><th>权限</th><th>操作</th></tr></thead>
-            <tbody>
-              <tr v-for="item in access.rules" :key="[item.document_id, item.kind, item.subject].join('/')">
-                <td>{{ item.document_id ? documents.get(item.document_id) ?? item.document_id : '整个知识库' }}</td>
-                <td>{{ describe(item) }}</td>
-                <td><el-tag :type="item.effect === 'allow' ? 'success' : 'danger'">{{ item.effect === 'allow' ? '允许' : '拒绝' }}</el-tag>
-                  {{ (item.actions ?? ['read']).map(a => actionNames[a]).join('、') }}</td>
-                <td>
-                  <el-button link type="primary" :disabled="busy" @click="editRule(item)">编辑</el-button>
-                  <el-popconfirm :title="item.effect === 'deny' ? '移除拒绝规则后，其他授权可能生效。确认移除？' : '确认移除这条允许规则？'"
-                    width="240" confirm-button-text="移除" cancel-button-text="取消" @confirm="saveRule(item)">
-                    <template #reference><el-button link type="danger" :disabled="busy">移除</el-button></template>
-                  </el-popconfirm>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <TablePage v-slot="{ rows: pageRows }" :data="access.rules">
+            <table>
+              <thead><tr><th>生效范围</th><th>对象</th><th>权限</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr v-for="item in pageRows" :key="[item.document_id, item.kind, item.subject].join('/')">
+                  <td>{{ item.document_id ? documents.get(item.document_id) ?? item.document_id : '整个知识库' }}</td>
+                  <td>{{ describe(item) }}</td>
+                  <td><el-tag :type="item.effect === 'allow' ? 'success' : 'danger'">{{ item.effect === 'allow' ? '允许' : '拒绝' }}</el-tag>
+                    {{ (item.actions ?? ['read']).map(a => actionNames[a]).join('、') }}</td>
+                  <td>
+                    <el-button link type="primary" :disabled="busy" @click="editRule(item)">编辑</el-button>
+                    <el-popconfirm :title="item.effect === 'deny' ? '移除拒绝规则后，其他授权可能生效。确认移除？' : '确认移除这条允许规则？'"
+                      width="240" confirm-button-text="移除" cancel-button-text="取消" @confirm="saveRule(item)">
+                      <template #reference><el-button link type="danger" :disabled="busy">移除</el-button></template>
+                    </el-popconfirm>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </TablePage>
         </div>
         <p v-else>尚未添加检索规则。</p>
       </template>
@@ -281,16 +284,18 @@ function saveAttributes() {
       </div>
       <p>仅按当前已保存的规则模拟已发布文档。实际检索时，服务端会再次校验权限。</p>
       <div v-if="viewer && preview.length" class="scroll">
-        <table>
-          <thead><tr><th>已发布文档</th><th>检索</th><th>判定依据</th></tr></thead>
-          <tbody>
-            <tr v-for="item in preview" :key="item.doc.id">
-              <td>{{ documents.get(item.doc.id) }} · v{{ item.doc.active }}</td>
-              <td><el-tag :type="item.allowed ? 'success' : 'info'">{{ item.allowed ? '允许' : '拒绝' }}</el-tag></td>
-              <td>{{ item.reason }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <TablePage v-slot="{ rows: pageRows }" :data="preview">
+          <table>
+            <thead><tr><th>已发布文档</th><th>检索</th><th>判定依据</th></tr></thead>
+            <tbody>
+              <tr v-for="item in pageRows" :key="item.doc.id">
+                <td>{{ documents.get(item.doc.id) }} · v{{ item.doc.active }}</td>
+                <td><el-tag :type="item.allowed ? 'success' : 'info'">{{ item.allowed ? '允许' : '拒绝' }}</el-tag></td>
+                <td>{{ item.reason }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </TablePage>
       </div>
     </section>
     <section v-if="access?.can_organize" class="panel">

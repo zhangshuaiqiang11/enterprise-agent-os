@@ -5,13 +5,13 @@ import re
 from fastapi import HTTPException
 
 from packages.orchestration.chat_capabilities import capability_target, select_capability
+from packages.orchestration.coding_intent import plan_coding
 from packages.orchestration.governed import ASSET_REF, HISTORY_REF, KB_REF, MULTI, plan
 from packages.orchestration.intent import (
     GREETING_RE, QUOTE_ID_RE, REVIEW_ID_RE, classify_quote, detect_intent, intent_result,
 )
 from packages.orchestration.internal_knowledge import corrected_query, person_followup
 from packages.orchestration.source_plan import SourcePlan, database_requested, named_subject, plan_sources
-from packages.orchestration.static_web import requested as static_web_requested
 from packages.tooling.public_search_intent import explicit_search_slots, search_slots
 
 
@@ -172,6 +172,8 @@ def next_chat_task(parsed, meta):
         return None
     kind = selected["kind"]
     task = {"intent": intent, "text": parsed.get("task_text") or parsed["raw_text"]}
+    if kind in {"static_web_page", "coding_project"} and isinstance(meta.get("coding_artifact"), dict):
+        return {**task, "coding_artifact": meta["coding_artifact"]}
     if kind == "clarify":
         return {**task, "options": selected.get("options"), "missing": selected.get("missing")}
     if kind == "internal_knowledge" and meta.get("outcome") in {"completed", "partial"}:
@@ -197,6 +199,13 @@ async def route_chat(text, history, user, user_context):
         return _governed(raw, "parallel")
     if explicit := explicit_search_slots(raw):
         return _public_route(raw, explicit, "用户指定公开来源")
+    if coding := plan_coding(raw):
+        selected = coding.selection()
+        if coding.kind == "static_html" and not coding.deployment_requested:
+            selected["kind"] = "static_web_page"
+        elif coding.kind == "deploy_existing":
+            selected["artifact"] = _previous_task(history).get("coding_artifact")
+        return _governed(raw, "auto_capability", selected)
     if re.search(r"\bMCP\b|连接器", raw, re.I):
         selected = await select_capability(user, raw)
         if selected:
@@ -217,8 +226,12 @@ async def route_chat(text, history, user, user_context):
             subject = _person_context(history) if person_followup(original) else named_subject(original)
             return _planned_route(raw, SourcePlan("knowledge", "沿用原问题，仅检索授权知识库", original,
                                                   subject))
-    if static_web_requested(raw):
-        return _governed(raw, "auto_capability", {"kind": "static_web_page"})
+    if _QUOTE_STATUS.fullmatch(raw):
+        if continued := await _continue_task(raw, history, user):
+            return continued
+        if restricted := classify_quote(raw):
+            if restricted["intent"] == "quote_cost":
+                return restricted
     decision = plan_sources(raw)
     if decision and decision.kind == "knowledge" and not decision.subject and "知识库" in raw:
         selection = await select_capability(user, raw)

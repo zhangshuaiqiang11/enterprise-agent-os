@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedTable from '../PagedTable.vue'
 import { computed, onUnmounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Upload } from '@element-plus/icons-vue'
@@ -100,7 +101,7 @@ async function remove(doc: Doc) {
     <el-alert v-if="failures.length" type="error" title="以下文档未确认上传成功" @close="failures = []">
       <div v-for="(message, i) in failures" :key="i">{{ message }}</div>
     </el-alert>
-    <el-table :data="filtered" row-key="id">
+    <PagedTable :data="filtered" :reset-key="keyword + state" newest-by="updated_at" row-key="id">
       <el-table-column v-if="base.manage" type="expand" width="38">
         <template #default="{ row }">
           <BuildSteps v-if="latest(row)" class="record" :version="latest(row)!" />
@@ -150,7 +151,7 @@ async function remove(doc: Doc) {
         <el-empty :image-size="70" :description="state || keyword ? '没有符合条件的文档' : base.manage ?
           '上传第一份文档，处理完成后可预览原件和切片。' : '暂无已发布文档'" />
       </template>
-    </el-table>
+    </PagedTable>
     <VersionReview v-if="can(base, 'review') && selected" :key="selected.id" :base-id="base.id" :doc="selected"
       :can-write="can(base, 'write')" :can-publish="can(base, 'publish')"
       @close="reviewing = ''" @refresh="emit('refresh')" />

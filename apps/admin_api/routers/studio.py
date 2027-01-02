@@ -2675,6 +2675,10 @@ async def answer_governed_chat(parsed,user,request):
             from packages.orchestration.static_web import generate_page
 
             return await generate_page(user, text)
+        if selected["kind"] == "coding_project":
+            from packages.orchestration.coding_project import deliver_coding
+
+            return await deliver_coding(user, text, selected.get("artifact"))
         if selected["kind"] == "source_plan":
             from packages.orchestration.source_execution import execute_source_plan
 
@@ -3068,7 +3072,7 @@ def write_chat_turn(r, parsed, reply, meta):
     r.doc["state"]["execution"] = None
     r.doc["state"]["source"] = None
     r.doc["state"]["chat_task"] = None
-    for field in ("need_scope", "need_case", "need_quote", "need_review", "error_code",
+    for field in ("need_scope", "need_case", "need_quote", "need_review", "error_code", "coding_artifact",
                   "tool", "quote_id", "case_id", "review_id", "rag", "result_count",
                   "source_plan", "source_results", "database_trace_id", "live_result_only", "lookup_state"):
         r.doc["state"][field] = None

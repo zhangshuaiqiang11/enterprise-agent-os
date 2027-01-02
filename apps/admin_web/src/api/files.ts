@@ -180,6 +180,14 @@ export async function previewGeneratedWebApi(fileId: string, version: number) {
   return data
 }
 
+export async function downloadCodingSourceApi(fileId: string, version: number) {
+  const { data } = await http.get<Blob>(
+    `/files/${encodeURIComponent(fileId)}/coding-source`,
+    { params: { version }, responseType: 'blob' },
+  )
+  return data
+}
+
 export async function bindFileToTaskApi(payload: {
   run_id: string
   file_id: string
@@ -208,7 +216,25 @@ export async function runSandboxAuditApi(runId: string, idempotencyKey: string) 
 }
 
 export async function getSandboxAuditApi(runId: string) {
-  const { data } = await http.get<SandboxAuditJob>(auditPath(runId))
+  const { data, status } = await http.get<SandboxAuditJob>(auditPath(runId), {
+    validateStatus: status => status === 200 || status === 404,
+  })
+  return status === 404 ? null : data
+}
+
+export interface AttachmentTask {
+  id: string
+  name: string
+  summary?: string
+  mode?: string
+  status: string
+  updated: string
+}
+
+export async function listAttachmentTasksApi(q = '', offset = 0) {
+  const { data } = await http.get<{ items: AttachmentTask[]; has_more: boolean }>(
+    '/files/binding-targets', { params: { q, offset } },
+  )
   return data
 }
 

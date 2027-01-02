@@ -5,6 +5,7 @@ export interface IamUserItem {
   username: string
   tenant_id: string
   is_active: boolean
+  created_at: string | null
   roles: string[]
   permissions: string[]
   knowledge_clearance: number

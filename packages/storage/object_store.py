@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import lru_cache
 import hashlib
 import io
 import os
@@ -190,6 +191,12 @@ class FilesystemObjectStore:
 
 _default_store: ObjectStore | None = None
 _store_lock = Lock()
+
+
+@lru_cache(maxsize=1)
+def get_coding_object_store() -> MinioObjectStore:
+    """Coding deliverables require a private MinIO bucket, including offline UI sessions."""
+    return MinioObjectStore(bucket=os.getenv("CODING_ARTIFACT_BUCKET", "agent-os-coding"))
 
 
 def get_object_store() -> ObjectStore:

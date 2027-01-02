@@ -34,6 +34,7 @@ const report = {
 
 function mockApi(calls) {
   let state = 'queued'
+  const submitted = new Set()
   return async (req, res, next) => {
     if (!req.url.startsWith('/api/')) return next()
     const respond = (body, status = 200) => {
@@ -45,6 +46,14 @@ function mockApi(calls) {
         permissions: ['agent:invoke', 'file:read', 'file:write', 'file:bind', 'file:sandbox'] },
     })
     if (req.url.endsWith('/files')) return respond({ total: 0, items: [] })
+    if (req.url.startsWith('/api/v1/files/binding-targets')) {
+      return respond({ has_more: false, items: ['legacy', 'lost', 'stale', 'exhausted'].map(id => ({
+        id, name: '任务 ' + id, status: 'completed', updated: '2027-01-01T00:00:00Z',
+      })) })
+    }
+    if (/\/files\/bindings\/\w+$/.test(req.url)) {
+      return respond({ total: 1, items: [{ filename: '测试文件.txt', pinned_version: 1 }] })
+    }
     const match = req.url.match(/\/bindings\/(\w+)\/sandbox-audit(?:\/(retry|cancel))?$/)
     if (!match) return respond({}, 404)
     const [, run, action = req.method === 'GET' ? 'query' : 'submit'] = match
@@ -52,8 +61,10 @@ function mockApi(calls) {
     for await (const chunk of req) data += chunk
     calls.push({ run, action, body: data && JSON.parse(data), key: req.headers['idempotency-key'] })
     const first = calls.filter(c => c.run === run && c.action === action).length === 1
+    if (action === 'query' && !submitted.has(run) && run !== 'exhausted') return respond({}, 404)
     if (action === 'submit') {
       if (run === 'lost' && first) return respond({}, 504)
+      submitted.add(run)
       state = run === 'lost' ? 'running' : 'queued'
       return respond({ run_id: run, task_id: 't1', status: 'queued' }, 202)
     }
@@ -155,14 +166,18 @@ test(name, { timeout: live ? 210000 : 60000 }, async () => {
       if (result.exceptionDetails) throw new Error(result.exceptionDetails.text)
       return result.result.value
     }
-    const input = `document.querySelector('input[placeholder="绑定目标 Studio Run ID"]')`
+    const input = 'document.querySelector("#task-select")'
     const fill = async (id) => {
-      await waitFor(() => evaluate('Boolean(' + input + ')'), 'file center did not load')
-      await evaluate(`(() => {
-        const input = ${input}
-        input.value = ${JSON.stringify(id)}
-        input.dispatchEvent(new Event('input', {bubbles: true}))
-      })()`)
+      if (!await evaluate('Boolean(' + input + ')')) await click('任务附件与核对')
+      if (live) {
+        await waitFor(() => evaluate('Boolean(document.querySelector("#task-search"))'), 'task search missing')
+        await evaluate('(() => { const input = document.querySelector("#task-search"); input.value = ' +
+          JSON.stringify(id) + '; input.dispatchEvent(new Event("input", {bubbles: true})) })()')
+      }
+      await waitFor(() => evaluate('Boolean(' + input + ' && [...' + input +
+        '.options].some(o => o.value === ' + JSON.stringify(id) + '))'), 'task option missing: ' + id)
+      await evaluate('(() => { const select = ' + input + '; select.value = ' + JSON.stringify(id) +
+        '; select.dispatchEvent(new Event("change", {bubbles: true})) })()')
     }
     const buttonFor = (label) => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)})`
     const click = async (label) => {
@@ -176,7 +191,7 @@ test(name, { timeout: live ? 210000 : 60000 }, async () => {
     await click('触发沙箱核对')
     if (live) {
       await waitFor(async () => {
-        const failure = calls.find(status => status >= 400)
+        const failure = calls.find(status => status >= 400 && status !== 404)
         if (failure) throw new Error('Audit HTTP status ' + failure)
         if (await evaluate('/沙箱核对 · (执行失败|权限不足|已取消)/.test(document.body.innerText)')) {
           throw new Error('Audit finished without a report')
@@ -184,8 +199,8 @@ test(name, { timeout: live ? 210000 : 60000 }, async () => {
         return includes('全部校验通过')
       }, 'Missing verified report', 180000)
       assert.ok(await includes('执行完成'))
-      assert.ok(await includes(runId))
-      assert.equal(calls[0], 202)
+      assert.equal(await evaluate('document.querySelector("#task-select").value'), runId)
+      assert.ok(calls.includes(202))
       assert.ok(calls.includes(200))
     } else {
       await visible('排队中')
@@ -196,7 +211,7 @@ test(name, { timeout: live ? 210000 : 60000 }, async () => {
       await click('触发沙箱核对')
       await visible('操作结果未确认')
       await send('Page.reload')
-      await waitFor(() => evaluate(`Boolean(${input}) && ${input}.value === ''`), 'file center did not reload')
+      await waitFor(() => evaluate('Boolean(' + buttonFor('任务附件与核对') + ')'), 'file center did not reload')
       await fill('lost')
       await click('触发沙箱核对')
       await visible('执行中')

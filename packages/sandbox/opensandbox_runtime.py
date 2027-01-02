@@ -15,7 +15,7 @@ from opensandbox.config import ConnectionConfig
 from opensandbox.exceptions import (
     SandboxTimeoutException, SandboxReadyTimeoutException, SandboxConnectionException,
 )
-from opensandbox.models.sandboxes import NetworkPolicy
+from opensandbox.models.sandboxes import NetworkPolicy, SandboxEndpoint
 from opensandbox.models import WriteEntry
 from opensandbox.models.execd import RunCommandOpts
 
@@ -138,6 +138,19 @@ def connection_config() -> ConnectionConfig:
         request_timeout=timedelta(seconds=180),
         use_server_proxy=True,
     )
+
+
+def sandbox_endpoint_url(endpoint: SandboxEndpoint) -> str:
+    """Return a request-ready URL for endpoints returned by OpenSandbox.
+
+    Some servers return an endpoint with an explicit scheme, while the local
+    server proxy returns only ``host/path``. The connection protocol is the
+    authoritative scheme in that case.
+    """
+    value = endpoint.endpoint.rstrip("/")
+    if "://" not in value:
+        value = f"{connection_config().protocol}://{value.lstrip('/')}"
+    return value
 
 
 def validate_audit_report(report: dict, attachments: list[SandboxAttachment]) -> None:

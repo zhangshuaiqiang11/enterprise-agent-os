@@ -10,7 +10,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT"
 
 RUN_DIR="$ROOT/local_data/run"
-SERVICES="opensandbox worker aegra patent_agent mcp day04_07 admin_api admin_web"
+SERVICES="opensandbox worker aegra patent_agent mcp day04_07 admin_api preview_api admin_web"
 TIMEOUT="${START_TIMEOUT:-90}"
 
 env_value() {
@@ -39,7 +39,9 @@ PATENT_PORT="$(url_port PATENT_AGENT_URL 18101)"
 MCP_PORT=18110
 SANDBOX_PORT=18082
 WEB_PORT="${ADMIN_WEB_PORT:-15173}"
+PREVIEW_PORT="${CODING_PREVIEW_PORT:-$(env_value CODING_PREVIEW_PORT 18003)}"
 export ADMIN_API_PORT="$ADMIN_PORT" ADMIN_WEB_PORT="$WEB_PORT"
+export CODING_PREVIEW_PORT="$PREVIEW_PORT"
 
 port_of() {
   case "$1" in
@@ -49,6 +51,7 @@ port_of() {
     mcp) echo "$MCP_PORT" ;;
     day04_07) echo "18107" ;;
     admin_api) echo "$ADMIN_PORT" ;;
+    preview_api) echo "$PREVIEW_PORT" ;;
     admin_web) echo "$WEB_PORT" ;;
     worker) echo "-" ;;
   esac
@@ -220,6 +223,8 @@ start() {
   py day04_07 uvicorn scripts.labs.day04_07:api --host 127.0.0.1 --port 18107 \
     --reload --reload-dir scripts/labs
   py admin_api uvicorn apps.admin_api.main:app --host 127.0.0.1 --port "$ADMIN_PORT" \
+    --reload --reload-dir apps --reload-dir packages
+  py preview_api uvicorn apps.coding_preview.main:app --host 127.0.0.1 --port "$PREVIEW_PORT" \
     --reload --reload-dir apps --reload-dir packages
   launch admin_web sh -c 'cd apps/admin_web && exec ./node_modules/.bin/vite'
 

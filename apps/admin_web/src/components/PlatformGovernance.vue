@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedTable from './PagedTable.vue'
 import { ref, watch, onUnmounted, computed } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -194,7 +195,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
             <el-button type="primary" :disabled="!provider || !tool" @click="work(register)">注册能力</el-button>
           </el-form>
           <h3>已注册能力</h3>
-          <el-table :data="regs" size="small" row-key="id">
+          <PagedTable :data="regs" size="small" row-key="id">
             <el-table-column type="expand"><template #default="{row}"><p>{{row.description}}</p><pre>{{JSON.stringify(row.schema,null,2)}}</pre><small>{{row.id}}</small></template></el-table-column>
             <el-table-column prop="provider" label="连接器" />
             <el-table-column prop="name" label="能力" />
@@ -203,7 +204,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
             <el-table-column label="操作" width="140"><template #default="{row}">
               <el-button link @click="editRegistration(row)">修改</el-button>
               <el-button v-if="row.enabled" link @click="work(()=>disable(row.id))">停用</el-button></template></el-table-column>
-          </el-table>
+          </PagedTable>
           <el-dialog :model-value="!!editing" title="修改能力授权" @close="editing=undefined" append-to-body>
             <el-form label-position="top">
               <el-form-item label="用户 ID"><el-input v-model="editUsers" /></el-form-item>
@@ -239,20 +240,20 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
               <el-button :disabled="!planText || !templateName.trim()" @click="work(saveTemplate)">保存为团队模板</el-button>
             </template>
             <el-button @click="work(loadTemplates)">刷新团队模板</el-button>
-            <el-table :data="templates" size="small">
+            <PagedTable :data="templates" size="small">
               <el-table-column prop="name" label="团队模板" />
               <el-table-column label="操作"><template #default="{row}">
                 <el-button link @click="planText=JSON.stringify(row.plan,null,2)">载入计划</el-button>
                 <el-button v-if="admin" link type="danger" @click="work(()=>disableTemplate(row.id))">停用</el-button>
               </template></el-table-column>
-            </el-table>
+            </PagedTable>
           </el-form>
         </el-tab-pane>
         <el-tab-pane label="任务与恢复" name="runs">
           <el-button @click="work(refresh)">刷新任务</el-button>
-          <el-table :data="runs" size="small" @row-click="(r:Run)=>work(()=>inspect(r.id))">
+          <PagedTable :data="runs" newest-by="created_at" size="small" @row-click="(r:Run)=>work(()=>inspect(r.id))">
             <el-table-column prop="id" label="任务 ID" min-width="240" /><el-table-column prop="status" label="状态" />
-          </el-table>
+          </PagedTable>
           <template v-if="current">
             <h3>任务检查点 · {{current.status}}</h3>
             <p v-if="current.status==='paused'">已保存完成的节点，继续后将执行剩余节点。</p>
@@ -284,12 +285,12 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
             <el-checkbox v-model="capture" :disabled="arenaType==='models' && !!images.length">允许将失败文本和预期保存为回归样本</el-checkbox>
             <el-button type="primary" :disabled="!arenaText || (arenaType==='models' ? arenaModels.length<2 : !agentId || split(versions).length<2)" @click="work(arena)">运行对照</el-button>
           </el-form>
-          <el-table v-if="arenaRows.length" :data="arenaRows" size="small">
+          <PagedTable v-if="arenaRows.length" :data="arenaRows" size="small">
             <el-table-column label="版本 / 模型" width="150"><template #default="{row}">{{row.model || row.version}}</template></el-table-column>
             <el-table-column prop="status" label="状态" width="110" /><el-table-column prop="elapsed_ms" label="耗时 ms" width="100" />
             <el-table-column prop="answer" label="输出结果" min-width="220" show-overflow-tooltip />
             <el-table-column label="断言" width="90"><template #default="{row}">{{row.checks?.matched ?? 0}} / {{row.checks?.total ?? 0}}</template></el-table-column>
-          </el-table>
+          </PagedTable>
           <div v-if="arenaId && arenaType==='versions'" class="gate">
             <el-input-number v-model="gateVersion" :min="1" />
             <el-button @click="work(gate)">检查该版本发布门禁</el-button>
@@ -301,12 +302,12 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <template v-if="budget?.configured">
             <h3>租户今日预算</h3>
             <p>已占用 {{(budget.reserved_micro_usd || 0)/1000000}} / {{(budget.daily_micro_usd || 0)/1000000}} USD · {{budget.rpm}} RPM</p>
-            <el-table :data="budget.models" size="small">
+            <PagedTable :data="budget.models" size="small">
               <el-table-column prop="id" label="模型" />
               <el-table-column prop="rpm" label="RPM" />
               <el-table-column label="已占用 USD"><template #default="{row}">{{row.reserved_micro_usd/1000000}}</template></el-table-column>
               <el-table-column label="日预算 USD"><template #default="{row}">{{row.daily_micro_usd/1000000}}</template></el-table-column>
-            </el-table>
+            </PagedTable>
           </template>
         </el-tab-pane>
         <el-tab-pane v-if="admin" label="评估与门禁" name="evidence">
@@ -316,18 +317,18 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
               :title="'自动回归 '+(operations.automation.enabled?'已启用':'未启用')+' · 过期租约 '+operations.expired_leases+' · 待审核样本 '+operations.pending_in_recent_evidence" />
             <p>任务状态 {{JSON.stringify(operations.workflow_counts)}} · 回归间隔 {{operations.automation.interval_seconds}} 秒</p>
             <p>模型建议 {{operations.model_recommendation.reason}}</p>
-            <el-table :data="operations.model_recommendation.ranking || []" size="small">
+            <PagedTable :data="operations.model_recommendation.ranking || []" size="small">
               <el-table-column prop="model" label="模型" />
               <el-table-column prop="cases" label="样本数" />
               <el-table-column prop="mean_micro_usd" label="平均费用（微美元）" />
               <el-table-column prop="p95_ms" label="P95 毫秒" />
-            </el-table>
+            </PagedTable>
             <pre>{{JSON.stringify(operations.attempts,null,2)}}</pre>
           </template>
           <div class="gate"><el-button @click="work(refresh)">刷新证据</el-button><el-button @click="work(async()=>{const r=await platform.regressions(); ElMessage.success('新增 '+r.created+' 条待审核回归候选'); await refresh()})">采集失败样本</el-button></div>
           <el-input v-model="reviewExpected" type="textarea" :rows="2" placeholder="审核通过前填写预期答案，每行一条" />
           <el-input v-model="reviewPlan" type="textarea" :rows="3" placeholder="工作流候选审核时填写脱敏的回归计划 JSON" />
-          <el-table :data="evidence" size="small">
+          <PagedTable :data="evidence" newest-by="created_at" size="small">
             <el-table-column type="expand"><template #default="{row}">
               <pre>{{JSON.stringify(row.data,null,2)}}</pre>
               <template v-if="row.kind==='regression' && row.data.state==='pending'">
@@ -337,7 +338,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
               <el-button v-if="row.kind==='regression' && row.data.state==='approved'" @click="work(()=>runCase(row.id))">执行回归</el-button>
             </template></el-table-column>
             <el-table-column prop="kind" label="证据类型" /><el-table-column prop="id" label="编号" min-width="240" /><el-table-column prop="created_at" label="时间" min-width="160" />
-          </el-table>
+          </PagedTable>
         </el-tab-pane>
       </el-tabs>
     </div>

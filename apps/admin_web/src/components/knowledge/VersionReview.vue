@@ -17,7 +17,7 @@ const saving = ref(false)
 const failed = ref(false)
 const chunks = ref<Chunk[]>([])
 const page = ref(1)
-const perPage = 8
+const perPage = 10
 const visible = computed(() => chunks.value.slice((page.value - 1) * perPage, page.value * perPage))
 const settings = ref(splitOf())
 const reason = ref('')

@@ -49,7 +49,7 @@ def test_capability_discovery(
         "/api/v1/agents",
         headers=auth_headers("advisor"),
         params={
-            "capability": "approval.review",
+            "capability": "review",
         },
     )
 
@@ -59,7 +59,7 @@ def test_capability_discovery(
 
     assert len(items) >= 1
 
-    assert all(item["capability"] == "approval.review" for item in items)
+    assert all(item["capability"] == "review" for item in items)
 
 
 def test_unknown_agent(

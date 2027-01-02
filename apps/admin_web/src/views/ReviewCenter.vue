@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedTable from '../components/PagedTable.vue'
 import {
   onMounted,
   ref,
@@ -137,9 +138,9 @@ onMounted(loadTasks)
         </el-tag>
       </div>
 
-      <el-table
+      <PagedTable
         v-loading="loading"
-        :data="tasks"
+        :data="tasks" newest-by="created_at"
         row-key="thread_id"
         empty-text="暂无待审批任务"
       >
@@ -215,7 +216,7 @@ onMounted(loadTasks)
             </el-button>
           </template>
         </el-table-column>
-      </el-table>
+      </PagedTable>
     </div>
   </section>
 </template>

@@ -57,4 +57,25 @@ test('clicking a conversation fetches its cost records and clearing restores the
   clear.click()
   await delay(50)
   assert.deepEqual(calls, [{ days: 7 }, { days: 7, conversation_id: id }, { days: 7 }])
+
+  window.reply = () => ({
+    summary: {}, daily: [], stages: [], records: [],
+    conversations: Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), title: '对话 ' + (i + 1), last_activity: '2027-01-' + String(i + 1).padStart(2, '0') + 'T00:00:00Z',
+    })),
+  })
+  const refresh = [...window.document.querySelectorAll('button')].find(el => el.textContent.trim() === '刷新')
+  assert.ok(refresh)
+  refresh.click()
+  await delay(100)
+  const card = [...window.document.querySelectorAll('.el-card')].find(el => el.querySelector('h2')?.textContent === '对话明细')
+  assert.ok(card)
+  const titles = () => [...card.querySelectorAll('tbody tr')].map(row => row.querySelector('td')?.textContent.trim())
+  assert.equal(titles().length, 10)
+  assert.equal(titles()[0], '对话 12')
+  const next = card.querySelector('.btn-next')
+  assert.ok(next)
+  next.click()
+  await delay(50)
+  assert.deepEqual(titles(), ['对话 2', '对话 1'])
 })

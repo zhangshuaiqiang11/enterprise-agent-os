@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedTable from '../PagedTable.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -181,7 +182,7 @@ async function remove(base: Base) {
       </div>
     </div>
     <el-alert v-if="error" type="error" :closable="false" :title="error" show-icon />
-    <el-table v-else-if="!id" v-loading="loading" :data="filtered" row-key="id" class="catalog">
+    <PagedTable v-else-if="!id" v-loading="loading" :data="filtered" :reset-key="keyword" newest-by="updated_at" row-key="id" class="catalog">
       <el-table-column label="知识库名称" min-width="210">
         <template #default="{ row }">
           <button class="base-link" @click="open(row)">
@@ -213,7 +214,7 @@ async function remove(base: Base) {
         <el-empty v-if="!loading" :image-size="80" :description="keyword ? '未找到匹配的知识库' :
           canCreate ? '新建一个私有知识库，上传文档后核对切片并发布。' : '暂无可访问的知识库，请联系负责人授权。'" />
       </template>
-    </el-table>
+    </PagedTable>
     <el-skeleton v-else-if="!current" animated :rows="4" />
     <template v-else>
       <el-radio-group v-model="tab" aria-label="库内功能" class="sections">

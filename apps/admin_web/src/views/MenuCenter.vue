@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedTable from '../components/PagedTable.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getNavigation, saveNavigation, type MenuNode, type MenuRoute } from '../api/catalog'
@@ -14,13 +15,33 @@ const dialog = ref(false)
 const form = ref<MenuNode>({ id: '', parent_id: null, label: '', path: null, enabled: true })
 const parentChoice = ref('__root__')
 const editing = ref(false)
+const collapsed = ref(new Set<string>())
 const tree = computed(() => navigationTree(items.value))
 const flat = computed(() => {
-  const all: NavigationBranch[] = []
-  function visit(nodes: NavigationBranch[]) { for (const n of nodes) { all.push(n); visit(n.children) } }
+  const all: (Omit<NavigationBranch, 'children'> & { hasChildren: boolean })[] = []
+  function visit(nodes: NavigationBranch[]) {
+    for (const { children, ...node } of nodes) {
+      all.push({ ...node, hasChildren: children.length > 0 })
+      visit(children)
+    }
+  }
   visit(tree.value)
   return all
 })
+const visible = computed(() => {
+  let hiddenBelow = 0
+  return flat.value.filter(node => {
+    if (hiddenBelow && node.depth > hiddenBelow) return false
+    hiddenBelow = collapsed.value.has(node.id) ? node.depth : 0
+    return true
+  })
+})
+function toggleBranch(id: string) {
+  const next = new Set(collapsed.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  collapsed.value = next
+}
 const dirty = computed(() => JSON.stringify(items.value) !== original.value)
 const parentOptions = computed(() => {
   const excluded = new Set([form.value.id])
@@ -45,6 +66,7 @@ async function load() {
   finally { loading.value = false }
 }
 function add(parent: string | null = null) {
+  if (parent && collapsed.value.has(parent)) toggleBranch(parent)
   editing.value = false
   form.value = { id: 'custom-' + crypto.randomUUID().replaceAll('-', ''), parent_id: parent, label: '', path: null, enabled: true }
   parentChoice.value = parent || '__root__'
@@ -107,9 +129,18 @@ onMounted(() => { void load() })
     </div>
     <div class="panel catalog-panel">
       <el-alert v-if="failed" title="菜单配置加载失败" type="error" :closable="false" />
-      <el-table v-loading="loading" :data="tree" row-key="id" stripe size="small" default-expand-all
-        :tree-props="{ children: 'children' }">
-        <el-table-column prop="label" label="菜单名称" min-width="210" />
+      <PagedTable v-loading="loading" :data="visible" row-key="id" stripe size="small">
+        <el-table-column label="菜单名称" min-width="210">
+          <template #default="{ row }">
+            <span :style="{ paddingInlineStart: (row.depth - 1) * 18 + 'px' }">
+              <button v-if="row.hasChildren" class="branch-toggle" :aria-expanded="!collapsed.has(row.id)"
+                :aria-label="(collapsed.has(row.id) ? '展开' : '收起') + row.label" @click="toggleBranch(row.id)">
+                {{ collapsed.has(row.id) ? '▸' : '▾' }}
+              </button>
+              {{ row.label }}
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column label="层级" width="75"><template #default="{ row }">第 {{ row.depth }} 级</template></el-table-column>
         <el-table-column label="关联页面" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ row.path || '目录' }}</template>
@@ -123,7 +154,7 @@ onMounted(() => { void load() })
           <el-button link :disabled="!canMove(row, -1)" @click="move(row, -1)">上移</el-button>
           <el-button link :disabled="!canMove(row, 1)" @click="move(row, 1)">下移</el-button>
         </template></el-table-column>
-      </el-table>
+      </PagedTable>
     </div>
     <el-dialog v-model="dialog" :title="editing ? '编辑菜单' : '添加菜单'" width="min(480px, 94vw)">
       <el-form label-position="top">
@@ -147,5 +178,6 @@ onMounted(() => { void load() })
 </template>
 <style scoped>
 .catalog-panel { padding: 16px; }
+.branch-toggle { border: 0; background: transparent; cursor: pointer; color: inherit; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedTable from '../components/PagedTable.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listSkills, type SkillItem } from '../api/catalog'
@@ -51,7 +52,7 @@ onMounted(()=>{void refresh()})
       <el-input v-model="search" clearable placeholder="搜索技能" style="max-width:320px;margin-bottom:16px" />
       <el-alert v-if="failed" title="技能目录加载失败，请刷新重试" type="error" :closable="false" />
       <h3>自定义 Skill</h3>
-      <el-table :data="customRows" size="small" row-key="id" stripe empty-text="暂无自定义 Skill">
+      <PagedTable :data="customRows" size="small" row-key="id" stripe empty-text="暂无自定义 Skill">
         <el-table-column prop="name" label="名称" min-width="160" />
         <el-table-column prop="description" label="描述" min-width="200" />
         <el-table-column prop="revision" label="版本" width="75" />
@@ -60,14 +61,14 @@ onMounted(()=>{void refresh()})
           <el-button link @click="edit(row)">修改</el-button>
           <el-button v-if="row.enabled" link type="danger" @click="disable(row)">停用</el-button>
         </template></el-table-column>
-      </el-table>
+      </PagedTable>
       <h3>内置 Skill</h3>
-      <el-table :data="rows" row-key="name" stripe size="small" empty-text="暂无内置技能">
+      <PagedTable :data="rows" row-key="name" stripe size="small" empty-text="暂无内置技能">
         <el-table-column type="expand" width="42"><template #default="{row}"><p>来源 {{row.source}}</p><p>SHA-256 {{row.trusted_sha256 || '文件不可用'}}</p></template></el-table-column>
         <el-table-column prop="name" label="技能名称" min-width="160" />
         <el-table-column prop="description" label="描述" min-width="200" />
         <el-table-column label="关联 Agent" min-width="160"><template #default="{row}">{{row.agents.join('、')}}</template></el-table-column>
-      </el-table>
+      </PagedTable>
     </div>
     <el-drawer v-model="open" :title="id?'修改 Skill':'添加 Skill'" size="min(560px, 95vw)">
       <el-form label-position="top">

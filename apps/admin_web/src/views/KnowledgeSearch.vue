@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TablePage from '../components/TablePage.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import http from '../api/http'
@@ -273,24 +274,26 @@ async function search() {
         <summary>候选排名 · {{ result.candidates.length }} 条</summary>
         <p>按融合名次排列。每列显示名次和得分，— 表示该路未召回。展开文档名可核对切片内容。</p>
         <div class="scroll">
-          <table>
-            <thead><tr><th>文档与切片</th><th>BM25</th><th>向量</th><th>融合</th><th>{{ rerank ? '重排' : '最终' }}</th></tr></thead>
-            <tbody>
-              <tr v-for="hit in result.candidates" :key="key(hit)">
-                <td>
-                  <details>
-                    <summary>{{ hit.filename }} · v{{ hit.version }} · 第 {{ hit.page }} 页 · #{{ hit.index + 1 }}</summary>
-                    <el-tag v-if="hit.edited" size="small" type="warning">已修订</el-tag>
-                    <blockquote>{{ hit.text }}</blockquote>
-                  </details>
-                </td>
-                <td>{{ rank(hit.lexical_rank) }}<small v-if="hit.lexical_rank != null">{{ hit.lexical_score.toFixed(4) }}</small></td>
-                <td>{{ rank(hit.vector_rank) }}<small v-if="hit.vector_rank != null">{{ hit.vector_score.toFixed(4) }}</small></td>
-                <td>{{ rank(hit.rank_before) }}<small>{{ hit.fusion_score.toFixed(4) }}</small></td>
-                <td :class="{ selected: hit.rank_after <= topK }">{{ rank(hit.rank_after) }}<small>{{ hit.score.toFixed(4) }}</small></td>
-              </tr>
-            </tbody>
-          </table>
+          <TablePage v-slot="{ rows: pageRows }" :data="result.candidates">
+            <table>
+              <thead><tr><th>文档与切片</th><th>BM25</th><th>向量</th><th>融合</th><th>{{ rerank ? '重排' : '最终' }}</th></tr></thead>
+              <tbody>
+                <tr v-for="hit in pageRows" :key="key(hit)">
+                  <td>
+                    <details>
+                      <summary>{{ hit.filename }} · v{{ hit.version }} · 第 {{ hit.page }} 页 · #{{ hit.index + 1 }}</summary>
+                      <el-tag v-if="hit.edited" size="small" type="warning">已修订</el-tag>
+                      <blockquote>{{ hit.text }}</blockquote>
+                    </details>
+                  </td>
+                  <td>{{ rank(hit.lexical_rank) }}<small v-if="hit.lexical_rank != null">{{ hit.lexical_score.toFixed(4) }}</small></td>
+                  <td>{{ rank(hit.vector_rank) }}<small v-if="hit.vector_rank != null">{{ hit.vector_score.toFixed(4) }}</small></td>
+                  <td>{{ rank(hit.rank_before) }}<small>{{ hit.fusion_score.toFixed(4) }}</small></td>
+                  <td :class="{ selected: hit.rank_after <= topK }">{{ rank(hit.rank_after) }}<small>{{ hit.score.toFixed(4) }}</small></td>
+                </tr>
+              </tbody>
+            </table>
+          </TablePage>
         </div>
       </details>
     </template>
@@ -304,31 +307,33 @@ async function search() {
       <p v-if="historyError" role="alert">{{ historyError }}</p>
       <p v-else-if="!historyBusy && !comparable.length">没有匹配的评估记录。选择相关文档后检索即可记录。</p>
       <div v-else-if="comparable.length" class="scroll">
-        <table class="runs">
-          <thead><tr><th>问题与标注</th><th>每路召回 / Top K</th><th>Recall@K</th><th>Precision@K</th><th>MRR</th><th>耗时</th><th>操作</th></tr></thead>
-          <tbody>
-            <tr v-for="row in comparable" :key="row.trace_id">
-              <td>
-                <details>
-                  <summary>{{ row.query }}</summary>
-                  <small v-for="id in row.parameters.expected_ids" :key="id">
-                    {{ documentNames.get(id) }} · v{{ row.versions[id] }}
-                  </small>
-                  <small>Trace {{ row.trace_id }}</small>
-                </details>
-                <small>{{ new Date(row.created_at).toLocaleString('zh-CN') }}</small>
-              </td>
-              <td>{{ row.parameters.recall_k }} / {{ row.parameters.top_k }}
-                <small>{{ modes[row.parameters.mode] }} · {{ row.parameters.rerank ? '重排' : '未重排' }}</small>
-              </td>
-              <td>{{ percent(row.metrics.recall) }}</td>
-              <td>{{ percent(row.metrics.precision) }}</td>
-              <td>{{ row.metrics.mrr.toFixed(3) }}</td>
-              <td>{{ row.total_ms }} ms</td>
-              <td><el-button link type="primary" :disabled="busy" @click="restore(row)">回填</el-button></td>
-            </tr>
-          </tbody>
-        </table>
+        <TablePage v-slot="{ rows: pageRows }" :data="comparable" newest-by="created_at">
+          <table class="runs">
+            <thead><tr><th>问题与标注</th><th>每路召回 / Top K</th><th>Recall@K</th><th>Precision@K</th><th>MRR</th><th>耗时</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr v-for="row in pageRows" :key="row.trace_id">
+                <td>
+                  <details>
+                    <summary>{{ row.query }}</summary>
+                    <small v-for="id in row.parameters.expected_ids" :key="id">
+                      {{ documentNames.get(id) }} · v{{ row.versions[id] }}
+                    </small>
+                    <small>Trace {{ row.trace_id }}</small>
+                  </details>
+                  <small>{{ new Date(row.created_at).toLocaleString('zh-CN') }}</small>
+                </td>
+                <td>{{ row.parameters.recall_k }} / {{ row.parameters.top_k }}
+                  <small>{{ modes[row.parameters.mode] }} · {{ row.parameters.rerank ? '重排' : '未重排' }}</small>
+                </td>
+                <td>{{ percent(row.metrics.recall) }}</td>
+                <td>{{ percent(row.metrics.precision) }}</td>
+                <td>{{ row.metrics.mrr.toFixed(3) }}</td>
+                <td>{{ row.total_ms }} ms</td>
+                <td><el-button link type="primary" :disabled="busy" @click="restore(row)">回填</el-button></td>
+              </tr>
+            </tbody>
+          </table>
+        </TablePage>
       </div>
     </details>
   </section>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TablePage from '../components/TablePage.vue'
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, Refresh } from '@element-plus/icons-vue'
@@ -431,15 +432,17 @@ async function refresh() {
             <h2>同题集对比 · {{ comparison[0]?.dataset_version }}</h2>
             <small>仅对比题集、语料指纹和向量模型相同的记录。图谱调用次数反映工作量，未折算费用。</small>
             <div class="compare">
-              <table>
-                <thead><tr><th>运行时间</th><th>策略</th><th>文件召回@5</th><th>首个命中 MRR@5</th><th>误拒率</th><th>p95（ms）</th><th>图谱调用</th></tr></thead>
-                <tbody><tr v-for="entry in comparison" :key="entry.id">
-                  <td>{{ entry.created_at ? new Date(entry.created_at).toLocaleString() : '—' }}</td>
-                  <td>{{ entry.report.variant ? variants[entry.report.variant] : '未记录' }}</td>
-                  <td>{{ rate(entry.report.retrieval_recall_at_5) }}</td><td>{{ entry.report.mrr_at_5 ?? '—' }}</td>
-                  <td>{{ rate(entry.report.false_abstention_rate) }}</td><td>{{ entry.report.latency_p95_ms }}</td><td>{{ entry.report.graph_calls ?? '—' }}</td>
-                </tr></tbody>
-              </table>
+              <TablePage v-slot="{ rows: pageRows }" :data="comparison" newest-by="created_at">
+                <table>
+                  <thead><tr><th>运行时间</th><th>策略</th><th>文件召回@5</th><th>首个命中 MRR@5</th><th>误拒率</th><th>p95（ms）</th><th>图谱调用</th></tr></thead>
+                  <tbody><tr v-for="entry in pageRows" :key="entry.id">
+                    <td>{{ entry.created_at ? new Date(entry.created_at).toLocaleString() : '—' }}</td>
+                    <td>{{ entry.report.variant ? variants[entry.report.variant] : '未记录' }}</td>
+                    <td>{{ rate(entry.report.retrieval_recall_at_5) }}</td><td>{{ entry.report.mrr_at_5 ?? '—' }}</td>
+                    <td>{{ rate(entry.report.false_abstention_rate) }}</td><td>{{ entry.report.latency_p95_ms }}</td><td>{{ entry.report.graph_calls ?? '—' }}</td>
+                  </tr></tbody>
+                </table>
+              </TablePage>
             </div>
           </article>
           <article>

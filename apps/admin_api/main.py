@@ -72,6 +72,7 @@ from packages.knowledge.library_jobs import run_jobs
 from apps.admin_api.routers.files import (
     router as files_router,
 )
+from apps.admin_api.routers.coding_apps import api_router as coding_apps_router
 
 from apps.admin_api.routers.catalog_management import router as catalog_management_router
 from apps.admin_api.routers.cost_observability import router as cost_observability_router
@@ -137,6 +138,7 @@ app.include_router(studio_router)
 app.include_router(build_evidence_router(studio_viewer))
 app.include_router(quote_analysis_router)
 app.include_router(files_router)
+app.include_router(coding_apps_router)
 app.include_router(data_sources_router)
 app.include_router(knowledge_router)
 app.include_router(libraries_router)

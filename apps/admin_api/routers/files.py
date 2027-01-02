@@ -1,5 +1,8 @@
 from typing import Literal
+import hashlib
+from asyncio import to_thread
 
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import (
     APIRouter,
     Depends,
@@ -12,7 +15,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -168,6 +171,56 @@ async def list_files(
     return {"total": len(items), "items": items}
 
 
+@router.get("/binding-targets")
+async def list_binding_targets(
+    q: str = Query(default="", max_length=100),
+    offset: int = Query(default=0, ge=0),
+    user: Principal = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    permissions = set(user.permissions)
+    if "agent:invoke" not in permissions or not permissions.intersection(
+        {"file:bind", "file:sandbox", "file:manage"}
+    ):
+        raise HTTPException(403, "当前账号无权选择任务。")
+
+    stmt = studio.scope(user).where(
+        func.coalesce(StudioRun.doc["mode"].as_string(), "") != "quote-analysis"
+    )
+    if q.strip():
+        term = q.strip()
+        stmt = stmt.where(or_(
+            StudioRun.id == term,
+            StudioRun.doc["name"].as_string().icontains(term, autoescape=True),
+            StudioRun.doc["title"].as_string().icontains(term, autoescape=True),
+            StudioRun.doc["text"].as_string().icontains(term, autoescape=True),
+            StudioRun.doc["raw_text"].as_string().icontains(term, autoescape=True),
+            StudioRun.doc["goal"].as_string().icontains(term, autoescape=True),
+            StudioRun.doc["state"]["raw_text"].as_string().icontains(term, autoescape=True),
+            StudioRun.doc["state"]["goal"].as_string().icontains(term, autoescape=True),
+        ))
+    rows = list((await db.scalars(
+        stmt.order_by(StudioRun.updated.desc(), StudioRun.id.desc()).offset(offset).limit(51)
+    )).all())
+    return {
+        "has_more": len(rows) > 50,
+        "items": [
+            {
+                "id": row.id,
+                "name": row.doc.get("title") or row.doc.get("name") or "未命名任务",
+                "summary": str(next((
+                    value for key in ("raw_text", "text", "goal")
+                    if (value := studio.summary_source(row.doc).get(key))
+                ), ""))[:80],
+                "status": row.doc.get("status"),
+                "mode": row.doc.get("mode"),
+                "updated": row.updated.isoformat() if row.updated else "",
+            }
+            for row in rows[:50]
+        ],
+    }
+
+
 @router.get("/{file_id}")
 async def get_file_detail(
     file_id: str,
@@ -302,6 +355,8 @@ async def download_file_content(
     }
     if handle.version.etag:
         headers["ETag"] = f'"{handle.version.etag}"'
+    if handle.version.mime_type == "text/html":
+        headers["Content-Security-Policy"] = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
 
     return StreamingResponse(
         handle.chunks,
@@ -310,45 +365,86 @@ async def download_file_content(
     )
 
 
+def _verified_file_bytes(handle, limit: int) -> bytes:
+    if handle.version.size_bytes > limit:
+        raise HTTPException(413, "文件超过读取大小限制。")
+    data = bytearray()
+    for chunk in handle.chunks:
+        data.extend(chunk)
+        if len(data) > limit:
+            raise HTTPException(413, "文件超过读取大小限制。")
+    if len(data) != handle.version.size_bytes or hashlib.sha256(data).hexdigest() != handle.version.sha256:
+        raise ValueError("artifact digest mismatch")
+    return bytes(data)
+
+
 @router.get("/{file_id}/web-preview")
 async def preview_generated_web(
     file_id: str, version: int = Query(ge=1),
     user: Principal = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
-    from asyncio import to_thread
     from fastapi.responses import JSONResponse
     from packages.orchestration.static_web import (
-        ARTIFACT_KIND, MAX_ARTIFACT_BYTES, PROJECT, StaticPage, render_page,
+        ARTIFACT_KIND, LEGACY_ARTIFACT_KIND, MAX_ARTIFACT_BYTES, PROJECT, StaticPage, render_page,
     )
 
     try:
         handle = await _service(db).open_download(user, file_id, version)
     except FileServiceError as exc:
         _raise_http(exc)
-    if (handle.file.project_id != PROJECT
-            or (handle.version.metadata_json or {}).get("artifact_kind") != ARTIFACT_KIND):
+    metadata = handle.version.metadata_json or {}
+    kind = metadata.get("artifact_kind")
+    if handle.file.project_id != PROJECT or kind not in {ARTIFACT_KIND, LEGACY_ARTIFACT_KIND}:
         raise HTTPException(404, "网页不存在或不可访问。")
-    if handle.version.size_bytes > MAX_ARTIFACT_BYTES:
-        raise HTTPException(413, "网页超过预览大小限制。")
-
-    def read():
-        import hashlib
-
-        data = bytearray()
-        for chunk in handle.chunks:
-            data.extend(chunk)
-            if len(data) > MAX_ARTIFACT_BYTES:
-                raise ValueError("artifact too large")
-        if hashlib.sha256(data).hexdigest() != handle.version.sha256:
-            raise ValueError("artifact digest mismatch")
-        page = StaticPage.model_validate_json(data)
-        return {"title": page.title, "html": render_page(page)}
-
     try:
-        result = await to_thread(read)
+        data = await to_thread(_verified_file_bytes, handle, MAX_ARTIFACT_BYTES)
+        if kind == LEGACY_ARTIFACT_KIND:
+            page = StaticPage.model_validate_json(data)
+            result = {"title": page.title, "html": render_page(page)}
+        else:
+            if handle.version.mime_type != "text/html" or metadata.get("object_backend") != "coding_minio":
+                raise ValueError("invalid HTML artifact format")
+            result = {"title": metadata.get("title") or "网页预览", "html": data.decode("utf-8")}
+    except (OSError, BotoCoreError, ClientError):
+        raise HTTPException(503, "对象存储暂不可用。") from None
     except ValueError:
         raise HTTPException(422, "网页文件未通过完整性检查。") from None
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{file_id}/coding-source")
+async def download_coding_source(
+    file_id: str, version: int = Query(ge=1),
+    user: Principal = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    from fastapi.responses import Response
+    from packages.orchestration.coding_project import (
+        ARTIFACT_KIND, LEGACY_ARTIFACT_KIND, MAX_SOURCE_BYTES, PROJECT, SourceProject, make_source_zip,
+    )
+
+    try:
+        handle = await _service(db).open_download(user, file_id, version)
+    except FileServiceError as exc:
+        _raise_http(exc)
+    metadata = handle.version.metadata_json or {}
+    kind = metadata.get("artifact_kind")
+    if handle.file.project_id != PROJECT or kind not in {ARTIFACT_KIND, LEGACY_ARTIFACT_KIND}:
+        raise HTTPException(404, "源码包不存在或不可访问。")
+    try:
+        source = await to_thread(_verified_file_bytes, handle, 2 * MAX_SOURCE_BYTES)
+        if kind == LEGACY_ARTIFACT_KIND:
+            source = make_source_zip(SourceProject.model_validate_json(source))
+        elif handle.version.mime_type != "application/zip" or metadata.get("object_backend") != "coding_minio":
+            raise ValueError("invalid ZIP artifact format")
+    except (OSError, BotoCoreError, ClientError):
+        raise HTTPException(503, "对象存储暂不可用。") from None
+    except (ValueError, SyntaxError):
+        raise HTTPException(422, "源码包未通过完整性检查。") from None
+    return Response(source, media_type="application/zip", headers={
+        "Content-Disposition": safe_content_disposition(f"coding-project-v{version}.zip"),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.post("/bindings", status_code=201)

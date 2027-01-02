@@ -113,6 +113,7 @@ class IamService:
                     "username": u.username,
                     "tenant_id": u.tenant_id,
                     "is_active": u.is_active,
+                    "created_at": u.created_at.isoformat() if u.created_at else None,
                     "knowledge_clearance": u.knowledge_clearance,
                     "roles": roles,
                     "permissions": perms,

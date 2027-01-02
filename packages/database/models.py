@@ -508,6 +508,46 @@ class AssetFileVersion(Base):
     )
 
 
+class CodingAppRun(Base):
+    """An isolated preview instance bound to one owner's immutable source version."""
+
+    __tablename__ = "coding_app_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('building','starting','running','failed','stopped','expired')",
+            name="ck_coding_app_runs_status",
+        ),
+        CheckConstraint("source_version >= 1", name="ck_coding_app_runs_source_version"),
+        CheckConstraint(
+            "bundle_version IS NULL OR bundle_version >= 1",
+            name="ck_coding_app_runs_bundle_version",
+        ),
+        Index("ix_iam_coding_app_runs_tenant_owner_created", "tenant_id", "owner_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id"), nullable=False)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("iam.users.id"), nullable=False)
+    source_file_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.asset_files.id", ondelete="RESTRICT"), nullable=False
+    )
+    source_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    bundle_file_id: Mapped[str | None] = mapped_column(
+        ForeignKey("iam.asset_files.id", ondelete="RESTRICT"), nullable=True
+    )
+    bundle_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sandbox_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    failure_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class AssetFileGrant(Base):
 
     __tablename__ = "asset_file_grants"

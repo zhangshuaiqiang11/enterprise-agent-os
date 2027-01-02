@@ -47,6 +47,14 @@ import {
             component: () => import('../views/GeneratedWebPreview.vue'),
           },
           {
+            path: 'studio/source/:fileId/:version',
+            component: () => import('../views/CodingSourceDownload.vue'),
+          },
+          {
+            path: 'studio/apps/:runId',
+            component: () => import('../views/CodingAppPreview.vue'),
+          },
+          {
             path: 'files',
             component: () =>
               import('../views/FileCenter.vue'),

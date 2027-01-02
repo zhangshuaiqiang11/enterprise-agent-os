@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedTable from './PagedTable.vue'
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { compositionOptions, getComposition, saveComposition, testComposition, releaseComposition,
@@ -198,7 +199,7 @@ async function release(kind:ReleaseAction) {
           <div class="bar">
             <small v-for="c in channels" :key="c.mode">{{c.mode==='stable'?'当前正式版':'当前灰度版'}} · 样本 {{c.count}} · 成功 {{c.success}} · P95 {{c.p95==null?'—':c.p95+' ms'}}</small>
           </div>
-          <el-table :data="detail.receipts" size="small" empty-text="暂无执行记录">
+          <PagedTable :data="detail.receipts" size="small" empty-text="暂无执行记录">
             <el-table-column type="expand"><template #default="{row}">
               <div class="receipt"><div v-for="n in row.metrics.nodes" :key="n.id">
                 {{n.id}} · {{n.capability}} · {{status(n.status)}} · {{ n.elapsed_ms == null ? "未启动" : n.elapsed_ms+" ms" }}
@@ -212,7 +213,7 @@ async function release(kind:ReleaseAction) {
             <el-table-column label="状态" width="105"><template #default="{row}">{{status(row.status)}}</template></el-table-column>
             <el-table-column label="耗时"><template #default="{row}">{{row.metrics.elapsed_ms}} ms</template></el-table-column>
             <el-table-column label="时间" min-width="155"><template #default="{row}">{{new Date(row.created_at).toLocaleString()}}</template></el-table-column>
-          </el-table>
+          </PagedTable>
         </template>
       </template>
     </div>

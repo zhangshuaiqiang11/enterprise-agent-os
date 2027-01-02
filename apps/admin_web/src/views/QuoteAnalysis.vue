@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TablePage from '../components/TablePage.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import http from '../api/http'
@@ -76,6 +77,13 @@ const base = '/studio/quote-analysis/runs'
 const runId = ref(typeof route.query.run === 'string' ? route.query.run : '')
 const run = ref<Run>()
 const metrics = ref<Metrics>()
+const metricRows = computed(() => {
+  if (!metrics.value) return []
+  return [
+    ...Object.entries(metrics.value.timings).map(([key, value]) => ({ ...value, key: 'timing-' + key, name: key, failed: null })),
+    ...Object.entries(metrics.value.stages).map(([key, value]) => ({ ...value, key: 'stage-' + key, name: key })),
+  ]
+})
 const stageNames: Record<string, string> = {
   rag: '制度检索', sql: '报价 SQL', sandbox: '沙箱执行', evaluation: '自动评测',
   queue: '排队', attempt: '整次尝试', cleanup: '回收确认',
@@ -205,12 +213,14 @@ onMounted(() => action(async () => {
           <p>超过 {{ (run.report.policy.threshold_cents / 100).toFixed(2) }} 元的报价待复核。制度 v{{ run.report.policy.version }}，第 {{ run.report.policy.page }} 页。</p>
           <blockquote>{{ run.report.policy.excerpt }}</blockquote>
           <p>引用 {{ run.report.policy.id }} · SQL 审计 {{ run.report.sql_trace }} · RAG Trace {{ run.report.policy.rag_trace }}</p>
-          <table><thead><tr><th>报价 ID</th><th>金额（元）</th><th>复核</th></tr></thead><tbody>
-            <tr v-for="row in run.report.rows" :key="row.id">
-              <td>{{ row.id }}</td><td>{{ (row.price_cents / 100).toFixed(2) }}</td>
-              <td>{{ run.report.review_quote_ids.includes(row.id) ? '需复核' : '未触发' }}</td>
-            </tr>
-          </tbody></table>
+          <TablePage v-slot="{ rows: pageRows }" :data="run.report.rows">
+            <table><thead><tr><th>报价 ID</th><th>金额（元）</th><th>复核</th></tr></thead><tbody>
+              <tr v-for="row in pageRows" :key="row.id">
+                <td>{{ row.id }}</td><td>{{ (row.price_cents / 100).toFixed(2) }}</td>
+                <td>{{ run.report.review_quote_ids.includes(row.id) ? '需复核' : '未触发' }}</td>
+              </tr>
+            </tbody></table>
+          </TablePage>
         </div>
         <div class="actions">
           <template v-if="run.can_review && run.status === 'waiting_approval' && run.report">
@@ -231,14 +241,16 @@ onMounted(() => action(async () => {
             <p v-if="item.error_code">原因 {{ item.error_code }}</p>
             <p>排队 {{ ms(item.queue_ms) }} · 整次尝试 {{ ms(item.attempt_ms) }} · 回收确认 {{ ms(item.cleanup_ms) }}</p>
             <div v-if="Object.keys(item.stages).length" class="scroll-table">
-              <table aria-label="阶段观测">
-                <thead><tr><th>阶段</th><th>结果</th><th>耗时</th><th>关联编号</th></tr></thead>
-                <tbody><tr v-for="(stage, key) in item.stages" :key="key">
-                  <td>{{ stageNames[key] ?? key }}</td>
-                  <td>{{ stage.outcome === 'ok' ? '完成' : '失败' }} {{ stage.error_code }}</td>
-                  <td>{{ ms(stage.duration_ms) }}</td><td>{{ stage.trace_id ?? '—' }}</td>
-                </tr></tbody>
-              </table>
+              <TablePage v-slot="{ rows: pageRows }" :data="Object.entries(item.stages)">
+                <table aria-label="阶段观测">
+                  <thead><tr><th>阶段</th><th>结果</th><th>耗时</th><th>关联编号</th></tr></thead>
+                  <tbody><tr v-for="([key, stage]) in pageRows" :key="key">
+                    <td>{{ stageNames[key] ?? key }}</td>
+                    <td>{{ stage.outcome === 'ok' ? '完成' : '失败' }} {{ stage.error_code }}</td>
+                    <td>{{ ms(stage.duration_ms) }}</td><td>{{ stage.trace_id ?? '—' }}</td>
+                  </tr></tbody>
+                </table>
+              </TablePage>
             </div>
             <details v-if="item.evaluation">
               <summary>自动评测 {{ item.evaluation.verdict === 'pass' ? '通过' : '失败' }} · {{ Object.values(item.evaluation.checks).filter(Boolean).length }}/{{ Object.keys(item.evaluation.checks).length }} · {{ item.evaluation.version }}</summary>
@@ -264,19 +276,17 @@ onMounted(() => action(async () => {
         </p>
         <p v-if="metrics.runs === 0">当前窗口没有运行样本。</p>
         <div v-else class="scroll-table">
-          <table aria-label="指标分位数">
-            <thead><tr><th>阶段</th><th>样本</th><th>失败</th><th>P50</th><th>P95</th></tr></thead>
-            <tbody>
-              <tr v-for="(timing, key) in metrics.timings" :key="key">
-                <td>{{ stageNames[key] ?? key }}</td><td>{{ timing.samples }}</td><td>—</td>
-                <td>{{ ms(timing.p50_ms) }}</td><td>{{ ms(timing.p95_ms) }}</td>
-              </tr>
-              <tr v-for="(stage, key) in metrics.stages" :key="key">
-                <td>{{ stageNames[key] ?? key }}</td><td>{{ stage.samples }}</td><td>{{ stage.failed }}</td>
-                <td>{{ ms(stage.p50_ms) }}</td><td>{{ ms(stage.p95_ms) }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <TablePage v-slot="{ rows: pageRows }" :data="metricRows">
+            <table aria-label="指标分位数">
+              <thead><tr><th>阶段</th><th>样本</th><th>失败</th><th>P50</th><th>P95</th></tr></thead>
+              <tbody>
+                <tr v-for="stage in pageRows" :key="stage.key">
+                  <td>{{ stageNames[stage.name] ?? stage.name }}</td><td>{{ stage.samples }}</td><td>{{ stage.failed ?? '—' }}</td>
+                  <td>{{ ms(stage.p50_ms) }}</td><td>{{ ms(stage.p95_ms) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </TablePage>
         </div>
       </div>
     </section>

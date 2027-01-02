@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedTable from '../components/PagedTable.vue'
 import { computed, onMounted, ref } from 'vue'
 import { Box, Connection } from '@element-plus/icons-vue'
 import AgentOverview from '../components/AgentOverview.vue'
@@ -173,7 +174,7 @@ onMounted(() => { void loadAgents() })
         <span class="count">共 {{ filteredAgents.length }} 条</span>
       </div>
       <el-alert v-if="loadError" title="列表加载失败，请刷新重试" type="error" :closable="false" />
-      <el-table v-loading="loading" :data="filteredAgents" row-key="id" stripe size="small" empty-text="暂无匹配的 Agent">
+      <PagedTable v-loading="loading" :data="filteredAgents" :reset-key="keyword + statusFilter" row-key="id" stripe size="small" empty-text="暂无匹配的 Agent">
         <el-table-column label="Agent" min-width="210">
           <template #default="{ row }">
             <div class="asset-cell"><span class="asset-symbol" :class="{ composed: row.kind === 'composition' }" aria-hidden="true"><el-icon><component :is="row.kind === 'composition' ? Connection : Box" /></el-icon></span><div>
@@ -201,7 +202,7 @@ onMounted(() => { void loadAgents() })
             </template>
           </template>
         </el-table-column>
-      </el-table>
+      </PagedTable>
     </div>
     <CompositionEditor v-if="compositionVisible" :id="compositionId" :open="compositionVisible" @close="compositionVisible=false" @changed="loadAgents" />
     <el-dialog v-model="editorVisible" :title="editingId ? '编辑 Agent' : '添加 Agent'" width="min(480px, 94vw)">

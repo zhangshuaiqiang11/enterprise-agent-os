@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedTable from '../components/PagedTable.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { Refresh, Close } from '@element-plus/icons-vue'
 import { getCostObservability, type CostObservabilityData } from '../api/catalog'
@@ -21,6 +22,7 @@ const stageNames: Record<string, string> = {
   subagent_planning: '子代理规划',
   connector_planning: '连接器规划',
   static_web_generation: '网页生成',
+  coding_source_generation: '项目源码生成',
   chat_context_compaction: '上下文压缩',
   chat_response: '整轮回复',
 }
@@ -120,19 +122,19 @@ onMounted(() => { void refresh() })
 
       <el-card class="cost-panel" shadow="never">
         <template #header><div class="panel-title"><h2>每日用量</h2><span>按记录时间汇总模型调用、Token、已计价金额和整轮首 Token</span></div></template>
-        <el-table :data="data.daily" stripe empty-text="所选周期暂无每日用量">
+        <PagedTable :data="data.daily" newest-by="day" stripe empty-text="所选周期暂无每日用量">
           <el-table-column prop="day" label="日期" min-width="125" />
           <el-table-column prop="model_calls" label="模型调用" width="110" />
           <el-table-column label="输入 / 输出 Token" min-width="170"><template #default="scope">{{ number(scope.row.input_tokens) }} / {{ number(scope.row.output_tokens) }}</template></el-table-column>
           <el-table-column label="已计价" width="145"><template #default="scope">{{ money(scope.row.known_cost_micro_usd) }}</template></el-table-column>
           <el-table-column prop="unknown_cost_calls" label="未计价调用" width="120" />
           <el-table-column label="平均端到端首 Token" min-width="190"><template #default="scope">{{ duration(scope.row.mean_e2e_first_token_ms) }}</template></el-table-column>
-        </el-table>
+        </PagedTable>
       </el-card>
 
       <el-card class="cost-panel" shadow="never">
         <template #header><div class="panel-title"><h2>按阶段与模型</h2><span>每行对应一个模型阶段或整轮回复观测</span></div></template>
-        <el-table :data="data.stages" stripe empty-text="所选周期暂无用量记录">
+        <PagedTable :data="data.stages" stripe empty-text="所选周期暂无用量记录">
           <el-table-column label="阶段" min-width="150"><template #default="scope">{{ stageName(scope.row.stage) }}</template></el-table-column>
           <el-table-column prop="model" label="模型别名" min-width="130" />
           <el-table-column prop="records" label="记录数" width="95" />
@@ -142,24 +144,24 @@ onMounted(() => { void refresh() })
           <el-table-column label="平均 TPOT" width="125"><template #default="scope">{{ duration(scope.row.mean_tpot_ms) }}</template></el-table-column>
           <el-table-column label="平均阶段耗时" width="145"><template #default="scope">{{ duration(scope.row.mean_elapsed_ms) }}</template></el-table-column>
           <el-table-column label="端到端首 Token" width="155"><template #default="scope">{{ duration(scope.row.mean_e2e_first_token_ms) }}</template></el-table-column>
-        </el-table>
+        </PagedTable>
       </el-card>
 
       <el-card class="cost-panel" shadow="never">
         <template #header><div class="panel-title"><h2>对话明细</h2><span>点击一行查看该对话的各阶段记录</span></div></template>
-        <el-table :data="data.conversations" stripe empty-text="所选周期暂无对话观测" @row-click="openConversationRow">
+        <PagedTable :data="data.conversations" newest-by="last_activity" stripe empty-text="所选周期暂无对话观测" @row-click="openConversationRow">
           <el-table-column prop="title" label="对话" min-width="220" />
           <el-table-column label="最近活动" min-width="180"><template #default="scope">{{ time(scope.row.last_activity) }}</template></el-table-column>
           <el-table-column prop="model_calls" label="模型调用" width="105" />
           <el-table-column label="输入 / 输出 Token" min-width="160"><template #default="scope">{{ number(scope.row.input_tokens) }} / {{ number(scope.row.output_tokens) }}</template></el-table-column>
           <el-table-column label="已计价费用" width="145"><template #default="scope">{{ money(scope.row.known_cost_micro_usd) }}</template></el-table-column>
           <el-table-column label="最长首 Token / 回复" min-width="195"><template #default="scope">{{ duration(scope.row.e2e_first_token_ms) }} / {{ duration(scope.row.response_ms) }}</template></el-table-column>
-        </el-table>
+        </PagedTable>
       </el-card>
 
       <el-card class="cost-panel" shadow="never">
         <template #header><div class="panel-title"><h2>模型调用记录</h2><span>最多展示 500 条，提示词和回复正文不会存入成本表</span></div></template>
-        <el-table :data="records" stripe empty-text="没有匹配的调用记录">
+        <PagedTable :data="records" newest-by="created_at" stripe empty-text="没有匹配的调用记录">
           <el-table-column label="时间" min-width="180"><template #default="scope">{{ time(scope.row.created_at) }}</template></el-table-column>
           <el-table-column label="阶段" min-width="145"><template #default="scope">{{ stageName(scope.row.stage) }}</template></el-table-column>
           <el-table-column prop="model" label="模型" min-width="125" />
@@ -171,7 +173,7 @@ onMounted(() => { void refresh() })
           <el-table-column prop="error_code" label="状态" min-width="150">
             <template #default="scope">{{ scope.row.error_code || (scope.row.cost_basis === 'unknown' ? '缺用量或单价' : '完成') }}</template>
           </el-table-column>
-        </el-table>
+        </PagedTable>
       </el-card>
 
       <p class="cost-footnote">费用按模型网关返回的 Token 数和当前配置单价核算。没有网关用量或单价时显示未计价。供应商账单仍以其账单记录为准。</p>
