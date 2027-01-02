@@ -26,6 +26,6 @@ test('workspace text and brand retain readable contrast on white', () => {
 })
 test('all default workspace destinations remain available', () => {
   const items=defaultNavigation()
-  assert.equal(items.filter(i=>i.path).length,12)
+  assert.equal(items.filter(i=>i.path).length,14)
   assert.equal(navigationTree(items).find(i=>i.id==='catalog').children.length,3)
 })

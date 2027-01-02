@@ -71,6 +71,16 @@ import {
             component: () => import('../views/CostObservability.vue'),
             meta: { requiresIam: true },
           },
+          {
+            path: 'sandboxes',
+            component: () => import('../views/SandboxCenter.vue'),
+            meta: { requiresSandbox: true },
+          },
+          {
+            path: 'sandboxes/:id',
+            component: () => import('../views/SandboxDetail.vue'),
+            meta: { requiresSandbox: true },
+          },
 
           { path: 'iam', redirect: '/catalog/users' },
           { path: 'agents', redirect: '/catalog/agents' },
@@ -148,6 +158,13 @@ import {
     if (
       to.meta.requiresIam &&
       !auth.canManageIam
+    ) {
+      return '/studio'
+    }
+
+    if (
+      to.meta.requiresSandbox &&
+      !auth.canSandbox
     ) {
       return '/studio'
     }

@@ -175,6 +175,7 @@ async def run(user, attachments, config, run_id, emit, tags):
         audited = await run_attachment_audit(
             [*attachments, internal], run_id, emit, tags=tags,
             defer_cleanup=True, postprocess=ANALYSIS_CODE,
+            tenant_id=user.tenant_id, owner_id=user.user_id,
         )
     async with measure_stage(emit, "evaluation") as observation:
         evaluation = grade_report(prepared, ids, config["policy_file_id"], audited)

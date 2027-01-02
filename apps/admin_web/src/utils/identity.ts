@@ -32,6 +32,15 @@ const PERMISSION_NAMES: Record<string, string> = {
   "quote:read": "读取公开报价",
   "review:approve": "审批任务",
   "review:read": "查看审批任务",
+  "sandbox:read": "查看沙箱",
+  "sandbox:inspect": "查看沙箱现场",
+  "sandbox:create": "创建沙箱",
+  "sandbox:operate": "操作沙箱",
+  "sandbox:destroy": "回收沙箱",
+  "sandbox:grant": "按人授权沙箱",
+  "sandbox:admin": "管理本租户沙箱",
+  "sandbox:secret": "管理沙箱凭据",
+  "sandbox:execute": "在沙箱中执行",
 };
 
 export function accountName(user?: UserInfo | null) {

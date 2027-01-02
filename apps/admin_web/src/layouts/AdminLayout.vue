@@ -26,7 +26,7 @@ const route = useRoute()
 
 const collapsed = ref(false)
 const menuSettings = ref<MenuNode[]>(defaultNavigation())
-const entries = computed(() => visibleNavigation(menuSettings.value, auth.canManageIam, auth.canReview))
+const entries = computed(() => visibleNavigation(menuSettings.value, auth.canManageIam, auth.canReview, auth.canSandbox))
 const selectedId = ref('')
 watch([() => route.path, menuSettings], () => {
   if (!menuSettings.value.some(node => node.id === selectedId.value && node.path === route.path)) {

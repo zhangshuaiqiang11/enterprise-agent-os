@@ -89,7 +89,7 @@ async def _work(run_id, task_id, tenant, owner, bindings, config=None):
         return await run(user, attachments, config, run_id, emit, audit_tags(NAMESPACE, run_id, task_id))
     return await run_attachment_audit(
         attachments, run_id, emit, tags=audit_tags(NAMESPACE, run_id, task_id),
-        defer_cleanup=True,
+        defer_cleanup=True, tenant_id=tenant, owner_id=owner,
     )
 
 

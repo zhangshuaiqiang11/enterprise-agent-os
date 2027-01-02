@@ -267,6 +267,12 @@ async def build_runtime_bundle(source_zip: bytes, run_id: str, user_id: str, ten
                 "owner_scope": hashlib.sha256(user_id.encode()).hexdigest()[:16],
             },
         )
+        from packages.sandbox.ledger import safe_created
+        await safe_created(
+            sandbox_id=sandbox.id, tenant_id=tenant_id, owner_id=user_id,
+            kind="coding_build", name=f"Coding 构建 {run_id[:8]}", image=IMAGE,
+            cpu="1", memory="1Gi", ttl_seconds=BUILD_LIMIT_SECONDS, source_ref=run_id,
+        )
         await sandbox.commands.run(
             ["mkdir", "-p", APP_ROOT],
             opts=RunCommandOpts(timeout=timedelta(seconds=10)),
@@ -300,7 +306,10 @@ tar -czf /workspace/runtime.tgz -C {APP_ROOT} \\
         logger.warning("coding_build_sandbox_failed error_type=%s", type(exc).__name__)
         raise CodingRuntimeError("BUILD_SANDBOX_UNAVAILABLE") from exc
     finally:
+        sandbox_id = sandbox.id if sandbox is not None else None
         await _destroy(sandbox)
+        from packages.sandbox.ledger import safe_destroyed
+        await safe_destroyed(sandbox_id)
 
 
 def _runtime_extract_script() -> str:
@@ -372,6 +381,12 @@ async def start_runtime(bundle: bytes, run_id: str, user_id: str, tenant_id: str
                 "owner_scope": hashlib.sha256(user_id.encode()).hexdigest()[:16],
             },
         )
+        from packages.sandbox.ledger import safe_created
+        await safe_created(
+            sandbox_id=sandbox.id, tenant_id=tenant_id, owner_id=user_id,
+            kind="coding_preview", name=f"Coding 预览 {run_id[:8]}", image=IMAGE,
+            cpu="1", memory="768Mi", ttl_seconds=RUN_LIMIT_SECONDS, source_ref=run_id,
+        )
         await sandbox.files.write_file("/workspace/runtime.tgz", bundle, mode=600)
         await _run_checked(sandbox, ["python3", "-c", _runtime_extract_script()], 30, directory="/workspace")
         await _run_checked(
@@ -409,9 +424,14 @@ async def start_runtime(bundle: bytes, run_id: str, user_id: str, tenant_id: str
         raise CodingRuntimeError("RUNTIME_SANDBOX_UNAVAILABLE") from exc
     finally:
         if sandbox is not None:
+            sandbox_id = sandbox.id
             await _destroy(sandbox)
+            from packages.sandbox.ledger import safe_destroyed
+            await safe_destroyed(sandbox_id, status="failed")
 
 
 async def stop_runtime(sandbox_id: str) -> None:
     sandbox = await Sandbox.connect(sandbox_id, connection_config=connection_config())
     await _destroy(sandbox)
+    from packages.sandbox.ledger import safe_destroyed
+    await safe_destroyed(sandbox_id)

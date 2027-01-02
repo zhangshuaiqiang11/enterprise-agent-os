@@ -63,6 +63,15 @@ async def main():
                     {"role_code": "iam_admin", "permission_code": "file:bind"},
                     {"role_code": "iam_admin", "permission_code": "file:sandbox"},
                     {"role_code": "iam_admin", "permission_code": "file:manage"},
+                    {"role_code": "iam_admin", "permission_code": "sandbox:read"},
+                    {"role_code": "iam_admin", "permission_code": "sandbox:inspect"},
+                    {"role_code": "iam_admin", "permission_code": "sandbox:create"},
+                    {"role_code": "iam_admin", "permission_code": "sandbox:operate"},
+                    {"role_code": "iam_admin", "permission_code": "sandbox:destroy"},
+                    {"role_code": "iam_admin", "permission_code": "sandbox:grant"},
+                    {"role_code": "iam_admin", "permission_code": "sandbox:admin"},
+                    {"role_code": "iam_admin", "permission_code": "sandbox:secret"},
+                    {"role_code": "iam_admin", "permission_code": "sandbox:execute"},
                 ],
             )
 

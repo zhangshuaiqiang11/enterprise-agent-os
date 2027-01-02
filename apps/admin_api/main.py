@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager, suppress
 
 from packages.queue.recovery import run_relay
+from packages.sandbox.sweeper import run_sweeper
 from packages.governance.workflows import run_worker
 from packages.governance.automation import run_automation
 from packages.registry.catalog_sync import run_sync
@@ -76,6 +77,7 @@ from apps.admin_api.routers.coding_apps import api_router as coding_apps_router
 
 from apps.admin_api.routers.catalog_management import router as catalog_management_router
 from apps.admin_api.routers.cost_observability import router as cost_observability_router
+from apps.admin_api.routers.sandboxes import router as sandboxes_router
 
 from apps.admin_api.routers.iam import (
     router as iam_router,
@@ -86,6 +88,7 @@ from apps.admin_api.routers.iam import (
 async def lifespan(app: FastAPI):
 
     relay = asyncio.create_task(run_relay(), name="sandbox-audit-relay")
+    sweeper = asyncio.create_task(run_sweeper(), name="sandbox-sweeper")
     indexer = asyncio.create_task(run_jobs(), name="knowledge-indexer")
     worker = asyncio.create_task(run_worker(), name="governed-workflows")
     automation = asyncio.create_task(run_automation(), name="governance-automation")
@@ -103,11 +106,14 @@ async def lifespan(app: FastAPI):
         with suppress(asyncio.CancelledError):
             await worker
         relay.cancel()
+        sweeper.cancel()
         indexer.cancel()
         with suppress(asyncio.CancelledError):
             await indexer
         with suppress(asyncio.CancelledError):
             await relay
+        with suppress(asyncio.CancelledError):
+            await sweeper
         await reader_engine.dispose()
         await engine.dispose()
 
@@ -145,6 +151,7 @@ app.include_router(libraries_router)
 app.include_router(iam_router)
 app.include_router(catalog_management_router)
 app.include_router(cost_observability_router)
+app.include_router(sandboxes_router)
 register_request_middleware(app)
 
 

@@ -128,6 +128,11 @@ async def owned_run(db: AsyncSession, user: Principal, run_id: str) -> CodingApp
     if record is None:
         raise _not_found()
     if record.status == "running" and record.expires_at <= datetime.now(timezone.utc):
+        if record.sandbox_id:
+            try:
+                await stop_runtime(record.sandbox_id)
+            except Exception:
+                logger.warning("coding_app_expire_cleanup_failed run=%s", record.id)
         record.status = "expired"
         record.failure_code = None
         await db.commit()
@@ -142,6 +147,11 @@ async def authorize_preview(db: AsyncSession, user: Principal, record: CodingApp
     if record.status != "running" or not record.sandbox_id:
         raise HTTPException(410, "该预览已停止或已过期。")
     if record.expires_at <= datetime.now(timezone.utc):
+        if record.sandbox_id:
+            try:
+                await stop_runtime(record.sandbox_id)
+            except Exception:
+                logger.warning("coding_app_expire_cleanup_failed run=%s", record.id)
         record.status = "expired"
         record.failure_code = None
         await db.commit()

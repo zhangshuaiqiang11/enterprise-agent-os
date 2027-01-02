@@ -195,6 +195,8 @@ async def run_attachment_audit(
     *, tags: dict[str, str] | None = None,
     defer_cleanup: bool = False,
     postprocess: str = "",
+    tenant_id: str | None = None,
+    owner_id: str | None = None,
 ) -> dict:
     """把已授权且 SHA-256 校验通过的多模态附件写入 OpenSandbox 并执行审计。"""
     if not attachments:
@@ -261,6 +263,21 @@ async def run_attachment_audit(
         await emit("sandbox.allocated", sandbox_id=sandbox.id)
         info = await sandbox.get_info()
         await emit("sandbox.created", sandbox_id=sandbox.id, state=info.status.state)
+        if tenant_id and owner_id:
+            from packages.sandbox.ledger import safe_created
+            await safe_created(
+                sandbox_id=sandbox.id,
+                tenant_id=tenant_id,
+                owner_id=owner_id,
+                kind="audit",
+                name=f"附件审计 {run_id[:8]}",
+                image=IMAGE,
+                cpu="1",
+                memory="512Mi",
+                ttl_seconds=300,
+                source_ref=run_id,
+                metadata=tags or {},
+            )
 
         # 确保输入目录存在
         await sandbox.commands.run(
@@ -354,6 +371,8 @@ async def run_attachment_audit(
                 raise CleanupFailed("SANDBOX_CLEANUP_FAILED") from exc
         else:
             await emit("sandbox.destroyed", sandbox_id=sandbox.id)
+            from packages.sandbox.ledger import safe_destroyed
+            await safe_destroyed(sandbox.id)
 
 
 async def run_board(

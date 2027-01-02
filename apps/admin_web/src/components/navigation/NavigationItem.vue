@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { Grid, Checked, FolderOpened, Collection, Menu, Key, User, Lock, Setting, Document, Coin } from '@element-plus/icons-vue'
+import { Grid, Checked, FolderOpened, Collection, Menu, Key, User, Lock, Setting, Document, Coin, Box } from '@element-plus/icons-vue'
 import type { NavigationBranch } from '../../utils/navigationTree'
 defineProps<{ node: NavigationBranch }>()
 const icons = { studio: Grid, reviews: Checked, files: FolderOpened, knowledge: Collection,
-  catalog: Menu, costs: Coin, users: User, roles: Key, permissions: Lock, menus: Setting, audits: Document }
+  catalog: Menu, costs: Coin, sandboxes: Box, users: User, roles: Key, permissions: Lock, menus: Setting, audits: Document }
 function icon(id: string) { return icons[id as keyof typeof icons] || Menu }
 </script>
 <template>

@@ -46,6 +46,7 @@ export const useAuthStore = defineStore(
     )
 
     const canManageIam = computed(() => hasPermission('iam:manage'))
+    const canSandbox = computed(() => hasPermission('sandbox:read') || hasPermission('sandbox:admin'))
 
     let restorePromise: Promise<void> | null = null
 
@@ -110,6 +111,7 @@ export const useAuthStore = defineStore(
       isLoggedIn,
       canReview,
       canManageIam,
+      canSandbox,
       login,
       logout,
       refreshUser,

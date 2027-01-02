@@ -18,6 +18,15 @@ FILE_PERMISSIONS = [
     {"code": "file:bind", "name": "将文件绑定到任务"},
     {"code": "file:sandbox", "name": "将绑定文件送入沙箱"},
     {"code": "file:manage", "name": "管理租户内文件资产"},
+    {"code": "sandbox:read", "name": "查看沙箱列表与状态"},
+    {"code": "sandbox:inspect", "name": "查看沙箱文件、日志与指标"},
+    {"code": "sandbox:create", "name": "创建调试沙箱"},
+    {"code": "sandbox:operate", "name": "暂停、恢复、续期或停止沙箱"},
+    {"code": "sandbox:destroy", "name": "销毁沙箱"},
+    {"code": "sandbox:grant", "name": "按人授予沙箱权限"},
+    {"code": "sandbox:admin", "name": "管理本租户全部沙箱与回收策略"},
+    {"code": "sandbox:secret", "name": "注入或轮换沙箱凭据元数据"},
+    {"code": "sandbox:execute", "name": "在授权链路中执行沙箱任务"},
 ]
 
 ROLE_GRANTS = [
@@ -32,6 +41,14 @@ ROLE_GRANTS = [
     {"role_code": "advisor", "permission_code": "file:write"},
     {"role_code": "advisor", "permission_code": "file:bind"},
     {"role_code": "advisor", "permission_code": "file:sandbox"},
+    {"role_code": "advisor", "permission_code": "sandbox:read"},
+    {"role_code": "advisor", "permission_code": "sandbox:inspect"},
+    {"role_code": "advisor", "permission_code": "sandbox:create"},
+    {"role_code": "advisor", "permission_code": "sandbox:operate"},
+    {"role_code": "advisor", "permission_code": "sandbox:destroy"},
+    {"role_code": "advisor", "permission_code": "sandbox:grant"},
+    {"role_code": "advisor", "permission_code": "sandbox:secret"},
+    {"role_code": "advisor", "permission_code": "sandbox:execute"},
     {"role_code": "lab_reviewer", "permission_code": "agent:invoke"},
     {"role_code": "lab_reviewer", "permission_code": "file:read"},
     # 租户文件管理员角色（可跨 owner 管理同租户文件）
@@ -41,6 +58,11 @@ ROLE_GRANTS = [
     {"role_code": "file_admin", "permission_code": "file:bind"},
     {"role_code": "file_admin", "permission_code": "file:sandbox"},
     {"role_code": "file_admin", "permission_code": "file:manage"},
+    {"role_code": "file_admin", "permission_code": "sandbox:read"},
+    {"role_code": "file_admin", "permission_code": "sandbox:inspect"},
+    {"role_code": "file_admin", "permission_code": "sandbox:operate"},
+    {"role_code": "file_admin", "permission_code": "sandbox:destroy"},
+    {"role_code": "file_admin", "permission_code": "sandbox:execute"},
 ]
 
 

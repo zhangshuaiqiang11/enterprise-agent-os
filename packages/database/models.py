@@ -765,3 +765,131 @@ class TenantRolePermissionOverride(Base):
     role_code: Mapped[str] = mapped_column(ForeignKey("iam.roles.code"), primary_key=True)
     permission_code: Mapped[str] = mapped_column(ForeignKey("iam.permissions.code"), primary_key=True)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class SandboxInstance(Base):
+    """Platform ledger for one OpenSandbox instance."""
+
+    __tablename__ = "sandbox_instances"
+    __table_args__ = (
+        UniqueConstraint("sandbox_id", name="uq_iam_sandbox_instances_sandbox"),
+        CheckConstraint(
+            "kind IN ('audit','coding_build','coding_preview','debug')",
+            name="ck_sandbox_instances_kind",
+        ),
+        CheckConstraint(
+            "status IN ('pending','running','paused','stopping','terminated','failed','expired','unknown')",
+            name="ck_sandbox_instances_status",
+        ),
+        Index("ix_iam_sandbox_instances_tenant_owner_created", "tenant_id", "owner_id", "created_at"),
+        Index("ix_iam_sandbox_instances_status", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    sandbox_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id"), nullable=False)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("iam.users.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    image: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    cpu: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    memory: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    ttl_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    live_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    orphan: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    note: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, server_default=text("'{}'::json"))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    destroyed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class SandboxGrant(Base):
+    __tablename__ = "sandbox_grants"
+
+    instance_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.sandbox_instances.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("iam.users.id", ondelete="CASCADE"), primary_key=True)
+    action: Mapped[str] = mapped_column(ForeignKey("iam.permissions.code"), primary_key=True)
+    granted_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class SandboxPolicy(Base):
+    __tablename__ = "sandbox_policies"
+
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id", ondelete="CASCADE"), primary_key=True)
+    audit_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="300")
+    build_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="420")
+    preview_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="600")
+    debug_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="600")
+    max_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="600")
+    user_concurrency: Mapped[int] = mapped_column(Integer, nullable=False, server_default="3")
+    tenant_concurrency: Mapped[int] = mapped_column(Integer, nullable=False, server_default="12")
+    auto_reclaim: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    secret_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="600")
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class SandboxTemplate(Base):
+    __tablename__ = "sandbox_templates"
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_iam_sandbox_templates_tenant_name"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    image: Mapped[str] = mapped_column(String(256), nullable=False)
+    cpu: Mapped[str] = mapped_column(String(16), nullable=False, server_default="1")
+    memory: Mapped[str] = mapped_column(String(16), nullable=False, server_default="512Mi")
+    ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="600")
+    network_default: Mapped[str] = mapped_column(String(8), nullable=False, server_default="deny")
+    entrypoint: Mapped[list] = mapped_column(JSON, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=true())
+    created_by: Mapped[str] = mapped_column(ForeignKey("iam.users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class SandboxSecret(Base):
+    """Secret metadata only. Plaintext never lands in this table."""
+
+    __tablename__ = "sandbox_secrets"
+    __table_args__ = (
+        UniqueConstraint("instance_id", "name", name="uq_iam_sandbox_secrets_instance_name"),
+        CheckConstraint("status IN ('active','expired','revoked')", name="ck_sandbox_secrets_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    instance_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.sandbox_instances.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(ForeignKey("iam.users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SandboxEvent(Base):
+    __tablename__ = "sandbox_events"
+    __table_args__ = (
+        CheckConstraint("result IN ('allow','deny','error')", name="ck_sandbox_events_result"),
+        Index("ix_iam_sandbox_events_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("iam.tenants.id", ondelete="CASCADE"), nullable=False)
+    instance_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    actor_user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    result: Mapped[str] = mapped_column(String(16), nullable=False)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, server_default=text("'{}'::json"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
