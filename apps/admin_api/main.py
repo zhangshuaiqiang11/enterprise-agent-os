@@ -74,6 +74,7 @@ from apps.admin_api.routers.files import (
 )
 
 from apps.admin_api.routers.catalog_management import router as catalog_management_router
+from apps.admin_api.routers.cost_observability import router as cost_observability_router
 
 from apps.admin_api.routers.iam import (
     router as iam_router,
@@ -141,6 +142,7 @@ app.include_router(knowledge_router)
 app.include_router(libraries_router)
 app.include_router(iam_router)
 app.include_router(catalog_management_router)
+app.include_router(cost_observability_router)
 register_request_middleware(app)
 
 

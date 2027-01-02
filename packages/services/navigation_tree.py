@@ -6,6 +6,7 @@ ROUTES = {
     "/reviews": "审批中心",
     "/files": "文件与附件",
     "/knowledge": "数据与知识库",
+    "/costs": "成本观测",
     "/studio/quote-analysis": "报价分析",
     "/catalog/agents": "Agent 中心",
     "/catalog/mcp": "MCP 目录",
@@ -23,6 +24,7 @@ DEFAULTS = (
     ("reviews", None, "审批中心", "/reviews"),
     ("files", None, "文件与附件", "/files"),
     ("knowledge", None, "数据与知识库", "/knowledge"),
+    ("costs", None, "成本观测", "/costs"),
     ("catalog", None, "能力目录", None),
     ("agents", "catalog", "Agent 中心", "/catalog/agents"),
     ("mcp", "catalog", "MCP 目录", "/catalog/mcp"),
@@ -56,10 +58,13 @@ def normalize_navigation(stored):
                      if k not in {item["id"] for item in children}]
         roots = [defaults[k] for k in ("studio", "reviews", "files", "knowledge", "catalog")]
         roots += [defaults[item["key"]] for item in old if defaults[item["key"]]["parent_id"] is None]
-        roots += [defaults[k] for k in ("users", "roles", "permissions", "menus", "audits")
+        roots += [defaults[k] for k in ("costs", "users", "roles", "permissions", "menus", "audits")
                   if k not in {item["id"] for item in roots}]
         return roots[:5] + children + roots[5:]
-    return stored
+    normalized = list(stored)
+    existing = {item.get("id") for item in normalized}
+    normalized.extend(item for item in default_navigation() if item["id"] not in existing)
+    return normalized
 
 
 def validate_navigation(items):

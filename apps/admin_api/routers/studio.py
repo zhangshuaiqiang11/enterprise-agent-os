@@ -29,6 +29,11 @@ from sqlalchemy.orm.attributes import flag_modified
 from packages.database.models import StudioRun as Run
 
 from packages.database.session import SessionLocal
+from packages.governance.model_usage import (
+    begin_model_usage_scope,
+    end_model_usage_scope,
+    persist_chat_model_usage,
+)
 from packages.queue.jobs import ACTIVE, cancel, current_attempt, db_time
 
 from packages.security.auth import (
@@ -2817,20 +2822,28 @@ async def general_chat(
     user=Depends(viewer),
 ):
     """接受任意自然语言输入；若提供 run_id，则追加到已有会话以支持多轮。"""
+    received = time.perf_counter()
     history = await chat_history(body, user)
-    parsed = await detect_chat_intent(body.text,history,user)
-    parsed["current_run_id"] = body.run_id
-    parsed["time_zone"] = body.time_zone
-    await attach_review_confirmation(body, user, parsed)
-    reply, meta = await reply_chat(parsed, history, user, request)
-    # 标题在回复之后生成：网关限制同一 key 的并发请求数，并行会挤占其他会话的名额
-    title = None if body.run_id else (await generate_title(body.text, user_context=chat_user(user)) if meta.get("source") == "llm" and parsed["intent"] == "general_qa" else clip_title(body.text))
-    key = await save_chat(body, request, user, parsed, reply, meta, title)
-    return {
-        "id": key,
-        "intent": parsed,
-        "reply": reply,
-    }
+    usage_token, usage_calls = begin_model_usage_scope()
+    try:
+        parsed = await detect_chat_intent(body.text,history,user)
+        parsed["current_run_id"] = body.run_id
+        parsed["time_zone"] = body.time_zone
+        await attach_review_confirmation(body, user, parsed)
+        reply, meta = await reply_chat(parsed, history, user, request)
+        # 标题在回复之后生成：网关限制同一 key 的并发请求数，并行会挤占其他会话的名额
+        title = None if body.run_id else (await generate_title(body.text, user_context=chat_user(user)) if meta.get("source") == "llm" and parsed["intent"] == "general_qa" else clip_title(body.text))
+        metrics = meta.setdefault("metrics", {})
+        metrics.setdefault("e2e_first_token_ms", None)
+        metrics["response_total_ms"] = round((time.perf_counter() - received) * 1000, 1)
+        key = await save_chat(body, request, user, parsed, reply, meta, title, usage_calls)
+        return {
+            "id": key,
+            "intent": parsed,
+            "reply": reply,
+        }
+    finally:
+        end_model_usage_scope(usage_token)
 
 
 @router.post("/chat/stream")
@@ -2851,6 +2864,7 @@ async def general_chat_stream(
         parts = []
         meta = {}
         first = None
+        usage_token, usage_calls = begin_model_usage_scope()
         try:
             # 意图识别放在流内：前端已先上屏用户消息并显示“正在思考”
             with progress_step("intent", "识别意图"):
@@ -2859,7 +2873,11 @@ async def general_chat_stream(
                 parsed["time_zone"] = body.time_zone
                 await attach_review_confirmation(body, user, parsed)
             if parsed["intent"] == "onboarding":
-                yield frame({"type": "route", "intent": parsed})
+                metrics = {"e2e_first_token_ms": None,
+                           "response_total_ms": round((time.perf_counter() - received) * 1000, 1)}
+                key = await save_chat(body, request, user, parsed, "",
+                                      {"source": "route", "metrics": metrics}, clip_title(body.text), usage_calls)
+                yield frame({"type": "route", "id": key, "intent": parsed})
                 return
             if parsed["intent"] in {"governed", "quote_read", "quote_cost", "quote_analysis", "department_job", "patent", "review", "web_search"}:
                 with progress_step("business", "处理业务请求") as outcome:
@@ -2880,8 +2898,9 @@ async def general_chat_stream(
                 with progress_step("result", "汇总结果"):
                     title = None if body.run_id else clip_title(body.text)
                     reply = "".join(parts)
+                metrics["response_total_ms"] = round((time.perf_counter() - received) * 1000, 1)
                 meta["progress"] = progress.snapshot()
-                key = await save_chat(body, request, user, parsed, reply, meta, title)
+                key = await save_chat(body, request, user, parsed, reply, meta, title, usage_calls)
                 yield frame(
                     {
                         "type": "done",
@@ -2910,8 +2929,9 @@ async def general_chat_stream(
             with progress_step("result", "汇总结果"):
                 reply = "".join(parts).strip()
                 title = None if body.run_id else (await generate_title(body.text, user_context=chat_user(user)) if meta.get("source") == "llm" and parsed["intent"] == "general_qa" else clip_title(body.text))
+            metrics["response_total_ms"] = round((time.perf_counter() - received) * 1000, 1)
             meta["progress"] = progress.snapshot()
-            key = await save_chat(body, request, user, parsed, reply, meta, title)
+            key = await save_chat(body, request, user, parsed, reply, meta, title, usage_calls)
             yield frame(
                 {
                     "type": "done",
@@ -2926,6 +2946,8 @@ async def general_chat_stream(
         except Exception:
             logging.exception("Chat stream failed")
             yield frame({"type": "error", "message": "对话生成失败，请稍后重试"})
+        finally:
+            end_model_usage_scope(usage_token)
 
     return StreamingResponse(
         stream_with_progress(frames(), progress, frame),
@@ -3059,7 +3081,7 @@ def write_chat_turn(r, parsed, reply, meta):
         )
 
 
-async def save_chat(body: IntentBody, request: Request, user, parsed, reply, meta, title=None):
+async def save_chat(body: IntentBody, request: Request, user, parsed, reply, meta, title=None, usage_calls=None):
     if body.run_id:
         async with SessionLocal.begin() as db:
             r = await db.scalar(scope(user).where(Run.id == body.run_id).with_for_update())
@@ -3081,29 +3103,42 @@ async def save_chat(body: IntentBody, request: Request, user, parsed, reply, met
             )
             write_chat_turn(r, parsed, reply, meta)
             flag_modified(r, "doc")
-        return body.run_id
+        key = body.run_id
+    else:
+        key = await create(
+            user,
+            request,
+            "智能对话",
+            "chat",
+            raw_text=body.text,
+            text=body.text,
+            intent=parsed["intent"],
+            intent_label=parsed["label"],
+            confidence=parsed["confidence"],
+            suggested_route=parsed["suggested_route"],
+        )
 
-    key = await create(
-        user,
-        request,
-        "智能对话",
-        "chat",
-        raw_text=body.text,
-        text=body.text,
-        intent=parsed["intent"],
-        intent_label=parsed["label"],
-        confidence=parsed["confidence"],
-        suggested_route=parsed["suggested_route"],
-    )
+        async with SessionLocal.begin() as db:
+            r = await db.scalar(scope(user).where(Run.id == key).with_for_update())
+            if r is not None:
+                if title:
+                    r.doc["title"] = title
+                write_chat_turn(r, parsed, reply, meta)
+                flag_modified(r, "doc")
 
-    async with SessionLocal.begin() as db:
-        r = await db.scalar(scope(user).where(Run.id == key).with_for_update())
-        if r is not None:
-            if title:
-                r.doc["title"] = title
-            write_chat_turn(r, parsed, reply, meta)
-            flag_modified(r, "doc")
-
+    try:
+        async with SessionLocal.begin() as db:
+            await persist_chat_model_usage(
+                db,
+                user,
+                key,
+                getattr(request.state, "request_id", "studio-chat"),
+                usage_calls or [],
+                meta.get("metrics"),
+            )
+    except Exception as exc:
+        # Telemetry must not turn a successful user answer into a failed chat.
+        logging.warning("chat_usage_persist_failed error_type=%s", type(exc).__name__)
     return key
 
 

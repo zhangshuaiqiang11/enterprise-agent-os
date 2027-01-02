@@ -1,6 +1,7 @@
 """Real tool adapters, execution receipts, and replay authorization."""
 import os
 import logging
+import time
 from uuid import uuid4
 from fastapi import HTTPException
 from packages.database.session import SessionLocal
@@ -12,6 +13,7 @@ from packages.orchestration.chat_progress import progress_step
 from packages.services.user_service import UserService
 from packages.services.quote_service import QuoteService
 from packages.security.workbench_gateway import workbench_api_key
+from packages.governance.model_usage import record_model_usage
 
 
 async def fresh(user):
@@ -151,7 +153,7 @@ async def run_nodes(user,text,nodes,definition=None,digest=None,request_id="unkn
                 from packages.governance.model_gateway import generate
                 with progress_step("model","调用受治理模型"):
                     response = await generate(actor, text, alias=definition.model, max_tokens=definition.max_tokens,
-                                              system=system)
+                                              system=system, stage="asset_model")
                 return dict(answer=response["answer"], model=response["model"], usage=response["usage"], refs=skill_refs)
             from packages.orchestration.intent import _model_admitted
             if not await _model_admitted({"tenant_id":actor.tenant_id,"user_id":actor.user_id}):
@@ -159,6 +161,7 @@ async def run_nodes(user,text,nodes,definition=None,digest=None,request_id="unkn
             import httpx
             from urllib.parse import urlsplit
             url = os.environ["AGENT_LLM_BASE_URL"].rstrip("/")
+            call_started = time.perf_counter()
             with progress_step("model","调用受控模型"):
                 # OpenAI-compatible gateway, with no system proxy for local traffic.
                 # Do not forward gateway response bodies or credentials on error.
@@ -179,6 +182,8 @@ async def run_nodes(user,text,nodes,definition=None,digest=None,request_id="unkn
                 raise HTTPException(503,"模型未返回完整回答")
             usage = {key:value for key,value in (result.get("usage") or {}).items()
                      if key in {"prompt_tokens","completion_tokens","total_tokens"} and type(value) is int and value>=0}
+            record_model_usage(stage="asset_model", model=definition.model, price_alias=definition.model,
+                               usage=usage, elapsed_ms=(time.perf_counter() - call_started) * 1000)
             return dict(answer=content,model=definition.model,usage=usage,refs=skill_refs)
         raise ValueError("unknown capability")
 
@@ -349,7 +354,8 @@ async def run_custom_skill(user, text, instructions):
     """Run a trusted prompt skill without tools or access to business resources."""
     from packages.governance import model_gateway
     if os.getenv("AGENT_MODEL_POLICIES", "{}") != "{}":
-        return (await model_gateway.generate(user, text, system=instructions, max_tokens=2048))["answer"]
+        return (await model_gateway.generate(user, text, system=instructions, max_tokens=2048,
+                                             stage="custom_skill"))["answer"]
     from packages.governance.asset_contract import model_choices
     from packages.orchestration.intent import MODEL_FAILURE_TEXT, _model_admitted, model_failure_code
     import httpx

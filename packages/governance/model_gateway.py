@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import time
+import time
 from typing import Literal
 import httpx
 import redis.asyncio as redis
@@ -11,6 +12,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from packages.governance.connectors import bounded_json
 from packages.security.workbench_gateway import workbench_api_key
+from packages.governance.model_usage import record_model_usage
 
 
 class ModelPolicy(BaseModel):
@@ -98,7 +100,7 @@ def validate_content(text, images):
             raise HTTPException(422, "图片编码无效") from None
 
 
-async def generate(user, text, images=(), alias=None, max_tokens=512, system=None):
+async def generate(user, text, images=(), alias=None, max_tokens=512, system=None, stage="governed_model"):
     from packages.orchestration.intent import MODEL_FAILURE_TEXT, model_failure_code
 
     if "agent:invoke" not in user.permissions:
@@ -141,6 +143,7 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
                 content = [{"type": "text", "text": text}] + [
                     {"type": "image_url", "image_url": {"url": image}} for image in images]
                 response_code = None
+                call_started = time.perf_counter()
                 try:
                     async with asyncio.timeout(policy.timeout):
                         from urllib.parse import urlsplit
@@ -160,6 +163,9 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
                         raise ValueError("incomplete response")
                 except Exception as exc:
                     failure_code = response_code or model_failure_code(exc)
+                    record_model_usage(stage=stage, model=policy.model, price_alias=name, usage=None,
+                                       elapsed_ms=(time.perf_counter() - call_started) * 1000,
+                                       error_code=failure_code)
                     failures = await client.incr(prefix + ":failures")
                     await client.expire(prefix + ":failures", 60)
                     if failures >= 3:
@@ -180,6 +186,8 @@ async def generate(user, text, images=(), alias=None, max_tokens=512, system=Non
                         pipe.incrby(day, actual-estimate)
                         pipe.incrby(tenant_day, actual-estimate)
                         await pipe.execute()
+                record_model_usage(stage=stage, model=policy.model, price_alias=name, usage=usage,
+                                   elapsed_ms=(time.perf_counter() - call_started) * 1000)
                 return {"answer": answer, "model": name, "estimated_micro_usd": estimate,
                         "actual_micro_usd": actual, "usage": {k:v for k,v in usage.items()
                         if k in {"prompt_tokens","completion_tokens","total_tokens"} and type(v) is int}}

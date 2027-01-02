@@ -7,6 +7,7 @@ const defaults: Array<[string, string | null, string, string | null]> = [
   ['reviews', null, '审批中心', '/reviews'],
   ['files', null, '文件与附件', '/files'],
   ['knowledge', null, '数据与知识库', '/knowledge'],
+  ['costs', null, '成本观测', '/costs'],
   ['catalog', null, '能力目录', null],
   ['agents', 'catalog', 'Agent 中心', '/catalog/agents'],
   ['mcp', 'catalog', 'MCP 目录', '/catalog/mcp'],
@@ -31,7 +32,7 @@ export function visibleNavigation(items: MenuNode[], canManage: boolean, canRevi
   function filter(branches: NavigationBranch[]): NavigationBranch[] {
     return branches.filter(item => item.enabled).flatMap(item => {
       const children = filter(item.children)
-      const allowed = !item.path || (item.path.startsWith('/catalog/') ? canManage : item.path !== '/reviews' || canReview)
+      const allowed = !item.path || (item.path.startsWith('/catalog/') || item.path === '/costs' ? canManage : item.path !== '/reviews' || canReview)
       const path = allowed ? item.path : null
       if (!path && !children.length && (!canManage || item.path)) return []
       return [{ ...item, path, children }]

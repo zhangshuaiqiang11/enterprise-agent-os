@@ -54,6 +54,12 @@ import {
               import('../views/KnowledgeCenter.vue'),
           },
 
+          {
+            path: 'costs',
+            component: () => import('../views/CostObservability.vue'),
+            meta: { requiresIam: true },
+          },
+
           { path: 'iam', redirect: '/catalog/users' },
           { path: 'agents', redirect: '/catalog/agents' },
           { path: 'catalog', redirect: '/catalog/agents' },

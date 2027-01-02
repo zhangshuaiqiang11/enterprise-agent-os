@@ -54,6 +54,43 @@ export async function saveNavigation(items: MenuNode[]) {
   return (await http.put<NavigationData>('/management/navigation', { items })).data
 }
 
+export interface CostUsageRecord {
+  call_id: string
+  conversation_id: string
+  request_id: string
+  stage: string
+  model: string | null
+  input_tokens: number | null
+  output_tokens: number | null
+  total_tokens: number | null
+  cost_micro_usd: number | null
+  cost_basis: 'configured_token_price' | 'unknown' | 'not_applicable'
+  elapsed_ms: number | null
+  ttft_ms: number | null
+  e2e_first_token_ms: number | null
+  tpot_ms: number | null
+  error_code: string | null
+  created_at: string | null
+}
+export interface CostObservabilityData {
+  window_days: number
+  conversation_filter: string | null
+  summary: {
+    conversations: number; model_calls: number; input_tokens: number; output_tokens: number; total_tokens: number
+    known_cost_micro_usd: number; unknown_cost_calls: number; mean_model_ttft_ms: number | null
+    mean_e2e_first_token_ms: number | null; mean_response_ms: number | null
+  }
+  daily: Array<{ day: string; model_calls: number; input_tokens: number; output_tokens: number; known_cost_micro_usd: number; unknown_cost_calls: number; mean_e2e_first_token_ms: number | null }>
+  stages: Array<{ stage: string; model: string | null; records: number; input_tokens: number; output_tokens: number; known_cost_micro_usd: number; unknown_cost_calls: number; mean_ttft_ms: number | null; mean_elapsed_ms: number | null; mean_tpot_ms: number | null; mean_e2e_first_token_ms: number | null }>
+  conversations: Array<{ id: string; title: string; last_activity: string | null; model_calls: number; input_tokens: number; output_tokens: number; total_tokens: number; known_cost_micro_usd: number; unknown_cost_calls: number; e2e_first_token_ms: number | null; response_ms: number | null }>
+  records: CostUsageRecord[]
+}
+export async function getCostObservability(days = 7, conversationId?: string) {
+  return (await http.get<CostObservabilityData>('/observability/costs', {
+    params: { days, ...(conversationId ? { conversation_id: conversationId } : {}) }, timeout: 30000,
+  })).data
+}
+
 export interface CompositionDefinition {
   name: string; description: string; tools: string[]; skills: string[]; knowledge_ids: string[]; connector_ids?: string[]; custom_skill_ids?: string[];
   user_ids: string[]; role_codes: string[]; model: string | null; prompt: string;

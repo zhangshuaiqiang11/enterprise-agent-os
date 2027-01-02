@@ -17,7 +17,7 @@ from packages.orchestration.governed import identifiers
 from packages.orchestration.intent import QUOTE_ID_RE, REVIEW_ID_RE
 
 
-_ACTION = re.compile(r"查|搜|看|找|问|检索|回答|核对|汇总|总结|梳理|起草|生成|执行|调用|用|请|分析|讲了|有哪些|是什么|多少|怎么|润色|改写|整理|提取|翻译|分工")
+_ACTION = re.compile(r"查|搜|看|找|读|读取|问|检索|回答|核对|汇总|总结|梳理|起草|生成|执行|运行|调用|用|请|分析|讲了|有哪些|是什么|多少|怎么|润色|改写|整理|提取|翻译|分工|写|准备|编写|拟|制作|归纳")
 _EXPLAIN = re.compile(r"^(?:请问|请)?(?:解释|介绍|举例|演示|什么是|何谓)|(?:怎么|如何|能否|是否)(?:使用|调用|接入|注册|配置|新建)|^(?:MCP|A2A|RAG|Skill|子代理)\s*(?:是?什么|有啥用)[？?]?$", re.I)
 _NO_AUTOMATION = re.compile(r"不要|别用|(?<!分)别查|不许|不用|禁止|无需|不调用|不查询|提交|审批通过|批准|驳回|付款|删除|修改|发送|请假|授权给|更新数据库")
 _LIBRARY = re.compile(r"知识库|资料库|内部文档|我(?:的|上传的)简历|RAG\b", re.I)
@@ -25,7 +25,8 @@ _SKILL = re.compile(r"(?:Skill\b|技能)", re.I)
 _AGENT = re.compile(r"子代理|子智能体|(?:sub\s*)?agents?\b|智能体", re.I)
 _CONNECTOR = re.compile(r"MCP\b|A2A\b|连接器|注册工具", re.I)
 _TOOL_CHOICE = re.compile(r"自动(?:选择|挑选|匹配|发现).{0,8}(?:工具|能力)|(?:选|挑|找)(?:一个|个)?合适的工具|工具由你选")
-_QUOTE_BRIEF = re.compile(r"报价(?:简报|摘要|简述|邮件草稿)|(?:起草|撰写|生成).{0,20}(?:客户|对外)报价(?:说明|邮件)")
+_QUOTE_BRIEF = re.compile(r"报价(?:简报|摘要|简述|邮件草稿|说明摘要|邮件摘要)|"
+                          r"(?:起草|撰写|生成|整理|编写|准备|拟定|制作|归纳|写).{0,20}(?:客户|对外)?报价(?:说明|邮件|摘要|简报|简述)")
 _SKILL_ACTION = re.compile(r"梳理|提取|润色|翻译|改写|汇总|总结")
 
 
@@ -156,7 +157,7 @@ async def select_capability(user, text, *, candidates=None, target=None):
                 if (local or is_agent) and _mentions(text, definition.name):
                     matched.append(item)
 
-        if is_skill or not narrow:
+        if is_skill or not narrow or is_library:
             skills = (await db.scalars(select(CustomSkill).where(CustomSkill.tenant_id == user.tenant_id,
                                                                   CustomSkill.enabled.is_(True)))).all()
             for skill in skills:
@@ -190,6 +191,11 @@ async def select_capability(user, text, *, candidates=None, target=None):
 
     if target:
         return next((item for item in available if capability_target(item) == target), None)
+    skill_matches = [item for item in matched if item["kind"] == "skill"]
+    if len(skill_matches) == 1:
+        return skill_matches[0]
+    if not matched and is_skill:
+        return {"kind": "clarify", "message": "没有匹配到当前租户已启用且你有权使用的 Skill。请确认 Skill 名称或权限。"}
     if not matched and is_library:
         return {"kind": "internal_knowledge"} if libraries else {
             "kind": "clarify", "message": "当前账号没有可访问的知识库。请核对知识库授权。"}

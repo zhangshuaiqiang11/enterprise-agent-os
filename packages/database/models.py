@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Integer, CheckConstraint, Index, JSON
+from sqlalchemy import BigInteger, Float, Integer, CheckConstraint, Index, JSON
 
 from sqlalchemy import (
     String,
@@ -302,6 +302,42 @@ class StudioRun(Base):
     doc: Mapped[dict] = mapped_column(
         JSON,
     )
+
+
+class ModelUsageEvent(Base):
+    """Minimal model/response timing record scoped to a persisted chat run."""
+
+    __tablename__ = "model_usage_events"
+    __table_args__ = (
+        CheckConstraint("input_tokens IS NULL OR input_tokens >= 0", name="ck_model_usage_input_tokens"),
+        CheckConstraint("output_tokens IS NULL OR output_tokens >= 0", name="ck_model_usage_output_tokens"),
+        CheckConstraint("total_tokens IS NULL OR total_tokens >= 0", name="ck_model_usage_total_tokens"),
+        CheckConstraint("cost_micro_usd IS NULL OR cost_micro_usd >= 0", name="ck_model_usage_cost"),
+        Index("ix_iam_model_usage_tenant_created", "tenant_id", "created_at"),
+        Index("ix_iam_model_usage_tenant_conversation", "tenant_id", "conversation_id", "created_at"),
+        Index("ix_iam_model_usage_tenant_stage_created", "tenant_id", "stage", "created_at"),
+    )
+
+    call_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("iam.studio_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    request_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    stage: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_micro_usd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    cost_basis: Mapped[str] = mapped_column(String(32), nullable=False)
+    elapsed_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ttft_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    e2e_first_token_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    tpot_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 # =====================================================

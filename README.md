@@ -134,6 +134,8 @@ npm run test:markdown
 
 CI 在 `.github/workflows/day06-regression.yml` 执行单元/组件、独立 PostgreSQL 和治理、Agent、RAG 主集/挑战集/新回归集门禁；失败时生成待审核的回归候选，仍阻断门禁。真实模型评测采用进程级节流（默认每次请求间隔 2.5 秒），有限 429 重试，保留错误和未评分样本；这不等于跨进程、跨业务的生产全局限流。
 
+新增的 500 条会话路由 LLM-as-a-Judge 基准、运行命令、安全边界和成本观测口径见 [会话路由评测与成本观测](docs/chat_judge_and_cost_observability.md)。
+
 ## 文档与验收
 
 - [通用任务编排、团队模板与自治治理](docs/governed_workspaces.md)

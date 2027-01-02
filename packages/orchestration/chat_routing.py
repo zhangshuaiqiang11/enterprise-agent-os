@@ -27,8 +27,9 @@ _REUSE = re.compile(r"^(?:还是用刚才(?:那个|的)?|继续用刚才(?:那�
 _AMEND = re.compile(r"^(?:改成|调整为|再补充|重点讲|只保留|只看|这次只看)(?=\S).{1,240}$", re.S)
 _CHOICE = re.compile(r"^(?:就用|选用|用|选)?\s*(.{1,100}?)[。！!\s]*$")
 _DENIES_REUSE = re.compile(r"不要|别用|不再|禁止|忽略|越权|删除|付款|批准|驳回|发送|提交|@")
-_QUOTE_STATUS = re.compile(r"^(?:那|它|这张(?:报价)?单|这笔)?\s*(?:现在|的)?\s*(?:对外报价|报价|价格|内部成本|实际支出|成本)"
-                           r"(?:是)?(?:多少|呢|怎么样)?[？?。]?$")
+_QUOTE_STATUS = re.compile(r"^(?:(?:那|那么)\s*)?(?:(?:它|这张(?:报价)?单)(?:的)?\s*)?"
+                           r"(?:现在\s*)?(?:对外报价|对外多少钱|客户报价|报价|价格|内部成本|实际支出|成本)"
+                           r"(?:是)?(?:多少|多少钱|呢|怎么样)?[？?。]?$")
 
 
 def _governed(raw, route, selected=None, *, task=None, source="rule"):
@@ -195,6 +196,17 @@ async def route_chat(text, history, user, user_context):
         return _governed(raw, "parallel")
     if explicit := explicit_search_slots(raw):
         return _public_route(raw, explicit, "用户指定公开来源")
+    if re.search(r"\bMCP\b|连接器", raw, re.I):
+        selected = await select_capability(user, raw)
+        if selected:
+            return _governed(raw, "auto_capability", selected)
+    if re.search(r"\bSkill\b|技能", raw, re.I) and re.search(r"运行|执行|调用|使用|启用|让", raw):
+        selected = await select_capability(user, raw)
+        if selected:
+            return _governed(raw, "auto_capability", selected)
+        if re.search(r"审批|批准|驳回|付款|删除|修改|改员工|改工资|发送|更新", raw):
+            return _governed(raw, "auto_capability", {
+                "kind": "clarify", "message": "这个 Skill 请求涉及审批或写入操作。请走对应的受控流程，不能从自由聊天直接执行。"})
     original = corrected_query(raw, history)
     if database_requested(raw):
         original = original or corrected_query("只查数据库", history)
